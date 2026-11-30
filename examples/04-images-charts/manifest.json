@@ -3,8 +3,8 @@
   "formatVersion": 1,
   "generator": "xlsx2txt 0.9.2",
   "source": {"name": "04-images-charts.xlsx", "type": "xlsx"},
-  "sheetCount": 2,
-  "cellCount": 36,
+  "sheetCount": 3,
+  "cellCount": 42,
   "hasVba": false,
   "warnings": []
 }

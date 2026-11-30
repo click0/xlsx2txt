@@ -1,0 +1,18 @@
+{
+  "name": "In cells",
+  "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
+  "usedRange": "A1:B3",
+  "dimensions": {"columns": {}, "rows": {}},
+  "mergedCells": [],
+  "print": {
+    "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
+  },
+  "cells": {
+    "A1": {"v": "Fruit", "t": "s", "s": 1},
+    "B1": {"v": "Picture", "t": "s", "s": 1},
+    "A2": {"v": "Apple", "t": "s"},
+    "B2": {"v": "#VALUE!", "t": "e", "vm": 1},
+    "A3": {"v": "Pear", "t": "s"},
+    "B3": {"v": "#VALUE!", "t": "e", "vm": 2}
+  }
+}

@@ -18,6 +18,7 @@ from xlsx2txt import __version__
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import (
     extract_metadata,
+    extract_rich_data,
     extract_printer_settings,
     extract_sheet_extras,
     extract_workbook_extras,
@@ -450,7 +451,7 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
 
     The model is a plain dict with the keys ``manifest``, ``workbook``,
     ``styles``, ``sheets``, ``theme``, ``vba``, ``vbaSources``, ``media``, ``pivots``,
-    ``printerSettings``, ``chartParts`` and ``metadata``.
+    ``printerSettings``, ``chartParts``, ``richData`` and ``metadata``.
 
     Args:
         path: Path to .xlsx / .xlsm file.
@@ -492,15 +493,17 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     chart_sources, chart_parts, chart_media, chart_kept, chart_warnings = extract_charts(path)
     images, warnings = extract_images(path)
     warnings.extend(chart_warnings)
+    rich_data, rich_media, _ = extract_rich_data(path)
     warnings.extend(unsupported_warnings(path, keep_vba=is_macro, kept_parts=chart_kept))
     warnings.extend(openpyxl_warnings)
     printer = extract_printer_settings(path)
     shapes, shape_media = extract_shapes(path)
     sheet_extras, persons = extract_sheet_extras(path)
-    metadata = extract_metadata(path)
+    metadata = extract_metadata(path, values=bool(rich_data))
     printer_files: dict[str, bytes] = {}
     media: dict[str, bytes] = dict(shape_media)
     media.update(chart_media)
+    media.update(rich_media)
     pivots = export_pivots(wb.worksheets)
 
     sheets = []
@@ -544,9 +547,10 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
             sheet["headerFooterPictures"], hf_media = extras["headerFooterPictures"]
             media.update(hf_media)
         if metadata:
-            for coord, cm in (extras.get("cellMetadata") or {}).items():
+            for coord, values in (extras.get("cellMetadata") or {}).items():
                 if coord in sheet["cells"]:
-                    sheet["cells"][coord]["cm"] = cm
+                    # Value metadata (vm) points at rich data, kept only with it.
+                    sheet["cells"][coord].update((k, v) for k, v in values.items() if k == "cm" or rich_data)
         # Keep cells last: they are the largest part of the file.
         if ws.title in printer:
             name = printer_settings_name(printer[ws.title])
@@ -564,6 +568,8 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     }
     if persons:
         workbook["persons"] = persons
+    if rich_data:
+        workbook["richData"] = [{k: v for k, v in entry.items() if k != "xml"} for entry in rich_data]
     workbook_extras = extract_workbook_extras(path)
     if workbook_extras["xmlElements"]:
         workbook["xmlElements"] = workbook_extras["xmlElements"]
@@ -618,5 +624,6 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
         "pivots": pivots["files"],
         "printerSettings": printer_files,
         "chartParts": chart_parts,
+        "richData": {entry["file"]: entry["xml"] for entry in rich_data or []},
         "metadata": metadata,
     }

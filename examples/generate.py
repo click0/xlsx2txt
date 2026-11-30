@@ -465,12 +465,48 @@ CHART_EXT_2016 = (
 )
 
 
+# Pictures placed in cells (Excel 365, Insert > Pictures > Place in Cell), as
+# Excel stores them: the cell is an error value pointing (vm) at value
+# metadata, which points at a rich value of the "_localImage" structure, whose
+# first value is the picture's index in richValueRel.xml.
+_RD = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"
+_XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+CELL_PICTURES_METADATA = (
+    _XML_DECL + '<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+    f'xmlns:xlrd="{_RD}"><metadataTypes count="1"><metadataType name="XLRICHVALUE" minSupportedVersion="120000" '
+    'copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" '
+    'clearComments="1" assign="1" coerce="1"/></metadataTypes><futureMetadata name="XLRICHVALUE" count="2">'
+    + "".join(f'<bk><extLst><ext uri="{{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}}"><xlrd:rvb i="{i}"/></ext></extLst></bk>'
+              for i in range(2))
+    + '</futureMetadata><valueMetadata count="2"><bk><rc t="1" v="0"/></bk><bk><rc t="1" v="1"/></bk>'
+    "</valueMetadata></metadata>"
+)
+CELL_PICTURES = [
+    {"file": "rdrichvalue.xml", "type": "http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue",
+     "contentType": "application/vnd.ms-excel.rdrichvalue+xml",
+     "xml": _XML_DECL + f'<rvData xmlns="{_RD}" count="2"><rv s="0"><v>0</v><v>5</v></rv>'
+            '<rv s="0"><v>1</v><v>5</v></rv></rvData>'},
+    {"file": "rdrichvaluestructure.xml",
+     "type": "http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure",
+     "contentType": "application/vnd.ms-excel.rdrichvaluestructure+xml",
+     "xml": _XML_DECL + f'<rvStructures xmlns="{_RD}" count="1"><s t="_localImage">'
+            '<k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/></s></rvStructures>'},
+    {"file": "richValueRel.xml", "type": "http://schemas.microsoft.com/office/2022/10/relationships/richValueRel",
+     "contentType": "application/vnd.ms-excel.richvaluerel+xml",
+     "xml": _XML_DECL + '<richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<rel r:id="rId1"/><rel r:id="rId2"/></richValueRels>',
+     "rels": {"rId1": "apple.png", "rId2": "pear.png"}},
+]
+
+
 def images_and_charts() -> tuple[Workbook, dict]:
     """Images (PNG and JPEG, different anchors) and charts of many types:
     clustered and stacked bars, lines with markers, area, scatter, doughnut,
     a bar/line combination with a secondary axis; a chart sheet. The first
     chart has what Excel stores and openpyxl does not read: a colors part, the
-    Excel 2010 style and an Excel 2016 extension."""
+    Excel 2010 style and an Excel 2016 extension. Sheet "In cells": pictures
+    placed in cells."""
     wb = _new_workbook("Images and charts")
     ws = wb.active
     ws.title = "Data"
@@ -566,12 +602,23 @@ def images_and_charts() -> tuple[Workbook, dict]:
 
     from xlsx2txt.drawings import chart_to_json
 
+    in_cells = wb.create_sheet("In cells")
+    _header(in_cells, ["Fruit", "Picture"])
+    for row, fruit in enumerate(["Apple", "Pear"], start=2):
+        in_cells.cell(row, 1, fruit)
+        in_cells.cell(row, 2, "#VALUE!")  # what Excel stores as the cell's value
+
     xml = chart_to_json(bar)["xml"]
     xml = xml.replace('<roundedCorners val="0" />', '<roundedCorners val="0" />' + CHART_STYLE_2010, 1)
     xml = xml.replace("</chartSpace>", CHART_EXT_2016 + "</chartSpace>", 1)
     return wb, {
         "charts": {"Data": [{"xml": xml, "rels": {"rId1": {"type": "chartColorStyle", "file": "colors.xml"}}}]},
         "chart_parts": {"colors.xml": CHART_COLORS.encode()},
+        "metadata": CELL_PICTURES_METADATA,
+        "cell_metadata": {"In cells": {"B2": {"vm": 1}, "B3": {"vm": 2}}},
+        "rich_data": [{k: v for k, v in entry.items() if k != "xml"} for entry in CELL_PICTURES],
+        "rich_data_files": {entry["file"]: entry["xml"] for entry in CELL_PICTURES},
+        "media": {"apple.png": _png((200, 30, 30), (24, 24)), "pear.png": _png((150, 200, 40), (24, 24))},
     }
 
 
@@ -1145,7 +1192,7 @@ def extensions() -> tuple[Workbook, dict]:
         "cf_ids": {"Sales": {"F2:F5#1": DATA_BAR_ID}},
         "sheet_threads": {"Sales": THREADS},
         "persons": PERSONS,
-        "cell_metadata": {"Sales": {"J2": 1}},
+        "cell_metadata": {"Sales": {"J2": {"cm": 1}}},
         "metadata": DYNAMIC_ARRAY_METADATA,
         "sheet_elements": {"Sales": ['<ignoredErrors><ignoredError sqref="K2" numberStoredAsText="1"/></ignoredErrors>']},
     }

@@ -2,11 +2,18 @@
   "algorithm": "sha256",
   "files": {
     "data/charts/colors_87b38ce4e8d0ccd3.xml": "87b38ce4e8d0ccd36b6fafa33342af8e1c5d67a6f455f9d6f2fb3653b6bf4b1b",
+    "data/media/image_a684e2ce79acd0c6.png": "a684e2ce79acd0c6cb495fb4a36e46feac285eba166eee310de2400f1aee4262",
+    "data/media/image_c87c2e1ae1310b6a.png": "c87c2e1ae1310b6a350e0ffdcfc2db69cb2abcba1987a41c4610445ba6ea72e0",
     "data/media/image_cc473ab7e0937390.png": "cc473ab7e0937390112eb6060bbc3a4cdf1a9315862bb56fe34fd49f7cde6193",
     "data/media/image_d3eb31aae48ad28c.jpeg": "d3eb31aae48ad28ca5ae4a25d3bf95810971c19cb3d177a76376944a9a108505",
+    "data/metadata.xml": "fc486d718bcd967fb7190f429e5656a6c8dd07dcff7eeff65014167d811ce75c",
+    "data/richData/rdrichvalue.xml": "58a3399b0c54fee5f39ca9b980624f52527b021d83aeb43f157d91256e2264c4",
+    "data/richData/rdrichvaluestructure.xml": "1508b9b56403a7f64e85691110cba8ae26787ffa71216dc95ced03e75f6eee43",
+    "data/richData/richValueRel.xml": "6c42f4fbbaa744f049dfcb8f31e7f9eb4c6708d0dcab117e1981b18051e9e328",
     "data/sheets/Data.json": "de0f7cbeb68b4189363434821320d45068feb3708d68b4a2602a18a06fd45d84",
+    "data/sheets/In cells.json": "6fd63f88f4d58c74b4e94b2888aa5a4d8442f891d89524d1e06db82b7d995777",
     "data/sheets/Report.json": "9993faf463d3847817a3e023ab2f672396ec57e796f45ae19bde5059ec995108",
-    "data/sheets/_index.json": "873f9ef04f63925b72aa87baacc0fe80801be6ca08816a81247c0088e798a279",
+    "data/sheets/_index.json": "8586a3848f41f6f57ba18b50d952c83542fd6376a9a1649e305d6e54f6141fae",
     "data/styles/alignments.json": "7e823624991d7129cfbb61d86b8c096b0bf8833fff980ea2f9b81f4e7b46e6dc",
     "data/styles/borders.json": "501de836b88be0a82b9af264bee8fa768a66abb5ac670b802bf7f696171b0e96",
     "data/styles/cellStyles.json": "d515002723c4abf0400d4cece0dbcf0e0ceec1485e6645ec79aeb0b5bd24cea0",
@@ -14,7 +21,7 @@
     "data/styles/fonts.json": "f3f475a8c744db81fc98d420c58d76c96353f34ce9d73d91c794b5e2ffdb7aa1",
     "data/styles/protections.json": "1d78a8aa6f2b2591ac74758dce7b3d1147f845d6bd233ac3f95dcd0802d19291",
     "data/theme/theme1.xml": "d15e8ebf78ef7b9720839d7ae8fdc81a7df5bc24706d8e137df61a5683c358d9",
-    "data/workbook.json": "29f6a4ad8edc47adebfc1d87c1321838a558b4748bc9462ec2262536cbbe5140",
-    "manifest.json": "11c527bcb7d34d88ef4b33aab624d252c2f0f1bea651ac120dabc6f5c70903fa"
+    "data/workbook.json": "0f109b672db6392ff95d14274c15d32a9bd0acd7710fb29647dd79fb9755be41",
+    "manifest.json": "c66b1285e15b2c77bde29380635533dbc6f42d096efe9145b52a23c54501b217"
   }
 }
