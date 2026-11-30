@@ -936,10 +936,66 @@ SHAPES = {
 }
 
 
+# Form controls as Excel stores them (see xlsx2txt.controls): a check box
+# linked to a cell, a drop-down list filled from a range and a button.
+_MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+_X14 = 'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"'
+_XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"'
+_VML_NS = ('xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+           'xmlns:x="urn:schemas-microsoft-com:office:excel"')
+# (shape id, name, VML object type, ctrlProp attributes, text, VML client data, (from, to))
+FORM_CONTROLS = [
+    (1025, "Check Box 1", "Checkbox", 'objectType="CheckBox" checked="Checked" fmlaLink="$B$2" lockText="1" noThreeD="1"',
+     "Approved", "<x:FmlaLink>$B$2</x:FmlaLink><x:Checked>1</x:Checked><x:NoThreeD/>", ((3, 1), (5, 2))),
+    (1026, "Drop Down 2", "Drop", 'objectType="Drop" dropStyle="combo" dx="22" fmlaLink="$B$3" '
+     'fmlaRange="$A$6:$A$8" noThreeD="1" sel="2" val="0"',
+     "", "<x:FmlaLink>$B$3</x:FmlaLink><x:FmlaRange>$A$6:$A$8</x:FmlaRange><x:Sel>2</x:Sel>"
+     "<x:NoThreeD/><x:Val>0</x:Val><x:DropStyle>Combo</x:DropStyle>", ((3, 2), (5, 3))),
+    (1027, "Button 3", "Button", 'objectType="Button" lockText="1"',
+     "Recalculate", "<x:TextHAlign>Center</x:TextHAlign><x:TextVAlign>Center</x:TextVAlign>", ((3, 4), (5, 6))),
+]
+
+
+def _form_controls() -> dict:
+    controls = []
+    props = {}
+    vml = [f'<v:shapetype {_VML_NS} id="_x0000_t201" coordsize="21600,21600" o:spt="201" '
+           'path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/>'
+           '<v:path shadowok="f" o:extrusionok="f" strokeok="f" fillok="f" o:connecttype="rect"/>'
+           '<o:lock v:ext="edit" shapetype="t"/></v:shapetype>']
+    for number, (shape_id, name, kind, attrs, text, client, (start, end)) in enumerate(FORM_CONTROLS, start=1):
+        rel_id = f"rId{number}"
+        props[rel_id] = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<formControlPr '
+                         f'xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" {attrs}/>')
+        frm = "".join(f"<xdr:{k}>{v}</xdr:{k}>" for k, v in
+                      (("col", start[0]), ("colOff", 0), ("row", start[1]), ("rowOff", 0)))
+        to = "".join(f"<xdr:{k}>{v}</xdr:{k}>" for k, v in
+                     (("col", end[0]), ("colOff", 0), ("row", end[1]), ("rowOff", 0)))
+        controls.append(f'<mc:AlternateContent {_MC}><mc:Choice Requires="x14"><control shapeId="{shape_id}" '
+                        f'r:id="{rel_id}" name="{name}"><controlPr defaultSize="0" autoFill="0" autoLine="0" '
+                        f'autoPict="0"><anchor moveWithCells="1"><from>{frm}</from><to>{to}</to></anchor>'
+                        "</controlPr></control></mc:Choice></mc:AlternateContent>")
+        box = (f'<v:textbox style="mso-direction-alt:auto" o:singleclick="f"><div style="text-align:left">'
+               f'<font face="Calibri" size="220" color="auto">{text}</font></div></v:textbox>' if text else "")
+        anchor = f"{start[0]}, 0, {start[1]}, 0, {end[0]}, 0, {end[1]}, 0"
+        vml.append(f'<v:shape {_VML_NS} id="{name.replace(" ", "_x0020_")}" o:spid="_x0000_s{shape_id}" '
+                   f'type="#_x0000_t201" style="position:absolute;margin-left:0;margin-top:0;width:96pt;'
+                   f'height:18pt;z-index:{number};mso-wrap-style:tight" filled="f" stroked="f" o:insetmode="auto">'
+                   f'<v:path shadowok="t" strokeok="t" fillok="t"/><o:lock v:ext="edit" rotation="t"/>{box}'
+                   f'<x:ClientData ObjectType="{kind}"><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor>'
+                   f"<x:AutoFill>False</x:AutoFill>{client}</x:ClientData></v:shape>")
+    xml = (f'<mc:AlternateContent {_MC} {_X14} {_XDR} '
+           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+           f'<mc:Choice Requires="x14"><controls>{"".join(controls)}</controls></mc:Choice></mc:AlternateContent>')
+    return {"xml": xml, "props": props, "vml": vml}
+
+
 def shapes() -> tuple[Workbook, dict]:
     """Text box, shapes with text, a connector arrow, a group, a shape behind a
     picture, a shape with a hyperlink, one filled with a picture, a rotated
-    shape with a shadow and a callout layered between a chart and a picture."""
+    shape with a shadow and a callout layered between a chart and a picture.
+    Sheet "Form": form controls (check box, drop-down list, button) next to a
+    comment, which shares their VML drawing."""
     wb = _new_workbook("Shapes")
     ws = wb.active
     ws.title = "Diagram"
@@ -955,7 +1011,16 @@ def shapes() -> tuple[Workbook, dict]:
     chart.legend = None
     ws.add_chart(chart, "K20")
     wb.create_sheet("Notes")["A1"] = "See the note"
-    return wb, {"shapes": SHAPES, "media": {"fill.png": _png((237, 125, 49), (16, 16))}}
+    form = wb.create_sheet("Form")
+    form["A1"] = "Form controls"
+    form["A2"], form["B2"] = "Approved", True
+    form["A3"], form["B3"] = "Region", 2
+    form["A5"] = "Regions"
+    for row, region in enumerate(["North", "Centre", "South"], start=6):
+        form.cell(row, 1, region)
+    form["A1"].comment = Comment("The controls share the legacy drawing with this comment.", "xlsx2txt")
+    return wb, {"shapes": SHAPES, "media": {"fill.png": _png((237, 125, 49), (16, 16))},
+                "form_controls": {"Form": _form_controls()}}
 
 
 # ---------------------------------------------------------------------------

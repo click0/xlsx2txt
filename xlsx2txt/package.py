@@ -25,7 +25,7 @@ from xml.etree import ElementTree
 from openpyxl.packaging.relationship import get_dependents, get_rels_path
 from openpyxl.reader.workbook import WorkbookParser
 
-from xlsx2txt import elements, extensions, threads
+from xlsx2txt import controls, elements, extensions, threads
 from xlsx2txt.drawings import CHART_RELS, media_name
 from xlsx2txt.xmlfrag import insert_child
 from xlsx2txt.shapes import (
@@ -119,6 +119,34 @@ def _header_footer_pictures(archive: zipfile.ZipFile, names: set[str], sheet_pat
     return {"xml": xml, "rels": rels}, media
 
 
+_LEGACY = re.compile(r"<(?:\w+:)?legacyDrawing\b[^>]*?\br:id=\"([^\"]+)\"")
+
+
+def _form_controls(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
+                   sheet_xml: str) -> tuple[dict | None, set[str]]:
+    """The form controls of a worksheet (see :mod:`xlsx2txt.controls`) and the
+    parts they keep, or ``(None, set())``."""
+    rels_path = get_rels_path(sheet_path)
+    if not sheet_path.startswith("xl/worksheets/") or rels_path not in names or not controls.find(sheet_xml):
+        return None, set()
+    rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
+    legacy = _LEGACY.search(sheet_xml)
+    vml = None
+    if legacy and legacy.group(1) in rels and rels[legacy.group(1)].target in names:
+        try:
+            vml = archive.read(rels[legacy.group(1)].target).decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    data = controls.read(sheet_xml, rels, archive.read, vml)
+    if data is None:
+        return None, set()
+    return data, {rels[rel_id].target for rel_id in data.pop("sourceIds")}
+
+
+def _control_ids(data: dict | None) -> set[str]:
+    return controls.shape_ids(data["xml"]) if data else set()
+
+
 # ---------------------------------------------------------------------------
 # Printer settings
 # ---------------------------------------------------------------------------
@@ -186,8 +214,18 @@ def _link_page_setup(sheet_xml: str, rel_id: str) -> str:
 
 
 # Elements that follow <drawing> in a worksheet (ECMA-376, CT_Worksheet).
-_AFTER_DRAWING = {"legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
-                  "webPublishItems", "tableParts", "extLst"}
+def _after(name: str) -> set[str]:
+    """Worksheet elements that follow ``name`` (ECMA-376, CT_Worksheet).
+    ``mc:AlternateContent`` wraps oleObjects and controls in files written by
+    Excel 2010+."""
+    order = elements.SHEET_ORDER
+    result = set(order[order.index(name) + 1:])
+    if order.index(name) < order.index("oleObjects"):
+        result.add("AlternateContent")
+    return result
+
+
+_AFTER_DRAWING = _after("drawing")
 
 
 def _link_drawing(sheet_xml: str, rel_id: str) -> str:
@@ -408,7 +446,7 @@ def _add_backgrounds(parts, sheet_paths, backgrounds: dict[str, str], media: dic
         parts[part] = media[name]
         _ensure_default(parts, extension)
         rel_id = _add_sheet_relationship(parts, sheet_path, IMAGE_REL, part)
-        after = set(elements.SHEET_ORDER[elements.SHEET_ORDER.index("picture") + 1:])
+        after = _after("picture")
         xml = insert_child(_declare_r(parts[sheet_path].decode("utf-8")), f'<picture r:id="{rel_id}"/>', after)
         parts[sheet_path] = xml.encode("utf-8")
 
@@ -439,10 +477,48 @@ def _add_header_footer_pictures(parts, sheet_paths, pictures: dict[str, dict], m
             parts[get_rels_path(part)] = rels_xml.encode("utf-8")
         _ensure_default(parts, "vml")
         rel_id = _add_sheet_relationship(parts, sheet_path, VML_REL, part)
-        after = set(elements.SHEET_ORDER[elements.SHEET_ORDER.index("legacyDrawingHF") + 1:])
+        after = _after("legacyDrawingHF")
         xml = insert_child(_declare_r(parts[sheet_path].decode("utf-8")), f'<legacyDrawingHF r:id="{rel_id}"/>',
                            after)
         parts[sheet_path] = xml.encode("utf-8")
+
+
+VML_DEFAULT_PART = "xl/drawings/vmlDrawing{}.vml"
+
+
+def _add_form_controls(parts, sheet_paths, form_controls: dict[str, dict]) -> None:
+    for sheet_name, data in sorted(form_controls.items()):
+        if not data:
+            continue
+        sheet_path = sheet_paths.get(sheet_name)
+        if sheet_path is None:
+            raise ValueError(f"no sheet named {sheet_name!r} for form controls")
+        mapping = {}
+        for old_id, xml in sorted((data.get("props") or {}).items()):
+            part = _free_part(parts, "xl/ctrlProps/ctrlProp{}.xml")
+            parts[part] = xml.encode("utf-8")
+            _add_override(parts, part, controls.CTRL_PROP_TYPE)
+            mapping[old_id] = _add_sheet_relationship(parts, sheet_path, controls.CTRL_PROP_REL, part)
+        sheet_xml = _declare_r(parts[sheet_path].decode("utf-8"))
+        after = _after("controls")
+        sheet_xml = insert_child(sheet_xml, controls.rewrite_rel_ids(data["xml"], mapping), after)
+
+        ids = controls.shape_ids(data["xml"])
+        legacy = _LEGACY.search(sheet_xml)
+        rels_path = get_rels_path(sheet_path)
+        targets = ({rel.get("Id"): rel.get("Target") for rel in ElementTree.fromstring(parts[rels_path])}
+                   if rels_path in parts else {})
+        if legacy and legacy.group(1) in targets:
+            vml_part = _resolve(sheet_path, targets[legacy.group(1)])
+            parts[vml_part] = controls.add_to_vml(parts[vml_part].decode("utf-8"), data["vml"], ids).encode("utf-8")
+        else:
+            vml_part = _free_part(parts, VML_DEFAULT_PART)
+            parts[vml_part] = controls.add_to_vml(None, data["vml"], ids).encode("utf-8")
+            _ensure_default(parts, "vml")
+            rel_id = _add_sheet_relationship(parts, sheet_path, VML_REL, vml_part)
+            after = _after("legacyDrawing")
+            sheet_xml = insert_child(sheet_xml, f'<legacyDrawing r:id="{rel_id}"/>', after)
+        parts[sheet_path] = sheet_xml.encode("utf-8")
 
 
 def _zero_width_columns(parts, sheet_paths, columns: dict[str, list[int]]) -> None:
@@ -506,7 +582,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   backgrounds: dict[str, str] | None = None,
                   header_footer_pictures: dict[str, dict] | None = None,
                   charts: dict[str, list[dict]] | None = None,
-                  chart_parts: dict[str, bytes] | None = None) -> None:
+                  chart_parts: dict[str, bytes] | None = None,
+                  form_controls: dict[str, dict] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -523,10 +600,11 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     pictures; ``header_footer_pictures``: ``{sheet name: {"xml": VML,
     "rels": {...}}}``; ``charts``: ``{sheet name: [chart, ...]}`` as exported
     (the chart XML replaces what openpyxl wrote) with ``chart_parts``, the
-    files they use.
+    files they use; ``form_controls``: ``{sheet name: {"xml", "props",
+    "vml"}}`` (see :mod:`xlsx2txt.controls`).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
-                 zero_width_columns, backgrounds, header_footer_pictures, charts]
+                 zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
@@ -546,6 +624,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _zero_width_columns(parts, sheet_paths, zero_width_columns or {})
     _add_backgrounds(parts, sheet_paths, backgrounds or {}, media or {})
     _add_header_footer_pictures(parts, sheet_paths, header_footer_pictures or {}, media or {})
+    _add_form_controls(parts, sheet_paths, form_controls or {})
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target_zip:
         # [Content_Types].xml first, as Office writes it.
@@ -558,10 +637,11 @@ def inject_printer_settings(path, settings: dict[str, bytes]) -> None:
     patch_package(path, printer_settings=settings)
 
 
-def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str):
+def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, control_ids: set[str] = frozenset()):
     rels_path = get_rels_path(drawing)
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)} if rels_path in names else {}
-    return shapes_from_drawing(archive.read(drawing).decode("utf-8", errors="replace"), rels, archive.read)
+    return shapes_from_drawing(archive.read(drawing).decode("utf-8", errors="replace"), rels, archive.read,
+                               control_ids)
 
 
 def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes]]:
@@ -574,8 +654,10 @@ def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes]]:
         for sheet_name, drawings in _sheet_drawings(archive, names).items():
             if not sheet_paths[sheet_name].startswith("xl/worksheets/"):
                 continue
+            sheet_xml = archive.read(sheet_paths[sheet_name]).decode("utf-8", errors="replace")
+            control_ids = _control_ids(_form_controls(archive, names, sheet_paths[sheet_name], sheet_xml)[0])
             for drawing in drawings:
-                shapes, _, shape_media = _drawing_shapes(archive, names, drawing)
+                shapes, _, shape_media = _drawing_shapes(archive, names, drawing, control_ids)
                 result.setdefault(sheet_name, []).extend(shapes)
                 media.update(shape_media)
     return result, media
@@ -608,6 +690,7 @@ def extract_sheet_extras(path) -> tuple[dict[str, dict], list[dict]]:
             result[sheet_name] = {
                 "background": _background(archive, names, sheet_path, sheet_xml),
                 "headerFooterPictures": _header_footer_pictures(archive, names, sheet_path, sheet_xml),
+                "formControls": _form_controls(archive, names, sheet_path, sheet_xml)[0],
                 "extensions": exts,
                 "cfIds": ids,
                 "threadedComments": records,
@@ -694,6 +777,12 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
     warnings: list[str] = []
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
+        sheet_controls = {}
+        for sheet_name, sheet_path in _sheet_paths(archive).items():
+            if sheet_path in names:
+                xml = archive.read(sheet_path).decode("utf-8", errors="replace")
+                sheet_controls[sheet_name], parts = _form_controls(archive, set(names), sheet_path, xml)
+                kept_parts = set(kept_parts) | parts
         lost = Counter()
         unknown = []
         for name in names:
@@ -740,7 +829,8 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             for drawing_path in drawings.get(sheet_name, []):
                 drawing = archive.read(drawing_path).decode("utf-8", errors="replace")
                 if is_worksheet:
-                    shapes += _drawing_shapes(archive, set(names), drawing_path)[1]
+                    control_ids = _control_ids(sheet_controls.get(sheet_name))
+                    shapes += _drawing_shapes(archive, set(names), drawing_path, control_ids)[1]
                 else:
                     shapes += sum(1 for child in drawing_children(drawing)[1] if classify(child))
                 smart_art = smart_art or bool(_SMART_ART.search(drawing))

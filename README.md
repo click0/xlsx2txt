@@ -37,6 +37,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, shapes and embedded data in `data/charts/`) |
 | Chart sheets | ✅ |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
+| Form controls (check boxes, lists, buttons…) | ✅ (`formControls` in the sheet file) |
 | Sparklines, extended conditional formatting and data validation (Excel 2010+) | ✅ (`extensions` in the sheet file) |
 | Threaded comments (Excel 365 conversations) | ✅ (`threadedComments` in the sheet file, authors in `workbook.json`) |
 | Dynamic array formulas (FILTER, SORT, UNIQUE…) | ✅ (`cm` on the cell, `data/metadata.xml`) |
@@ -205,7 +206,7 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Limitations
 
-- Not exported: SmartArt, slicers and timelines, form and ActiveX controls,
+- Not exported: SmartArt, slicers and timelines, ActiveX controls,
   embedded OLE objects, data connections and Power Query, the data model,
   pictures in cells. `export` and `info` warn about each of them (and about any other
   part of the file they do not know), so nothing is lost silently.

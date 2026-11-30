@@ -25,8 +25,10 @@ _ANCHORS = {"twoCellAnchor", "oneCellAnchor", "absoluteAnchor", "AlternateConten
 # The first graphic object in an anchor decides what it is.
 _OBJECT = re.compile(r"<(?:\w+:)?(sp|grpSp|cxnSp|pic|graphicFrame|contentPart)\b")
 _SHAPE_KINDS = {"sp", "grpSp", "cxnSp"}
-# Form controls and legacy VML pictures depend on parts that are not exported.
-_UNSUPPORTED = re.compile(r"\br:pict=|compatExt")
+# Legacy VML pictures depend on parts that are not exported; form controls
+# (compatExt) are kept when the sheet's controls are (see xlsx2txt.controls).
+_UNSUPPORTED = re.compile(r"\br:pict=")
+_CONTROL = re.compile(r"<(?:\w+:)?compatExt\b[^>]*\bspid=\"_x0000_s(\d+)\"")
 # References to relationships of the drawing (picture fills, hyperlinks).
 _REL_ATTR = re.compile(r"\br:(embed|link|id)=\"([^\"]*)\"")
 _ID_TAG = re.compile(r"<(?:\w+:)?(cNvPr|stCxn|endCxn)\b[^>]*>")
@@ -38,14 +40,17 @@ def _local(name: str) -> str:
 
 
 def classify(fragment: str) -> str | None:
-    """Return "shape", "unsupported shape" (form controls) or None."""
+    """Return "shape", "control shape" (a form control's copy), "unsupported
+    shape" or None."""
     match = re.match(r"<([\w.:-]+)", fragment)
     if not match or _local(match.group(1)) not in _ANCHORS:
         return None
     obj = _OBJECT.search(fragment)
     if not obj or obj.group(1) not in _SHAPE_KINDS:
         return None
-    return "unsupported shape" if _UNSUPPORTED.search(fragment) else "shape"
+    if _UNSUPPORTED.search(fragment):
+        return "unsupported shape"
+    return "control shape" if _CONTROL.search(fragment) else "shape"
 
 
 def _is_graphic(fragment: str) -> bool:
@@ -95,13 +100,14 @@ def _text(fragment: str) -> str:
     return html.unescape("\n".join(lines).strip("\n"))
 
 
-def shapes_from_drawing(xml: str, rels: dict | None = None,
-                        read: Callable[[str], bytes] | None = None) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
+def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str], bytes] | None = None,
+                        control_ids: set[str] = frozenset()) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
     """Return the exportable shapes of a drawing, the number of shapes that
     cannot be exported and the pictures the shapes use.
 
     ``rels``: ``{rId: openpyxl Relationship}`` of the drawing (targets
-    resolved); ``read``: reads a part of the package.
+    resolved); ``read``: reads a part of the package; ``control_ids``: shape
+    ids of the form controls that are kept (their copies here are kept too).
     """
     root, children = drawing_children(xml)
     shapes = []
@@ -113,6 +119,8 @@ def shapes_from_drawing(xml: str, rels: dict | None = None,
             graphics += 1
             continue
         kind = classify(child)
+        if kind == "control shape":
+            kind = "shape" if _CONTROL.search(child).group(1) in control_ids else "unsupported shape"
         if kind == "unsupported shape":
             unsupported += 1
         elif kind == "shape":
