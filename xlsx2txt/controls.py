@@ -1,4 +1,6 @@
-"""Form controls (check boxes, buttons, lists... from the Developer tab).
+"""Form controls (check boxes, buttons, lists... from the Developer tab) and
+embedded objects (OLE: a Word document, a PDF... inserted with Insert >
+Object).
 
 A form control is stored in three places, all dropped by openpyxl:
 
@@ -14,6 +16,13 @@ They are exported together as ``formControls``: ``xml`` (the worksheet
 element), ``props`` (``{relationship id: ctrlProp XML}``) and ``vml`` (the
 VML shapes and the shape types they use). ActiveX controls, which refer to
 binary parts, are not kept.
+
+Embedded objects are stored the same way in ``<oleObjects>``, with the
+object itself (``xl/embeddings/``) and its picture as relationships of the
+sheet, and a VML shape showing the picture. They are exported as
+``oleObjects``: ``xml``, ``rels`` (``{relationship id: {"type", "file"}}``:
+the object in ``data/embeddings/``, the picture in ``data/media/``), ``vml``
+and ``vmlRels`` (``{relationship id: picture}`` of the VML shapes).
 """
 
 import re
@@ -23,6 +32,9 @@ from xlsx2txt.xmlfrag import local_name, self_contained, split_children
 
 CTRL_PROP_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp"
 CTRL_PROP_TYPE = "application/vnd.ms-excel.controlproperties+xml"
+REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+# Relationships of embedded objects: short name -> type.
+OLE_RELS = {"package": f"{REL_NS}/package", "oleObject": f"{REL_NS}/oleObject", "image": f"{REL_NS}/image"}
 
 _REL_ID = re.compile(r"\br:id=\"([^\"]*)\"")
 _SHAPE_ID = re.compile(r"\bshapeId=\"(\d+)\"")
@@ -30,16 +42,18 @@ _SPID = re.compile(r"\bo:spid=\"_x0000_s(\d+)\"")
 _VML_ID = re.compile(r"\bid=\"_x0000_s(\d+)\"")
 _TYPE_REF = re.compile(r"\btype=\"#([^\"]+)\"")
 _IDMAP = re.compile(r"(<(?:\w+:)?idmap\b[^>]*\bdata=\")([^\"]*)(\")")
-# References from a VML shape to other parts (pictures).
-_VML_LINK = re.compile(r"\b(o:relid|r:id|o:href)=")
+# References from a VML shape to pictures of the VML part.
+_VML_LINK = re.compile(r"\b(o:relid|r:id)=\"([^\"]*)\"")
+_VML_HREF = re.compile(r"\bo:href=")
 
 
-def find(sheet_xml: str) -> tuple[str, str] | None:
-    """The worksheet child holding ``<controls>``: ``(fragment, root tag)``."""
+def find(sheet_xml: str, element: str = "controls") -> tuple[str, str] | None:
+    """The worksheet child holding ``<controls>`` (or ``<oleObjects>``):
+    ``(fragment, root tag)``."""
     root, children = split_children(sheet_xml)
     for child in children:
         name = local_name(child)
-        if name == "controls" or (name == "AlternateContent" and re.search(r"<(?:\w+:)?controls\b", child)):
+        if name == element or (name == "AlternateContent" and re.search(rf"<(?:\w+:)?{element}\b", child)):
             return child, root
     return None
 
@@ -52,9 +66,10 @@ def rel_ids(fragment: str) -> list[str]:
     return list(dict.fromkeys(_REL_ID.findall(fragment)))
 
 
-def vml_shapes(vml: str, ids: set[str]) -> list[str] | None:
-    """The VML shapes of the controls ``ids`` and the shape types they use,
-    self-contained; None if one of them cannot be kept."""
+def vml_shapes(vml: str, ids: set[str], pictures: set[str] = frozenset()) -> tuple[list[str], list[str]] | None:
+    """The VML shapes ``ids`` and the shape types they use, self-contained,
+    and the relationship ids they refer to; None if one of them cannot be
+    kept. ``pictures``: relationship ids of the VML part that are pictures."""
     root, children = split_children(vml)
     types = {}
     for child in children:
@@ -64,14 +79,16 @@ def vml_shapes(vml: str, ids: set[str]) -> list[str] | None:
                 types[found.group(1)] = child
     shapes = []
     used_types = []
+    links = []
     for child in children:
         if local_name(child) != "shape":
             continue
         spid = _SPID.search(child) or _VML_ID.search(child.split(">", 1)[0])
         if not spid or spid.group(1) not in ids:
             continue
-        if _VML_LINK.search(child):
+        if _VML_HREF.search(child) or any(rel_id not in pictures for _, rel_id in _VML_LINK.findall(child)):
             return None
+        links.extend(rel_id for _, rel_id in _VML_LINK.findall(child) if rel_id not in links)
         shapes.append(child)
         found = _TYPE_REF.search(child.split(">", 1)[0])
         if found and found.group(1) in types and found.group(1) not in used_types:
@@ -79,7 +96,7 @@ def vml_shapes(vml: str, ids: set[str]) -> list[str] | None:
     found_ids = {(_SPID.search(s) or _VML_ID.search(s.split(">", 1)[0])).group(1) for s in shapes}
     if found_ids != ids:
         return None
-    return [self_contained(f, root) for f in [types[t] for t in used_types] + shapes]
+    return [self_contained(f, root) for f in [types[t] for t in used_types] + shapes], links
 
 
 def read(sheet_xml: str, rels: dict[str, Any], read_part, vml: str | None) -> dict[str, Any] | None:
@@ -107,10 +124,63 @@ def read(sheet_xml: str, rels: dict[str, Any], read_part, vml: str | None) -> di
         except (KeyError, UnicodeDecodeError):
             return None
     fragment = rewrite_rel_ids(fragment, mapping)
-    shapes = vml_shapes(vml, shape_ids(fragment))
-    if shapes is None:
+    found_shapes = vml_shapes(vml, shape_ids(fragment))
+    if found_shapes is None:
         return None
-    return {"xml": self_contained(fragment, root), "props": props, "vml": shapes, "sourceIds": mapping}
+    return {"xml": self_contained(fragment, root), "props": props, "vml": found_shapes[0], "sourceIds": mapping}
+
+
+def read_ole(sheet_xml: str, rels: dict[str, Any], read_part, vml: str | None,
+             vml_rels: dict[str, Any]) -> tuple[dict[str, Any], dict[str, tuple[bytes, str]]] | None:
+    """Export the embedded objects of a sheet: ``(oleObjects, {relationship
+    id: (content, extension)})`` with the files still to name, or None if
+    there are none or they cannot be kept.
+
+    ``vml_rels``: ``{rId: openpyxl Relationship}`` of the legacy drawing.
+    """
+    found = find(sheet_xml, "oleObjects")
+    if found is None or vml is None:
+        return None
+    fragment, root = found
+    kinds = {value: key for key, value in OLE_RELS.items()}
+    rels_out: dict[str, dict] = {}
+    files: dict[str, tuple[bytes, str]] = {}
+    mapping = {}
+    for number, rel_id in enumerate(rel_ids(fragment), start=1):
+        rel = rels.get(rel_id)
+        if rel is None or rel.Type not in kinds or rel.TargetMode == "External":
+            return None
+        try:
+            content = read_part(rel.target)
+        except KeyError:
+            return None
+        mapping[rel_id] = f"rId{number}"
+        rels_out[mapping[rel_id]] = {"type": kinds[rel.Type]}
+        files[mapping[rel_id]] = (content, rel.target.rsplit(".", 1)[-1] if "." in rel.target else "bin")
+    fragment = rewrite_rel_ids(fragment, mapping)
+    pictures = {rel_id for rel_id, rel in vml_rels.items()
+                if rel.Type == OLE_RELS["image"] and rel.TargetMode != "External"}
+    found_shapes = vml_shapes(vml, shape_ids(fragment), pictures)
+    if found_shapes is None:
+        return None
+    shapes, links = found_shapes
+    vml_mapping = {rel_id: f"rId{number}" for number, rel_id in enumerate(links, start=1)}
+    shapes = [rewrite_vml_rel_ids(shape, vml_mapping) for shape in shapes]
+    vml_files = {}
+    for rel_id, new_id in vml_mapping.items():
+        try:
+            content = read_part(vml_rels[rel_id].target)
+        except KeyError:
+            return None
+        target = vml_rels[rel_id].target
+        vml_files[new_id] = (content, target.rsplit(".", 1)[-1] if "." in target else "png")
+    data = {"xml": self_contained(fragment, root), "rels": rels_out, "vml": shapes,
+            "sourceIds": {old: rels[old].target for old in mapping}}
+    return data, {"sheet": files, "vml": vml_files}
+
+
+def rewrite_vml_rel_ids(fragment: str, mapping: dict[str, str]) -> str:
+    return _VML_LINK.sub(lambda m: f'{m.group(1)}="{mapping.get(m.group(2), m.group(2))}"', fragment)
 
 
 # ---------------------------------------------------------------------------
@@ -165,6 +235,19 @@ def add_to_vml(vml: str | None, shapes: list[str], ids: set[str]) -> str:
 def names(data: dict[str, Any]) -> list[str]:
     """Names of the controls, for summaries."""
     return re.findall(r"<(?:\w+:)?control\b[^>]*\bname=\"([^\"]*)\"", data.get("xml", ""))
+
+
+def objects(data: dict[str, Any]) -> list[tuple[str, str | None]]:
+    """``(program id, embedded file)`` of each embedded object, for summaries."""
+    result = []
+    for tag in re.findall(r"<(?:\w+:)?oleObject\b[^>]*>", data.get("xml", "")):
+        prog_id = re.search(r"\bprogId=\"([^\"]*)\"", tag)
+        rel_id = _REL_ID.search(tag)
+        rel = (data.get("rels") or {}).get(rel_id.group(1)) if rel_id else None
+        entry = (prog_id.group(1) if prog_id else "?", rel.get("file") if rel else None)
+        if entry not in result:  # Excel repeats each object in mc:Fallback
+            result.append(entry)
+    return result
 
 
 def rewrite_rel_ids(fragment: str, mapping: dict[str, str]) -> str:

@@ -256,6 +256,13 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
             state = "added" if name not in parts_a else "removed" if name not in parts_b else "changed"
             out.append(f"charts/{name}: {state}")
 
+    embedded_a = a.get("embeddings") or {}
+    embedded_b = b.get("embeddings") or {}
+    for name in sorted(set(embedded_a) | set(embedded_b)):
+        if embedded_a.get(name) != embedded_b.get(name):
+            state = "added" if name not in embedded_a else "removed" if name not in embedded_b else "changed"
+            out.append(f"embeddings/{name}: {state}")
+
     rich_a = a.get("richData") or {}
     rich_b = b.get("richData") or {}
     for name in sorted(set(rich_a) | set(rich_b)):
@@ -348,6 +355,18 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                     errors.append(f"[{sheet.get('name')}] shape {number}: file not found: data/media/{rel.get('file')}")
         if sheet.get("background") and sheet["background"] not in media:
             errors.append(f"[{sheet.get('name')}] background picture not found: data/media/{sheet['background']}")
+        ole = sheet.get("oleObjects") or {}
+        for rel_id in controls.rel_ids(ole.get("xml", "")):
+            rel = (ole.get("rels") or {}).get(rel_id)
+            folder, store = ("media", media) if rel and rel.get("type") == "image" else \
+                ("embeddings", model.get("embeddings") or {})
+            if rel is None:
+                errors.append(f"[{sheet.get('name')}] embedded object: no file for {rel_id} (oleObjects.rels)")
+            elif rel.get("file") not in store:
+                errors.append(f"[{sheet.get('name')}] embedded object: file not found: data/{folder}/{rel.get('file')}")
+        for picture in (ole.get("vmlRels") or {}).values():
+            if picture not in media:
+                errors.append(f"[{sheet.get('name')}] embedded object: picture not found: data/media/{picture}")
         form = sheet.get("formControls") or {}
         for rel_id in controls.rel_ids(form.get("xml", "")):
             if rel_id not in (form.get("props") or {}):

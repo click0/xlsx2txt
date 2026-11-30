@@ -18,6 +18,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   (`data/richData/`, listed in `workbook.json` under `richData`) and the
   pictures (`data/media/`). `cat` shows which picture a cell holds. Rich data
   types that refer only to pictures are kept the same way.
+- Embedded objects (OLE: a Word document, a PDF… inserted with Insert →
+  Object) are kept: `oleObjects` in the sheet file holds the worksheet's
+  `<oleObjects>`, the VML shape showing the object and the relationships to
+  the object (`data/embeddings/`) and its picture (`data/media/`). `cat`
+  lists them. Linked objects (a path to another file) are still reported
+  and not exported.
 
 ## [0.9.2] - 2026-10-31
 
