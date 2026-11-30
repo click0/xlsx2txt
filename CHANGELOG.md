@@ -6,6 +6,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Added
+- Form controls (check boxes, option buttons, lists, buttons… from the
+  Developer tab) are kept: `formControls` in the sheet file holds the
+  worksheet's `<controls>`, each control's properties (linked cell, list
+  range, state) and its VML shape; copies of the controls in the sheet's
+  drawing are kept with the shapes. They were dropped with a warning
+  before. ActiveX controls are still reported and not exported.
+
 ## [0.9.2] - 2026-10-31
 
 ### Added

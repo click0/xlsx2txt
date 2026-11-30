@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from xlsx2txt import controls
 from xlsx2txt.shapes import normalized as normalized_shapes
 from xlsx2txt.xmlfrag import local_name
 
@@ -332,6 +333,10 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                     errors.append(f"[{sheet.get('name')}] shape {number}: file not found: data/media/{rel.get('file')}")
         if sheet.get("background") and sheet["background"] not in media:
             errors.append(f"[{sheet.get('name')}] background picture not found: data/media/{sheet['background']}")
+        form = sheet.get("formControls") or {}
+        for rel_id in controls.rel_ids(form.get("xml", "")):
+            if rel_id not in (form.get("props") or {}):
+                errors.append(f"[{sheet.get('name')}] form control: no properties for {rel_id} (formControls.props)")
         for rel in (sheet.get("headerFooterPictures") or {}).get("rels", {}).values():
             if rel.get("file") not in media:
                 errors.append(f"[{sheet.get('name')}] header/footer picture not found: data/media/{rel.get('file')}")

@@ -538,6 +538,8 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
             name = media_name(content, extension)
             media[name] = content
             sheet["background"] = name
+        if extras.get("formControls"):
+            sheet["formControls"] = extras["formControls"]
         if extras.get("headerFooterPictures"):
             sheet["headerFooterPictures"], hf_media = extras["headerFooterPictures"]
             media.update(hf_media)

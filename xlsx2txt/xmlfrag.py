@@ -66,7 +66,7 @@ def self_contained(fragment: str, root: str) -> str:
     declared = {prefix or "" for prefix, _ in _XMLNS.findall(first_tag)}
     used = set(re.findall(r"</?([\w.-]+):", fragment))
     used |= set(re.findall(r"\s([\w.-]+):[\w.-]+=", fragment)) - {"xmlns"}
-    for value in re.findall(r"\bIgnorable=\"([^\"]*)\"", fragment):
+    for value in re.findall(r"\b(?:Ignorable|Requires)=\"([^\"]*)\"", fragment):
         used |= set(value.split())
     if re.search(r"<(?![\w.-]+:)[\w.-]+[\s/>]", fragment):
         used.add("")

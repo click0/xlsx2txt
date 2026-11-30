@@ -417,5 +417,6 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
                                 if s.get("headerFooterPictures")},
         charts={s["name"]: s.get("charts", []) for s in model["sheets"] + model["workbook"].get("chartsheets", [])},
         chart_parts=model.get("chartParts") or {},
+        form_controls={s["name"]: s["formControls"] for s in model["sheets"] if s.get("formControls")},
     )
     return output

@@ -4,8 +4,10 @@ Used by ``xlsx2txt cat`` so that ``git diff`` can show changes inside
 Excel files directly (see "Git integration" in the README).
 """
 
+import html
 from typing import Any
 
+from xlsx2txt import controls
 from xlsx2txt.compare import resolve_style
 from xlsx2txt.drawings import chart_title
 from xlsx2txt.pivots import describe as describe_pivot
@@ -110,6 +112,8 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             lines.append(f"merged {rng}")
         if sheet.get("background"):
             lines.append(f"background picture: {sheet['background']}")
+        for name in controls.names(sheet.get("formControls") or {}):
+            lines.append(f"form control {html.unescape(name)!r}")
         for rel in (sheet.get("headerFooterPictures") or {}).get("rels", {}).values():
             lines.append(f"header/footer picture: {rel.get('file')}")
         for image in sheet.get("images", []):
