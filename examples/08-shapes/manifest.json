@@ -4,7 +4,7 @@
   "generator": "xlsx2txt 0.9.2",
   "source": {"name": "08-shapes.xlsx", "type": "xlsx"},
   "sheetCount": 3,
-  "cellCount": 19,
+  "cellCount": 20,
   "hasVba": false,
   "warnings": []
 }

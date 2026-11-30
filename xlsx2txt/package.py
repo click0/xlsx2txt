@@ -130,21 +130,71 @@ def _form_controls(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
     if not sheet_path.startswith("xl/worksheets/") or rels_path not in names or not controls.find(sheet_xml):
         return None, set()
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
-    legacy = _LEGACY.search(sheet_xml)
-    vml = None
-    if legacy and legacy.group(1) in rels and rels[legacy.group(1)].target in names:
-        try:
-            vml = archive.read(rels[legacy.group(1)].target).decode("utf-8")
-        except UnicodeDecodeError:
-            pass
+    vml, _ = _legacy_vml(archive, names, sheet_xml, rels)
     data = controls.read(sheet_xml, rels, archive.read, vml)
     if data is None:
         return None, set()
     return data, {rels[rel_id].target for rel_id in data.pop("sourceIds")}
 
 
-def _control_ids(data: dict | None) -> set[str]:
-    return controls.shape_ids(data["xml"]) if data else set()
+def _legacy_vml(archive: zipfile.ZipFile, names: set[str], sheet_xml: str,
+                rels: dict) -> tuple[str | None, dict]:
+    """The sheet's legacy drawing (VML) and its relationships."""
+    legacy = _LEGACY.search(sheet_xml)
+    if not legacy or legacy.group(1) not in rels or rels[legacy.group(1)].target not in names:
+        return None, {}
+    part = rels[legacy.group(1)].target
+    try:
+        vml = archive.read(part).decode("utf-8")
+    except UnicodeDecodeError:
+        return None, {}
+    vml_rels_path = get_rels_path(part)
+    vml_rels = ({rel.Id: rel for rel in get_dependents(archive, vml_rels_path)}
+                if vml_rels_path in names else {})
+    return vml, vml_rels
+
+
+def embedding_name(content: bytes, extension: str) -> str:
+    """Content-addressed file name of an embedded object."""
+    return f"object_{hashlib.sha256(content).hexdigest()[:16]}.{extension.lower()}"
+
+
+def _ole_objects(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
+                 sheet_xml: str) -> tuple[dict | None, dict[str, bytes], dict[str, bytes], set[str]]:
+    """The embedded objects of a worksheet (see :mod:`xlsx2txt.controls`):
+    ``(oleObjects, embeddings, media, parts kept)``, or ``(None, {}, {},
+    set())``."""
+    rels_path = get_rels_path(sheet_path)
+    if not sheet_path.startswith("xl/worksheets/") or rels_path not in names \
+            or not controls.find(sheet_xml, "oleObjects"):
+        return None, {}, {}, set()
+    rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
+    vml, vml_rels = _legacy_vml(archive, names, sheet_xml, rels)
+    found = controls.read_ole(sheet_xml, rels, archive.read, vml, vml_rels)
+    if found is None:
+        return None, {}, {}, set()
+    data, files = found
+    embeddings: dict[str, bytes] = {}
+    media: dict[str, bytes] = {}
+    for rel_id, (content, extension) in files["sheet"].items():
+        if data["rels"][rel_id]["type"] == "image":
+            name = media_name(content, extension)
+            media[name] = content
+        else:
+            name = embedding_name(content, extension)
+            embeddings[name] = content
+        data["rels"][rel_id]["file"] = name
+    data["vmlRels"] = {}
+    for rel_id, (content, extension) in files["vml"].items():
+        name = media_name(content, extension)
+        media[name] = content
+        data["vmlRels"][rel_id] = name
+    return data, embeddings, media, set(data.pop("sourceIds").values())
+
+
+def _control_ids(*found: dict | None) -> set[str]:
+    """Shape ids of the form controls and embedded objects that are kept."""
+    return set().union(*(controls.shape_ids(data["xml"]) for data in found if data))
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +323,8 @@ _IMAGE_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
     "xlsb": "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 
@@ -500,25 +552,86 @@ def _add_form_controls(parts, sheet_paths, form_controls: dict[str, dict]) -> No
             _add_override(parts, part, controls.CTRL_PROP_TYPE)
             mapping[old_id] = _add_sheet_relationship(parts, sheet_path, controls.CTRL_PROP_REL, part)
         sheet_xml = _declare_r(parts[sheet_path].decode("utf-8"))
-        after = _after("controls")
-        sheet_xml = insert_child(sheet_xml, controls.rewrite_rel_ids(data["xml"], mapping), after)
-
-        ids = controls.shape_ids(data["xml"])
-        legacy = _LEGACY.search(sheet_xml)
-        rels_path = get_rels_path(sheet_path)
-        targets = ({rel.get("Id"): rel.get("Target") for rel in ElementTree.fromstring(parts[rels_path])}
-                   if rels_path in parts else {})
-        if legacy and legacy.group(1) in targets:
-            vml_part = _resolve(sheet_path, targets[legacy.group(1)])
-            parts[vml_part] = controls.add_to_vml(parts[vml_part].decode("utf-8"), data["vml"], ids).encode("utf-8")
-        else:
-            vml_part = _free_part(parts, VML_DEFAULT_PART)
-            parts[vml_part] = controls.add_to_vml(None, data["vml"], ids).encode("utf-8")
-            _ensure_default(parts, "vml")
-            rel_id = _add_sheet_relationship(parts, sheet_path, VML_REL, vml_part)
-            after = _after("legacyDrawing")
-            sheet_xml = insert_child(sheet_xml, f'<legacyDrawing r:id="{rel_id}"/>', after)
+        sheet_xml = insert_child(sheet_xml, controls.rewrite_rel_ids(data["xml"], mapping), _after("controls"))
         parts[sheet_path] = sheet_xml.encode("utf-8")
+        _add_vml_shapes(parts, sheet_path, data["vml"], controls.shape_ids(data["xml"]), {}, {})
+
+
+def _add_media_part(parts, content: bytes, name: str, pattern: str = "xl/media/image{}.") -> str:
+    extension = posixpath.splitext(name)[1].lstrip(".") or "png"
+    part = _free_part(parts, pattern + extension)
+    parts[part] = content
+    _ensure_default(parts, extension)
+    return part
+
+
+def _add_vml_shapes(parts, sheet_path: str, shapes: list[str], ids: set[str], pictures: dict[str, str],
+                    media: dict[str, bytes]) -> None:
+    """Add VML shapes to the sheet's legacy drawing (created if needed);
+    ``pictures``: ``{relationship id: media name}`` the shapes refer to."""
+    sheet_xml = parts[sheet_path].decode("utf-8")
+    legacy = _LEGACY.search(sheet_xml)
+    rels_path = get_rels_path(sheet_path)
+    targets = ({rel.get("Id"): rel.get("Target") for rel in ElementTree.fromstring(parts[rels_path])}
+               if rels_path in parts else {})
+    if legacy and legacy.group(1) in targets:
+        vml_part = _resolve(sheet_path, targets[legacy.group(1)])
+        vml = parts[vml_part].decode("utf-8")
+    else:
+        vml_part = _free_part(parts, VML_DEFAULT_PART)
+        vml = None
+        _ensure_default(parts, "vml")
+        rel_id = _add_sheet_relationship(parts, sheet_path, VML_REL, vml_part)
+        sheet_xml = insert_child(_declare_r(sheet_xml), f'<legacyDrawing r:id="{rel_id}"/>', _after("legacyDrawing"))
+        parts[sheet_path] = sheet_xml.encode("utf-8")
+    if pictures:
+        vml_rels_path = get_rels_path(vml_part)
+        rels_xml = parts[vml_rels_path].decode("utf-8") if vml_rels_path in parts else _RELATIONSHIPS_EMPTY
+        mapping = {}
+        for old_id, name in sorted(pictures.items()):
+            if name not in media:
+                raise ValueError(f"missing picture media/{name} of a VML shape")
+            target = posixpath.relpath(_add_media_part(parts, media[name], name), posixpath.dirname(vml_part))
+            rels_xml, mapping[old_id] = _add_relationship(rels_xml, IMAGE_REL, target)
+        parts[vml_rels_path] = rels_xml.encode("utf-8")
+        shapes = [controls.rewrite_vml_rel_ids(shape, mapping) for shape in shapes]
+    parts[vml_part] = controls.add_to_vml(vml, shapes, ids).encode("utf-8")
+
+
+_EMBEDDING_TYPES = {"bin": "application/vnd.openxmlformats-officedocument.oleObject"}
+
+
+def _add_ole_objects(parts, sheet_paths, ole_objects: dict[str, dict], embeddings: dict[str, bytes],
+                     media: dict[str, bytes]) -> None:
+    for sheet_name, data in sorted(ole_objects.items()):
+        if not data:
+            continue
+        sheet_path = sheet_paths.get(sheet_name)
+        if sheet_path is None:
+            raise ValueError(f"no sheet named {sheet_name!r} for embedded objects")
+        mapping = {}
+        for old_id, rel in sorted((data.get("rels") or {}).items()):
+            kind, name = rel["type"], rel["file"]
+            store = media if kind == "image" else embeddings
+            if name not in store:
+                folder = "media" if kind == "image" else "embeddings"
+                raise ValueError(f"Sheet '{sheet_name}': missing file {folder}/{name} of an embedded object")
+            if kind == "image":
+                part = _add_media_part(parts, store[name], name)
+            else:
+                extension = posixpath.splitext(name)[1].lstrip(".") or "bin"
+                part = _free_part(parts, "xl/embeddings/oleObject{}." + extension)
+                parts[part] = store[name]
+                if extension.lower() in _EMBEDDING_TYPES:
+                    _add_override(parts, part, _EMBEDDING_TYPES[extension.lower()])
+                else:
+                    _ensure_default(parts, extension)
+            mapping[old_id] = _add_sheet_relationship(parts, sheet_path, controls.OLE_RELS[kind], part)
+        sheet_xml = _declare_r(parts[sheet_path].decode("utf-8"))
+        sheet_xml = insert_child(sheet_xml, controls.rewrite_rel_ids(data["xml"], mapping), _after("oleObjects"))
+        parts[sheet_path] = sheet_xml.encode("utf-8")
+        _add_vml_shapes(parts, sheet_path, data["vml"], controls.shape_ids(data["xml"]),
+                        data.get("vmlRels") or {}, media)
 
 
 def _add_rich_data(parts, entries: list[dict], files: dict[str, str], media: dict[str, bytes]) -> None:
@@ -611,7 +724,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   chart_parts: dict[str, bytes] | None = None,
                   form_controls: dict[str, dict] | None = None,
                   rich_data: list[dict] | None = None,
-                  rich_data_files: dict[str, str] | None = None) -> None:
+                  rich_data_files: dict[str, str] | None = None,
+                  ole_objects: dict[str, dict] | None = None,
+                  embeddings: dict[str, bytes] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -631,10 +746,12 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     files they use; ``form_controls``: ``{sheet name: {"xml", "props",
     "vml"}}`` (see :mod:`xlsx2txt.controls`); ``rich_data``: the
     ``xl/richData/`` parts (``[{"file", "type", "contentType", "rels"}]``)
-    with ``rich_data_files``, their XML.
+    with ``rich_data_files``, their XML; ``ole_objects``: ``{sheet name:
+    {"xml", "rels", "vml", "vmlRels"}}`` with ``embeddings``, the objects.
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
-                 zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls]
+                 zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
+                 ole_objects]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
@@ -654,6 +771,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _zero_width_columns(parts, sheet_paths, zero_width_columns or {})
     _add_backgrounds(parts, sheet_paths, backgrounds or {}, media or {})
     _add_header_footer_pictures(parts, sheet_paths, header_footer_pictures or {}, media or {})
+    # Embedded objects first: <oleObjects> comes before <controls>.
+    _add_ole_objects(parts, sheet_paths, ole_objects or {}, embeddings or {}, media or {})
     _add_form_controls(parts, sheet_paths, form_controls or {})
     _add_rich_data(parts, rich_data or [], rich_data_files or {}, media or {})
 
@@ -686,7 +805,8 @@ def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes]]:
             if not sheet_paths[sheet_name].startswith("xl/worksheets/"):
                 continue
             sheet_xml = archive.read(sheet_paths[sheet_name]).decode("utf-8", errors="replace")
-            control_ids = _control_ids(_form_controls(archive, names, sheet_paths[sheet_name], sheet_xml)[0])
+            control_ids = _control_ids(_form_controls(archive, names, sheet_paths[sheet_name], sheet_xml)[0],
+                                       _ole_objects(archive, names, sheet_paths[sheet_name], sheet_xml)[0])
             for drawing in drawings:
                 shapes, _, shape_media = _drawing_shapes(archive, names, drawing, control_ids)
                 result.setdefault(sheet_name, []).extend(shapes)
@@ -722,6 +842,7 @@ def extract_sheet_extras(path) -> tuple[dict[str, dict], list[dict]]:
                 "background": _background(archive, names, sheet_path, sheet_xml),
                 "headerFooterPictures": _header_footer_pictures(archive, names, sheet_path, sheet_xml),
                 "formControls": _form_controls(archive, names, sheet_path, sheet_xml)[0],
+                "oleObjects": _ole_objects(archive, names, sheet_path, sheet_xml)[:3],
                 "extensions": exts,
                 "cfIds": ids,
                 "threadedComments": records,
@@ -872,8 +993,10 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
         for sheet_name, sheet_path in _sheet_paths(archive).items():
             if sheet_path in names:
                 xml = archive.read(sheet_path).decode("utf-8", errors="replace")
-                sheet_controls[sheet_name], parts = _form_controls(archive, set(names), sheet_path, xml)
-                kept_parts = set(kept_parts) | parts
+                form, parts = _form_controls(archive, set(names), sheet_path, xml)
+                ole, _, _, ole_parts = _ole_objects(archive, set(names), sheet_path, xml)
+                sheet_controls[sheet_name] = (form, ole)
+                kept_parts = set(kept_parts) | parts | ole_parts
         lost = Counter()
         unknown = []
         for name in names:
@@ -920,7 +1043,7 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             for drawing_path in drawings.get(sheet_name, []):
                 drawing = archive.read(drawing_path).decode("utf-8", errors="replace")
                 if is_worksheet:
-                    control_ids = _control_ids(sheet_controls.get(sheet_name))
+                    control_ids = _control_ids(*sheet_controls.get(sheet_name, ()))
                     shapes += _drawing_shapes(archive, set(names), drawing_path, control_ids)[1]
                 else:
                     shapes += sum(1 for child in drawing_children(drawing)[1] if classify(child))

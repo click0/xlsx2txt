@@ -1037,12 +1037,67 @@ def _form_controls() -> dict:
     return {"xml": xml, "props": props, "vml": vml}
 
 
+def _docx(text: str) -> bytes:
+    """A minimal Word document (to embed as an object)."""
+    buffer = io.BytesIO()
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as docx:
+        for name, xml in [
+            ("[Content_Types].xml",
+             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+             '<Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" '
+             'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+             "</Types>"),
+            ("_rels/.rels",
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+             'officeDocument" Target="word/document.xml"/></Relationships>'),
+            ("word/document.xml", f'<w:document xmlns:w="{w}"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p>'
+                                  "</w:body></w:document>"),
+        ]:
+            docx.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), xml)
+    return buffer.getvalue()
+
+
+def _ole_object() -> dict:
+    """A Word document embedded as an object, as Excel stores it (see
+    xlsx2txt.controls): the object and its picture, and a VML shape."""
+    anchor = "".join(
+        f"<{tag}><xdr:col>{col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{row}</xdr:row>"
+        f"<xdr:rowOff>0</xdr:rowOff></{tag}>" for tag, col, row in (("from", 1, 9), ("to", 3, 14)))
+    plain = '<oleObject progId="Word.Document.12" shapeId="1028" r:id="rId1"/>'
+    xml = (f'<mc:AlternateContent {_MC} {_X14} {_XDR} '
+           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+           f'<mc:Choice Requires="x14"><oleObjects><mc:AlternateContent {_MC}><mc:Choice Requires="x14">'
+           '<oleObject progId="Word.Document.12" shapeId="1028" r:id="rId1"><objectPr defaultSize="0" r:id="rId2">'
+           f'<anchor moveWithCells="1">{anchor}</anchor></objectPr></oleObject></mc:Choice>'
+           f"<mc:Fallback>{plain}</mc:Fallback></mc:AlternateContent></oleObjects></mc:Choice>"
+           f"<mc:Fallback><oleObjects>{plain}</oleObjects></mc:Fallback></mc:AlternateContent>")
+    vml = [f'<v:shapetype {_VML_NS} id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" '
+           'path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:formulas>'
+           + "".join(f'<v:f eqn="{eqn}"/>' for eqn in (
+               "if lineDrawn pixelLineWidth 0", "sum @0 1 0", "sum 0 0 @1", "prod @2 1 2",
+               "prod @3 21600 pixelWidth", "prod @3 21600 pixelHeight", "sum @0 0 1", "prod @6 1 2",
+               "prod @7 21600 pixelWidth", "sum @8 21600 0", "prod @7 21600 pixelHeight", "sum @10 21600 0"))
+           + '</v:formulas><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/>'
+           '<o:lock v:ext="edit" aspectratio="t"/></v:shapetype>',
+           f'<v:shape {_VML_NS} id="_x0000_s1028" type="#_x0000_t75" style="position:absolute;margin-left:48pt;'
+           'margin-top:135pt;width:96pt;height:75pt;z-index:4"><v:imagedata o:relid="rId1" o:title=""/>'
+           '<x:ClientData ObjectType="Pict"><x:SizeWithCells/><x:Anchor>1, 0, 9, 0, 3, 0, 14, 0</x:Anchor>'
+           "<x:CF>Pict</x:CF><x:AutoPict/></x:ClientData></v:shape>"]
+    return {"xml": xml, "rels": {"rId1": {"type": "package", "file": "minutes.docx"},
+                                 "rId2": {"type": "image", "file": "minutes.png"}},
+            "vml": vml, "vmlRels": {"rId1": "minutes.png"}}
+
+
 def shapes() -> tuple[Workbook, dict]:
     """Text box, shapes with text, a connector arrow, a group, a shape behind a
     picture, a shape with a hyperlink, one filled with a picture, a rotated
     shape with a shadow and a callout layered between a chart and a picture.
-    Sheet "Form": form controls (check box, drop-down list, button) next to a
-    comment, which shares their VML drawing."""
+    Sheet "Form": form controls (check box, drop-down list, button) and an
+    embedded Word document next to a comment, which shares their VML
+    drawing."""
     wb = _new_workbook("Shapes")
     ws = wb.active
     ws.title = "Diagram"
@@ -1066,8 +1121,12 @@ def shapes() -> tuple[Workbook, dict]:
     for row, region in enumerate(["North", "Centre", "South"], start=6):
         form.cell(row, 1, region)
     form["A1"].comment = Comment("The controls share the legacy drawing with this comment.", "xlsx2txt")
-    return wb, {"shapes": SHAPES, "media": {"fill.png": _png((237, 125, 49), (16, 16))},
-                "form_controls": {"Form": _form_controls()}}
+    form["A10"] = "Minutes (embedded Word document)"
+    return wb, {"shapes": SHAPES, "media": {"fill.png": _png((237, 125, 49), (16, 16)),
+                                            "minutes.png": _png((68, 114, 196), (96, 75))},
+                "form_controls": {"Form": _form_controls()},
+                "ole_objects": {"Form": _ole_object()},
+                "embeddings": {"minutes.docx": _docx("Minutes of the planning meeting")}}
 
 
 # ---------------------------------------------------------------------------

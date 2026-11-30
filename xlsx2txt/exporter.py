@@ -451,7 +451,7 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
 
     The model is a plain dict with the keys ``manifest``, ``workbook``,
     ``styles``, ``sheets``, ``theme``, ``vba``, ``vbaSources``, ``media``, ``pivots``,
-    ``printerSettings``, ``chartParts``, ``richData`` and ``metadata``.
+    ``printerSettings``, ``chartParts``, ``richData``, ``embeddings`` and ``metadata``.
 
     Args:
         path: Path to .xlsx / .xlsm file.
@@ -504,6 +504,7 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     media: dict[str, bytes] = dict(shape_media)
     media.update(chart_media)
     media.update(rich_media)
+    embeddings: dict[str, bytes] = {}
     pivots = export_pivots(wb.worksheets)
 
     sheets = []
@@ -543,6 +544,11 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
             sheet["background"] = name
         if extras.get("formControls"):
             sheet["formControls"] = extras["formControls"]
+        ole, ole_embeddings, ole_media = extras.get("oleObjects") or (None, {}, {})
+        if ole:
+            sheet["oleObjects"] = ole
+            embeddings.update(ole_embeddings)
+            media.update(ole_media)
         if extras.get("headerFooterPictures"):
             sheet["headerFooterPictures"], hf_media = extras["headerFooterPictures"]
             media.update(hf_media)
@@ -625,5 +631,6 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
         "printerSettings": printer_files,
         "chartParts": chart_parts,
         "richData": {entry["file"]: entry["xml"] for entry in rich_data or []},
+        "embeddings": embeddings,
         "metadata": metadata,
     }

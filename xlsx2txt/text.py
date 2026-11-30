@@ -118,6 +118,8 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             lines.append(f"merged {rng}")
         if sheet.get("background"):
             lines.append(f"background picture: {sheet['background']}")
+        for prog_id, file in controls.objects(sheet.get("oleObjects") or {}):
+            lines.append(f"embedded object {prog_id}: {file}")
         for name in controls.names(sheet.get("formControls") or {}):
             lines.append(f"form control {html.unescape(name)!r}")
         for rel in (sheet.get("headerFooterPictures") or {}).get("rels", {}).values():

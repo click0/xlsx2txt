@@ -118,3 +118,49 @@ def test_form_controls_in_text_and_validation(tmp_path):
     assert "form control 'Check Box 1'" in text and "form control 'Button 3'" in text
     del model["sheets"][0]["formControls"]["props"]["rId2"]
     assert validate_model(model) == ["[Form] form control: no properties for rId2 (formControls.props)"]
+
+
+EXAMPLE_08 = Path(__file__).resolve().parent.parent / "examples" / "08-shapes.xlsx"
+
+
+def test_embedded_objects_roundtrip(tmp_path):
+    from xlsx2txt.compare import validate_model
+
+    model = export_model(EXAMPLE_08)
+    assert model["manifest"]["warnings"] == []
+    form = next(s for s in model["sheets"] if s["name"] == "Form")
+    ole = form["oleObjects"]
+    assert {rel["type"] for rel in ole["rels"].values()} == {"package", "image"}
+    docx = next(rel["file"] for rel in ole["rels"].values() if rel["type"] == "package")
+    assert model["embeddings"][docx].startswith(b"PK")
+    assert list(ole["vmlRels"]) == ["rId1"] and 'o:relid="rId1"' in ole["vml"][-1]
+
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        embedded = [n for n in archive.namelist() if n.startswith("xl/embeddings/")]
+        assert [archive.read(n) for n in embedded] == [model["embeddings"][docx]]
+        sheet = archive.read("xl/worksheets/sheet3.xml").decode()
+    # <oleObjects> before <controls>, both after <legacyDrawing>.
+    assert sheet.index("<legacyDrawing") < sheet.index("<oleObjects") < sheet.index("<controls")
+    assert diff_models(model, export_model(restored)) == []
+
+    del model["embeddings"][docx]
+    assert validate_model(model) == [f"[Form] embedded object: file not found: data/embeddings/{docx}"]
+
+
+def test_linked_objects_are_reported(tmp_path):
+    source = tmp_path / "linked.xlsx"
+    with zipfile.ZipFile(EXAMPLE_08) as archive:
+        parts = {n: archive.read(n) for n in archive.namelist()}
+    rels = "xl/worksheets/_rels/sheet3.xml.rels"
+    parts[rels] = re.sub(rb'Type="[^"]*/package" Target="[^"]*"',
+                         b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" '
+                         b'Target="file:///C:/minutes.docx" TargetMode="External"', parts[rels])
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    form = next(s for s in model["sheets"] if s["name"] == "Form")
+    assert "oleObjects" not in form and "formControls" in form
+    assert any(w.startswith("embedded objects (OLE)") for w in model["manifest"]["warnings"])

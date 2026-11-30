@@ -13,6 +13,7 @@ Layout::
     data/pivots/*.xml              (optional, pivot tables and their caches)
     data/charts/*                  (optional, chart styles, colors, shapes, embedded data)
     data/richData/*.xml            (optional, pictures in cells and rich data types)
+    data/embeddings/object_<hash>.<ext> (optional, embedded objects, OLE)
     data/printer/printer_<hash>.bin (optional, printer driver settings)
     data/metadata.xml              (optional, cell metadata: dynamic arrays)
     vba/xl/vbaProject.bin          (optional, .xlsm only)
@@ -40,6 +41,7 @@ MEDIA_DIR = "data/media"
 PIVOTS_DIR = "data/pivots"
 CHARTS_DIR = "data/charts"
 RICH_DATA_DIR = "data/richData"
+EMBEDDINGS_DIR = "data/embeddings"
 PRINTER_DIR = "data/printer"
 METADATA = "data/metadata.xml"
 VBA_DIR = "vba"
@@ -175,6 +177,9 @@ def write_model(model: dict[str, Any], out_dir: str | Path, force: bool = False)
     for name, content in sorted((model.get("printerSettings") or {}).items()):
         files[f"{PRINTER_DIR}/{name}"] = content
 
+    for name, content in sorted((model.get("embeddings") or {}).items()):
+        files[f"{EMBEDDINGS_DIR}/{name}"] = content
+
     for name, xml in sorted((model.get("richData") or {}).items()):
         files[f"{RICH_DATA_DIR}/{name}"] = xml.encode("utf-8")
 
@@ -279,6 +284,13 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
             if path.is_file():
                 pivots[path.name] = path.read_bytes().decode("utf-8")
 
+    embeddings = {}
+    embeddings_dir = in_dir / EMBEDDINGS_DIR
+    if embeddings_dir.is_dir():
+        for path in sorted(embeddings_dir.iterdir()):
+            if path.is_file():
+                embeddings[path.name] = path.read_bytes()
+
     rich_data = {}
     rich_dir = in_dir / RICH_DATA_DIR
     if rich_dir.is_dir():
@@ -313,6 +325,7 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
         "printerSettings": printer,
         "chartParts": chart_parts,
         "richData": rich_data,
+        "embeddings": embeddings,
         "metadata": metadata,
     }
 
