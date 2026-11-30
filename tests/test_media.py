@@ -1,6 +1,7 @@
 """Tests for images, charts, rich text and VBA sources."""
 
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -234,3 +235,54 @@ def test_chart_with_unknown_part_falls_back(tmp_path):
     chart = model["sheets"][0]["charts"][0]
     assert "rels" not in chart and "<keep/>" not in chart["xml"]
     assert any("chart 1 is exported as openpyxl reads it" in w for w in model["manifest"]["warnings"])
+
+
+EXAMPLE_04 = Path(__file__).resolve().parent.parent / "examples" / "04-images-charts.xlsx"
+
+
+def test_pictures_in_cells(tmp_path):
+    import zipfile
+    from xlsx2txt.richdata import cell_pictures
+
+    model = export_model(EXAMPLE_04)
+    assert model["manifest"]["warnings"] == []
+    sheet = next(s for s in model["sheets"] if s["name"] == "In cells")
+    assert sheet["cells"]["B2"] == {"v": "#VALUE!", "t": "e", "vm": 1}
+    assert sorted(model["richData"]) == ["rdrichvalue.xml", "rdrichvaluestructure.xml", "richValueRel.xml"]
+    pictures = cell_pictures(model)
+    assert sorted(pictures) == [1, 2] and all(name in model["media"] for name in pictures.values())
+
+    restored = tmp_path / "restored.xlsx"
+    from xlsx2txt.importer import import_model
+    import_model(model, restored)
+    with zipfile.ZipFile(EXAMPLE_04) as a, zipfile.ZipFile(restored) as b:
+        for name in ["xl/metadata.xml", "xl/richData/rdrichvalue.xml", "xl/richData/richValueRel.xml"]:
+            assert a.read(name) == b.read(name), name
+        assert 'vm="1"' in b.read("xl/worksheets/sheet3.xml").decode()
+    assert diff_models(model, export_model(restored)) == []
+
+    model["media"].pop(pictures[1])
+    del model["richData"]["rdrichvalue.xml"]
+    assert validate_model(model) == [
+        "rich data file not found: data/richData/rdrichvalue.xml",
+        f"picture of richData/richValueRel.xml not found: data/media/{pictures[1]}",
+    ]
+
+
+def test_rich_data_with_unknown_links_is_reported(tmp_path):
+    import zipfile
+
+    source = tmp_path / "rich.xlsx"
+    with zipfile.ZipFile(EXAMPLE_04) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    rels = "xl/richData/_rels/richValueRel.xml.rels"
+    parts[rels] = parts[rels].replace(b'TargetMode', b'X', 1).replace(
+        b"</Relationships>", b'<Relationship Id="rId9" Type="http://example.com/x" Target="http://example.com" '
+        b'TargetMode="External"/></Relationships>')
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert "richData" not in model["workbook"] and model["metadata"] is None
+    assert "vm" not in next(s for s in model["sheets"] if s["name"] == "In cells")["cells"]["B2"]
+    assert any(w.startswith("pictures in cells / rich data types:") for w in model["manifest"]["warnings"])

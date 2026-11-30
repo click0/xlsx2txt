@@ -412,7 +412,7 @@ def _add_extensions(parts, sheet_paths, sheet_extensions: dict[str, list[dict]],
 
 
 def _add_sheet_xml(parts, sheet_paths, sheet_elements: dict[str, list[str]],
-                   cell_metadata: dict[str, dict[str, int]], metadata: str | None) -> None:
+                   cell_metadata: dict[str, dict[str, dict[str, int]]], metadata: str | None) -> None:
     for sheet_name in sorted(set(sheet_elements) | set(cell_metadata)):
         if not sheet_elements.get(sheet_name) and not cell_metadata.get(sheet_name):
             continue
@@ -521,6 +521,32 @@ def _add_form_controls(parts, sheet_paths, form_controls: dict[str, dict]) -> No
         parts[sheet_path] = sheet_xml.encode("utf-8")
 
 
+def _add_rich_data(parts, entries: list[dict], files: dict[str, str], media: dict[str, bytes]) -> None:
+    for entry in entries:
+        name = entry["file"]
+        if name not in files:
+            raise ValueError(f"missing file richData/{name}")
+        part = RICH_DATA_DIR + name
+        parts[part] = files[name].encode("utf-8")
+        _add_override(parts, part, entry["contentType"])
+        _add_sheet_relationship(parts, "xl/workbook.xml", entry["type"], part)
+        rels = entry.get("rels") or {}
+        if not rels:
+            continue
+        lines = []
+        for rel_id, picture in sorted(rels.items()):
+            if picture not in media:
+                raise ValueError(f"missing picture media/{picture} of richData/{name}")
+            extension = posixpath.splitext(picture)[1].lstrip(".") or "png"
+            media_part = _free_part(parts, "xl/media/image{}." + extension)
+            parts[media_part] = media[picture]
+            _ensure_default(parts, extension)
+            target = posixpath.relpath(media_part, posixpath.dirname(part))
+            lines.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{IMAGE_REL}" Target="{html.escape(target)}"/>')
+        parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
+            "</Relationships>", "".join(lines) + "</Relationships>").encode("utf-8")
+
+
 def _zero_width_columns(parts, sheet_paths, columns: dict[str, list[int]]) -> None:
     """Hidden columns of width 0: openpyxl cannot write the width."""
     for sheet_name, indexes in sorted(columns.items()):
@@ -574,7 +600,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   sheet_threads: dict[str, list[dict]] | None = None,
                   persons: list[dict] | None = None,
                   sheet_elements: dict[str, list[str]] | None = None,
-                  cell_metadata: dict[str, dict[str, int]] | None = None,
+                  cell_metadata: dict[str, dict[str, dict[str, int]]] | None = None,
                   metadata: str | None = None,
                   workbook_elements: list[str] | None = None,
                   workbook_extensions: list[dict] | None = None,
@@ -583,14 +609,16 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   header_footer_pictures: dict[str, dict] | None = None,
                   charts: dict[str, list[dict]] | None = None,
                   chart_parts: dict[str, bytes] | None = None,
-                  form_controls: dict[str, dict] | None = None) -> None:
+                  form_controls: dict[str, dict] | None = None,
+                  rich_data: list[dict] | None = None,
+                  rich_data_files: dict[str, str] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
     [shape, ...]}`` as exported (see :mod:`xlsx2txt.shapes`); ``media``: the
     pictures shapes refer to; ``sheet_extensions`` / ``cf_ids``: see
     :mod:`xlsx2txt.extensions`; ``sheet_threads`` / ``persons``: see
-    :mod:`xlsx2txt.threads`; ``cell_metadata`` (``{sheet name: {cell: cm}}``)
+    :mod:`xlsx2txt.threads`; ``cell_metadata`` (``{sheet name: {cell: {"cm"/"vm": n}}}``)
     and ``metadata`` (the ``xl/metadata.xml`` part): see
     :mod:`xlsx2txt.extensions`; ``sheet_elements`` (``{sheet name: [XML]}``),
     ``workbook_elements`` (``[XML]``): see :mod:`xlsx2txt.elements`;
@@ -601,11 +629,13 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     "rels": {...}}}``; ``charts``: ``{sheet name: [chart, ...]}`` as exported
     (the chart XML replaces what openpyxl wrote) with ``chart_parts``, the
     files they use; ``form_controls``: ``{sheet name: {"xml", "props",
-    "vml"}}`` (see :mod:`xlsx2txt.controls`).
+    "vml"}}`` (see :mod:`xlsx2txt.controls`); ``rich_data``: the
+    ``xl/richData/`` parts (``[{"file", "type", "contentType", "rels"}]``)
+    with ``rich_data_files``, their XML.
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls]
-    whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions]
+    whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
     path = Path(path)
@@ -625,6 +655,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_backgrounds(parts, sheet_paths, backgrounds or {}, media or {})
     _add_header_footer_pictures(parts, sheet_paths, header_footer_pictures or {}, media or {})
     _add_form_controls(parts, sheet_paths, form_controls or {})
+    _add_rich_data(parts, rich_data or [], rich_data_files or {}, media or {})
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target_zip:
         # [Content_Types].xml first, as Office writes it.
@@ -721,8 +752,9 @@ def _keeps_metadata(xml: str) -> bool:
     return "<valueMetadata" not in xml and ":valueMetadata" not in xml
 
 
-def extract_metadata(path) -> str | None:
-    """The ``xl/metadata.xml`` part (dynamic arrays), if it can be kept."""
+def extract_metadata(path, values: bool = False) -> str | None:
+    """The ``xl/metadata.xml`` part (dynamic arrays), if it can be kept:
+    metadata that describes values only with the rich data (``values``)."""
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         workbook_rels = "xl/_rels/workbook.xml.rels"
@@ -731,8 +763,64 @@ def extract_metadata(path) -> str | None:
         for rel in get_dependents(archive, workbook_rels).find(extensions.METADATA_REL):
             if rel.target in names:
                 xml = archive.read(rel.target).decode("utf-8")
-                return xml if _keeps_metadata(xml) else None
+                return xml if values or _keeps_metadata(xml) else None
     return None
+
+
+RICH_DATA_DIR = "xl/richData/"
+
+
+def _content_types(archive: zipfile.ZipFile) -> dict[str, str]:
+    root = ElementTree.fromstring(archive.read("[Content_Types].xml"))
+    return {el.get("PartName", "").lstrip("/"): el.get("ContentType") for el in root if el.get("PartName")}
+
+
+def extract_rich_data(path) -> tuple[list[dict] | None, dict[str, bytes], set[str]]:
+    """Pictures in cells and rich data types: the ``xl/richData/`` parts the
+    workbook refers to, as ``([{"file", "type", "contentType", "xml",
+    "rels"}], media, parts kept)``; ``(None, {}, set())`` when there are none
+    or they cannot be kept (a part refers to something other than a picture).
+    """
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        workbook_rels = "xl/_rels/workbook.xml.rels"
+        if workbook_rels not in names:
+            return None, {}, set()
+        types = _content_types(archive)
+        result: list[dict] = []
+        media: dict[str, bytes] = {}
+        kept: set[str] = set()
+        for rel in get_dependents(archive, workbook_rels):
+            if not rel.target.startswith(RICH_DATA_DIR) or rel.TargetMode == "External":
+                continue
+            if rel.target not in names:
+                return None, {}, set()
+            try:
+                xml = archive.read(rel.target).decode("utf-8")
+            except UnicodeDecodeError:
+                return None, {}, set()
+            entry = {"file": rel.target[len(RICH_DATA_DIR):], "type": rel.Type,
+                     "contentType": types.get(rel.target, "application/xml"), "xml": xml}
+            kept.add(rel.target)
+            rels_path = get_rels_path(rel.target)
+            if rels_path in names:
+                pictures = {}
+                for dep in get_dependents(archive, rels_path):
+                    if dep.Type != IMAGE_REL or dep.TargetMode == "External" or dep.target not in names:
+                        return None, {}, set()
+                    content = archive.read(dep.target)
+                    name = media_name(content, posixpath.splitext(dep.target)[1].lstrip(".") or "png")
+                    media[name] = content
+                    pictures[dep.Id] = name
+                    kept.add(dep.target)
+                entry["rels"] = pictures
+            result.append(entry)
+        if not result or "/" in "".join(e["file"] for e in result):
+            return None, {}, set()
+        if any(n.startswith(RICH_DATA_DIR) and not n.endswith(".rels") and n not in kept for n in names):
+            return None, {}, set()  # parts the workbook does not refer to directly
+        result.sort(key=lambda e: e["file"])
+        return result, media, kept
 
 
 # ---------------------------------------------------------------------------
@@ -775,6 +863,9 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
     (e.g. the data embedded in a chart).
     """
     warnings: list[str] = []
+    rich_data, _, rich_kept = extract_rich_data(path)
+    if rich_data:
+        kept_parts = set(kept_parts) | rich_kept | {"xl/metadata.xml"}  # value metadata goes with it
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         sheet_controls = {}

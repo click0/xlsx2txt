@@ -41,6 +41,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Sparklines, extended conditional formatting and data validation (Excel 2010+) | ✅ (`extensions` in the sheet file) |
 | Threaded comments (Excel 365 conversations) | ✅ (`threadedComments` in the sheet file, authors in `workbook.json`) |
 | Dynamic array formulas (FILTER, SORT, UNIQUE…) | ✅ (`cm` on the cell, `data/metadata.xml`) |
+| Pictures in cells (Place in Cell), rich data types | ✅ (`vm` on the cell, `data/richData/`, pictures in `data/media/`) |
 | Other sheet and workbook settings openpyxl drops: switched-off error checks, ranges with their own password, custom views, sort state, "open as read-only" recommended… | ✅ (`xmlElements` in the sheet file and `workbook.json`) |
 | Pivot tables | ✅ (definition and cache as indented XML in `data/pivots/`) |
 | Printer driver settings | ✅ (`data/printer/`, restored byte for byte) |
@@ -135,7 +136,8 @@ report/
 │   ├── charts/             # Chart styles, colors, shapes, embedded data
 │   ├── pivots/             # Pivot tables and their caches (XML)
 │   ├── printer/            # Printer driver settings of sheets (binary)
-│   └── metadata.xml        # Cell metadata (dynamic array formulas)
+│   ├── richData/           # Pictures in cells, rich data types (XML)
+│   └── metadata.xml        # Cell metadata (dynamic arrays, pictures in cells)
 ├── vba/                    # VBA project (for .xlsm)
 │   ├── xl/vbaProject.bin
 │   └── modules/*.bas       # VBA source code (read-only, needs oletools)
@@ -207,9 +209,9 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 ## Limitations
 
 - Not exported: SmartArt, slicers and timelines, ActiveX controls,
-  embedded OLE objects, data connections and Power Query, the data model,
-  pictures in cells. `export` and `info` warn about each of them (and about any other
-  part of the file they do not know), so nothing is lost silently.
+  embedded OLE objects, data connections and Power Query, the data model.
+  `export` and `info` warn about each of them (and about any other part of
+  the file they do not know), so nothing is lost silently.
 - VBA is restored from the binary `vbaProject.bin`. The sources in
   `vba/modules/` are extracted for review and diffs only (install the `vba`
   extra: `pip install xlsx2txt[vba]`); editing them does not change the macros.

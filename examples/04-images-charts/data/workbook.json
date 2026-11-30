@@ -1,9 +1,19 @@
 {
   "epoch": 1900,
-  "sheets": ["Data", "Report"],
+  "sheets": ["Data", "Report", "In cells"],
   "activeSheet": 0,
   "properties": {"title": "Images and charts", "creator": "xlsx2txt examples", "created": "2026-01-01T12:00:00", "modified": "2026-01-01T12:00:00"},
   "definedNames": [],
+  "richData": [
+    {"file": "rdrichvalue.xml", "type": "http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue", "contentType": "application/vnd.ms-excel.rdrichvalue+xml"},
+    {"file": "rdrichvaluestructure.xml", "type": "http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure", "contentType": "application/vnd.ms-excel.rdrichvaluestructure+xml"},
+    {
+      "file": "richValueRel.xml",
+      "type": "http://schemas.microsoft.com/office/2022/10/relationships/richValueRel",
+      "contentType": "application/vnd.ms-excel.richvaluerel+xml",
+      "rels": {"rId1": "image_a684e2ce79acd0c6.png", "rId2": "image_c87c2e1ae1310b6a.png"}
+    }
+  ],
   "chartsheets": [
     {
       "name": "Pie chart",

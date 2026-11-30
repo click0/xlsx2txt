@@ -137,27 +137,32 @@ METADATA_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 METADATA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"
 _CELL_TAG = re.compile(r"<(?:\w+:)?c\b([^>]*?)/?>")
 _REF = re.compile(r"\br=\"([A-Z]+[0-9]+)\"")
-_CM = re.compile(r"\bcm=\"(\d+)\"")
+# cm: cell metadata (dynamic arrays); vm: value metadata (pictures in cells,
+# rich data types).
+_METADATA_ATTR = re.compile(r"\b(cm|vm)=\"(\d+)\"")
 
 
-def read_cell_metadata(sheet_xml: str) -> dict[str, int]:
-    """``{cell: cm}`` for cells that refer to cell metadata (dynamic arrays)."""
+def read_cell_metadata(sheet_xml: str) -> dict[str, dict[str, int]]:
+    """``{cell: {"cm": n, "vm": n}}`` for cells that refer to metadata."""
     result = {}
     for attrs in _CELL_TAG.findall(sheet_xml):
-        cm = _CM.search(attrs)
+        found = {name: int(value) for name, value in _METADATA_ATTR.findall(attrs)}
         ref = _REF.search(attrs)
-        if cm and ref:
-            result[ref.group(1)] = int(cm.group(1))
+        if found and ref:
+            result[ref.group(1)] = found
     return result
 
 
-def write_cell_metadata(sheet_xml: str, cells: dict[str, int]) -> str:
+def write_cell_metadata(sheet_xml: str, cells: dict[str, dict[str, int]]) -> str:
     def cell(match: re.Match) -> str:
         ref = _REF.search(match.group(1))
-        cm = cells.get(ref.group(1)) if ref else None
-        if cm is None or _CM.search(match.group(1)):
+        values = cells.get(ref.group(1)) if ref else None
+        present = {name for name, _ in _METADATA_ATTR.findall(match.group(1))}
+        added = "".join(f' {name}="{value}"' for name, value in sorted((values or {}).items())
+                        if name not in present)
+        if not added:
             return match.group(0)
         tag = match.group(0)
         end = len(tag) - (2 if tag.endswith("/>") else 1)
-        return f'{tag[:end]} cm="{cm}"{tag[end:]}'
+        return f"{tag[:end]}{added}{tag[end:]}"
     return _CELL_TAG.sub(cell, sheet_xml)

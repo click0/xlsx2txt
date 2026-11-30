@@ -256,6 +256,13 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
             state = "added" if name not in parts_a else "removed" if name not in parts_b else "changed"
             out.append(f"charts/{name}: {state}")
 
+    rich_a = a.get("richData") or {}
+    rich_b = b.get("richData") or {}
+    for name in sorted(set(rich_a) | set(rich_b)):
+        if rich_a.get(name) != rich_b.get(name):
+            state = "added" if name not in rich_a else "removed" if name not in rich_b else "changed"
+            out.append(f"richData/{name}: {state}")
+
     pivots_a = a.get("pivots") or {}
     pivots_b = b.get("pivots") or {}
     for name in sorted(set(pivots_a) | set(pivots_b)):
@@ -304,6 +311,14 @@ def validate_model(model: dict[str, Any]) -> list[str]:
     listed = model.get("workbook", {}).get("sheets")
     if listed is not None and listed != names:
         errors.append("workbook.sheets does not match the sheet index")
+
+    rich_files = model.get("richData") or {}
+    for entry in model.get("workbook", {}).get("richData") or []:
+        if entry.get("file") not in rich_files:
+            errors.append(f"rich data file not found: data/richData/{entry.get('file')}")
+        for picture in (entry.get("rels") or {}).values():
+            if picture not in (model.get("media") or {}):
+                errors.append(f"picture of richData/{entry.get('file')} not found: data/media/{picture}")
 
     valid_types = {"s", "rs", "n", "b", "e", "d", "td", "f"}
     media = model.get("media") or {}

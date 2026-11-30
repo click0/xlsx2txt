@@ -13,6 +13,11 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   range, state) and its VML shape; copies of the controls in the sheet's
   drawing are kept with the shapes. They were dropped with a warning
   before. ActiveX controls are still reported and not exported.
+- Pictures placed in cells (Excel 365, "Place in Cell") are kept: the cell's
+  `vm`, `data/metadata.xml`, the `xl/richData/` parts as they are
+  (`data/richData/`, listed in `workbook.json` under `richData`) and the
+  pictures (`data/media/`). `cat` shows which picture a cell holds. Rich data
+  types that refer only to pictures are kept the same way.
 
 ## [0.9.2] - 2026-10-31
 

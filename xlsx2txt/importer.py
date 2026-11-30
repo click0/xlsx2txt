@@ -400,7 +400,8 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         persons=model["workbook"].get("persons") or [],
         sheet_elements={s["name"]: s.get("xmlElements", []) for s in model["sheets"]},
         cell_metadata={
-            s["name"]: {coord: r["cm"] for coord, r in s.get("cells", {}).items() if "cm" in r}
+            s["name"]: {coord: {k: r[k] for k in ("cm", "vm") if k in r}
+                        for coord, r in s.get("cells", {}).items() if "cm" in r or "vm" in r}
             for s in model["sheets"]
         },
         metadata=model.get("metadata"),
@@ -418,5 +419,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         charts={s["name"]: s.get("charts", []) for s in model["sheets"] + model["workbook"].get("chartsheets", [])},
         chart_parts=model.get("chartParts") or {},
         form_controls={s["name"]: s["formControls"] for s in model["sheets"] if s.get("formControls")},
+        rich_data=model["workbook"].get("richData") or [],
+        rich_data_files=model.get("richData") or {},
     )
     return output

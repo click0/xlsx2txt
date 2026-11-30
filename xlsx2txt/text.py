@@ -11,6 +11,7 @@ from xlsx2txt import controls
 from xlsx2txt.compare import resolve_style
 from xlsx2txt.drawings import chart_title
 from xlsx2txt.pivots import describe as describe_pivot
+from xlsx2txt.richdata import cell_pictures
 from xlsx2txt.shapes import shape_cell
 from xlsx2txt.threads import person_names
 from xlsx2txt.xmlfrag import local_name
@@ -66,8 +67,12 @@ def describe_style(style: dict[str, Any], default: dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
-def _value(record: dict[str, Any]) -> str:
+def _value(record: dict[str, Any], pictures: dict[int, str] | None = None) -> str:
     value_type = record.get("t")
+    if "vm" in record and (pictures or {}).get(record["vm"]):
+        return f"picture in cell: {pictures[record['vm']]}"
+    if "vm" in record:
+        return f"{record.get('v')} (rich value {record['vm']})"
     if value_type == "f":
         text = record.get("f") or f"<{record.get('fType', 'formula')}>"
         if record.get("fType") == "array" and "cm" in record:
@@ -92,6 +97,7 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
     style_table = model["styles"]
     default = resolve_style(style_table, 0)
     workbook = model["workbook"]
+    pictures = cell_pictures(model)
 
     names = workbook.get("definedNames", [])
     for name in names:
@@ -145,7 +151,7 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             description = describe_pivot((model.get("pivots") or {}).get(entry["table"], ""))
             lines.append(f"pivot table {description or entry['table']}")
         for coord, record in sheet.get("cells", {}).items():
-            value = _value(record)
+            value = _value(record, pictures)
             line = f"{coord}: {value}" if value else f"{coord}:"
             if styles and record.get("s"):
                 description = describe_style(resolve_style(style_table, record["s"]), default)
