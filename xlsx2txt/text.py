@@ -12,7 +12,7 @@ from xlsx2txt.compare import resolve_style
 from xlsx2txt.drawings import chart_title
 from xlsx2txt.pivots import describe as describe_pivot
 from xlsx2txt.richdata import cell_pictures
-from xlsx2txt.shapes import shape_cell
+from xlsx2txt.shapes import DIAGRAM_KINDS, shape_cell
 from xlsx2txt.threads import person_names
 from xlsx2txt.xmlfrag import local_name
 
@@ -136,8 +136,12 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             line = f"shape {shape.get('name', '')!r} at {shape_cell(shape) or '?'}"
             if shape.get("text"):
                 line += f": {shape['text']!r}"
-            for rel in (shape.get("rels") or {}).values():
-                line += f"  <link {rel['target']}>" if rel.get("external") else f"  [fill {rel.get('file')}]"
+            rels = (shape.get("rels") or {}).values()
+            if any(rel.get("type") in DIAGRAM_KINDS for rel in rels):
+                line += "  [SmartArt]"
+            for rel in rels:
+                if rel.get("type") not in DIAGRAM_KINDS:
+                    line += f"  <link {rel['target']}>" if rel.get("external") else f"  [fill {rel.get('file')}]"
             lines.append(line)
         for fragment in sheet.get("xmlElements", []):
             lines.append(f"element <{local_name(fragment)}>")

@@ -455,7 +455,7 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
 
     The model is a plain dict with the keys ``manifest``, ``workbook``,
     ``styles``, ``sheets``, ``theme``, ``vba``, ``vbaSources``, ``media``, ``pivots``,
-    ``printerSettings``, ``chartParts``, ``richData``, ``embeddings`` and ``metadata``.
+    ``printerSettings``, ``chartParts``, ``richData``, ``embeddings``, ``diagrams`` and ``metadata``.
 
     Args:
         path: Path to .xlsx / .xlsm file.
@@ -536,7 +536,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     warnings.extend(unsupported_warnings(path, keep_vba=is_macro, kept_parts=chart_kept))
     warnings.extend(openpyxl_warnings)
     printer = extract_printer_settings(path)
-    shapes, shape_media = extract_shapes(path)
+    shapes, shape_media, diagrams = extract_shapes(path)
     sheet_extras, persons = extract_sheet_extras(path)
     metadata = extract_metadata(path, values=bool(rich_data))
     printer_files: dict[str, bytes] = {}
@@ -673,5 +673,6 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "chartParts": chart_parts,
         "richData": {entry["file"]: entry["xml"] for entry in rich_data or []},
         "embeddings": embeddings,
+        "diagrams": diagrams,
         "metadata": metadata,
     }

@@ -3,6 +3,7 @@
 import re
 import zipfile
 from io import BytesIO
+from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image
@@ -214,3 +215,50 @@ def test_shape_changes_in_diff_and_text(tmp_path):
         "[Data] shape 'Arrow 3': removed",
         "[Data] shape 'Link 4': changed",
     ]
+
+
+def test_smartart_roundtrip(tmp_path):
+    from xlsx2txt.compare import validate_model
+    from xlsx2txt.importer import import_model
+
+    source = Path(__file__).resolve().parent.parent / "examples" / "08-shapes.xlsx"
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    shape = next(s for s in model["sheets"] if s["name"] == "Process")["shapes"][0]
+    assert shape["text"] == "Plan\nBuild\nTest"
+    kinds = {rel["type"] for rel in shape["rels"].values()}
+    assert kinds == {"diagramData", "diagramLayout", "diagramQuickStyle", "diagramColors", "diagramDrawing"}
+    assert len(model["diagrams"]) == 5
+
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        names = archive.namelist()
+        drawing = next(n for n in names if n.startswith("xl/drawings/_rels/") and "diagram" in archive.read(n).decode())
+        rels = dict(re.findall(r'Id="([^"]+)" Type="[^"]*/(diagramDrawing)"', archive.read(drawing).decode()))
+        data = archive.read(next(n for n in names if n.startswith("xl/diagrams/data"))).decode()
+        types = archive.read("[Content_Types].xml").decode()
+    # The data part names the cached drawing by the drawing's relationship id.
+    assert re.search(r'relId="([^"]+)"', data).group(1) in rels
+    assert types.count("drawingml.diagram") == 5 and "diagramDrawing+xml" in types
+    assert diff_models(model, export_model(restored)) == []
+
+    model["diagrams"].pop(shape["rels"]["rId2"]["file"])
+    assert len(validate_model(model)) == 1
+
+
+def test_smartart_with_other_links_is_reported(tmp_path):
+    source = tmp_path / "smartart.xlsx"
+    with zipfile.ZipFile(Path(__file__).resolve().parent.parent / "examples" / "08-shapes.xlsx") as archive:
+        parts = {n: archive.read(n) for n in archive.namelist()}
+    data = next(n for n in parts if n.startswith("xl/diagrams/data"))
+    parts[data.replace("diagrams/", "diagrams/_rels/") + ".rels"] = (
+        b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship '
+        b'Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+        b'Target="https://example.com" TargetMode="External"/></Relationships>')
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert not next(s for s in model["sheets"] if s["name"] == "Process").get("shapes")
+    assert "Sheet 'Process': SmartArt diagrams are not exported" in model["manifest"]["warnings"]

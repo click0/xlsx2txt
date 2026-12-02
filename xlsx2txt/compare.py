@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from xlsx2txt import controls
+from xlsx2txt.shapes import DIAGRAM_KINDS
 from xlsx2txt.shapes import normalized as normalized_shapes
 from xlsx2txt.xmlfrag import local_name
 
@@ -291,6 +292,13 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
             state = "added" if name not in parts_a else "removed" if name not in parts_b else "changed"
             out.append(f"charts/{name}: {state}")
 
+    diagrams_a = a.get("diagrams") or {}
+    diagrams_b = b.get("diagrams") or {}
+    for name in sorted(set(diagrams_a) | set(diagrams_b)):
+        if diagrams_a.get(name) != diagrams_b.get(name):
+            state = "added" if name not in diagrams_a else "removed" if name not in diagrams_b else "changed"
+            out.append(f"diagrams/{name}: {state}")
+
     embedded_a = a.get("embeddings") or {}
     embedded_b = b.get("embeddings") or {}
     for name in sorted(set(embedded_a) | set(embedded_b)):
@@ -386,7 +394,15 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             if not isinstance(shape.get("xml"), str) or not shape["xml"].startswith("<"):
                 errors.append(f"[{sheet.get('name')}] shape {number}: no XML")
             for rel in (shape.get("rels") or {}).values():
-                if not rel.get("external") and rel.get("file") not in media:
+                if rel.get("type") in DIAGRAM_KINDS:
+                    if rel.get("file") not in (model.get("diagrams") or {}):
+                        errors.append(f"[{sheet.get('name')}] shape {number}: file not found: "
+                                      f"data/diagrams/{rel.get('file')}")
+                    for picture in (rel.get("rels") or {}).values():
+                        if picture not in media:
+                            errors.append(f"[{sheet.get('name')}] shape {number}: file not found: "
+                                          f"data/media/{picture}")
+                elif not rel.get("external") and rel.get("file") not in media:
                     errors.append(f"[{sheet.get('name')}] shape {number}: file not found: data/media/{rel.get('file')}")
         if sheet.get("background") and sheet["background"] not in media:
             errors.append(f"[{sheet.get('name')}] background picture not found: data/media/{sheet['background']}")

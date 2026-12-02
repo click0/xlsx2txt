@@ -3,8 +3,8 @@
   "formatVersion": 1,
   "generator": "xlsx2txt 0.9.3",
   "source": {"name": "08-shapes.xlsx", "type": "xlsx"},
-  "sheetCount": 3,
-  "cellCount": 20,
+  "sheetCount": 4,
+  "cellCount": 21,
   "hasVba": false,
   "warnings": []
 }

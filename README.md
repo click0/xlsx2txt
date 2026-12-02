@@ -37,6 +37,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, shapes and embedded data in `data/charts/`) |
 | Chart sheets | ✅ |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
+| SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |
 | Form controls (check boxes, lists, buttons…) | ✅ (`formControls` in the sheet file) |
 | Embedded objects (OLE: Word documents, PDFs… via Insert → Object) | ✅ (`oleObjects` in the sheet file, objects in `data/embeddings/`) |
 | Sparklines, extended conditional formatting and data validation (Excel 2010+) | ✅ (`extensions` in the sheet file) |
@@ -139,6 +140,7 @@ report/
 │   ├── printer/            # Printer driver settings of sheets (binary)
 │   ├── richData/           # Pictures in cells, rich data types (XML)
 │   ├── embeddings/         # Embedded objects (OLE), named by content hash
+│   ├── diagrams/           # SmartArt diagrams (data, layout, style, colors, drawing)
 │   └── metadata.xml        # Cell metadata (dynamic arrays, pictures in cells)
 ├── vba/                    # VBA project (for .xlsm)
 │   ├── xl/vbaProject.bin
@@ -210,7 +212,7 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Limitations
 
-- Not exported: SmartArt, slicers and timelines, ActiveX controls, linked
+- Not exported: slicers and timelines, ActiveX controls, linked
   (not embedded) OLE objects, data connections and Power Query, the data
   model.
   `export` and `info` warn about each of them (and about any other part of

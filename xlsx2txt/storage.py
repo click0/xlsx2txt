@@ -14,6 +14,7 @@ Layout::
     data/charts/*                  (optional, chart styles, colors, shapes, embedded data)
     data/richData/*.xml            (optional, pictures in cells and rich data types)
     data/embeddings/object_<hash>.<ext> (optional, embedded objects, OLE)
+    data/diagrams/*.xml            (optional, SmartArt diagrams)
     data/printer/printer_<hash>.bin (optional, printer driver settings)
     data/metadata.xml              (optional, cell metadata: dynamic arrays)
     vba/xl/vbaProject.bin          (optional, .xlsm only)
@@ -42,6 +43,7 @@ PIVOTS_DIR = "data/pivots"
 CHARTS_DIR = "data/charts"
 RICH_DATA_DIR = "data/richData"
 EMBEDDINGS_DIR = "data/embeddings"
+DIAGRAMS_DIR = "data/diagrams"
 PRINTER_DIR = "data/printer"
 METADATA = "data/metadata.xml"
 VBA_DIR = "vba"
@@ -177,6 +179,9 @@ def write_model(model: dict[str, Any], out_dir: str | Path, force: bool = False)
     for name, content in sorted((model.get("printerSettings") or {}).items()):
         files[f"{PRINTER_DIR}/{name}"] = content
 
+    for name, content in sorted((model.get("diagrams") or {}).items()):
+        files[f"{DIAGRAMS_DIR}/{name}"] = content
+
     for name, content in sorted((model.get("embeddings") or {}).items()):
         files[f"{EMBEDDINGS_DIR}/{name}"] = content
 
@@ -284,6 +289,13 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
             if path.is_file():
                 pivots[path.name] = path.read_bytes().decode("utf-8")
 
+    diagrams = {}
+    diagrams_dir = in_dir / DIAGRAMS_DIR
+    if diagrams_dir.is_dir():
+        for path in sorted(diagrams_dir.iterdir()):
+            if path.is_file():
+                diagrams[path.name] = path.read_bytes()
+
     embeddings = {}
     embeddings_dir = in_dir / EMBEDDINGS_DIR
     if embeddings_dir.is_dir():
@@ -326,6 +338,7 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
         "chartParts": chart_parts,
         "richData": rich_data,
         "embeddings": embeddings,
+        "diagrams": diagrams,
         "metadata": metadata,
     }
 
