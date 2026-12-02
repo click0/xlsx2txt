@@ -660,6 +660,62 @@ def _add_rich_data(parts, entries: list[dict], files: dict[str, str], media: dic
             "</Relationships>", "".join(lines) + "</Relationships>").encode("utf-8")
 
 
+def _outline_levels(parts, sheet_paths, levels: dict[str, dict[str, int]]) -> None:
+    """openpyxl computes outlineLevelCol from the columns; keep the stored one."""
+    for sheet_name, values in sorted(levels.items()):
+        sheet_path = sheet_paths.get(sheet_name)
+        if not values or sheet_path not in parts:
+            continue
+        xml = parts[sheet_path].decode("utf-8")
+        found = re.search(r"<(?:\w+:)?sheetFormatPr\b[^>]*?/?>", xml)
+        if not found:
+            continue
+        tag = found.group(0)
+        for name, value in values.items():
+            tag = re.sub(rf'\s{name}="[^"]*"', "", tag)
+            end = len(tag) - (2 if tag.endswith("/>") else 1)
+            tag = f'{tag[:end].rstrip()} {name}="{value}"{tag[end:]}'
+        parts[sheet_path] = (xml[:found.start()] + tag + xml[found.end():]).encode("utf-8")
+
+
+def _table_ids(parts, ids: dict[str, str]) -> None:
+    """openpyxl numbers tables 1, 2...; keep the ids they had."""
+    for part in [p for p in parts if p.startswith("xl/tables/") and p.endswith(".xml")]:
+        xml = parts[part].decode("utf-8")
+        root = re.search(r"<(?:\w+:)?table\b[^>]*>", xml)
+        name = re.search(r'\bdisplayName="([^"]*)"', root.group(0)) if root else None
+        if not name or html.unescape(name.group(1)) not in ids:
+            continue
+        tag = re.sub(r'\bid="\d+"', f'id="{ids[html.unescape(name.group(1))]}"', root.group(0), count=1)
+        parts[part] = (xml[:root.start()] + tag + xml[root.end():]).encode("utf-8")
+
+
+def _pivot_records(parts) -> None:
+    """openpyxl links every pivot cache to pivotCacheRecords1.xml (it builds
+    the link before numbering the records); link each to its own records."""
+    for rels_path in [p for p in parts if re.fullmatch(r"xl/pivotCache/_rels/pivotCacheDefinition\d+\.xml\.rels", p)]:
+        number = re.search(r"(\d+)\.xml\.rels$", rels_path).group(1)
+        records = f"pivotCacheRecords{number}.xml"
+        if f"xl/pivotCache/{records}" not in parts:
+            continue
+        xml = parts[rels_path].decode("utf-8")
+        parts[rels_path] = re.sub(r"pivotCacheRecords\d+\.xml", records, xml).encode("utf-8")
+
+
+_EMPTY_INLINE = re.compile(r'(<(?:\w+:)?c\b[^>]*\bt="inlineStr"[^>]*?)\s*/>')
+
+
+def _empty_strings(parts, sheet_paths) -> None:
+    """openpyxl writes a cell holding "" as an empty inline string without
+    text, which reads back as an empty cell; give it its empty text."""
+    for sheet_path in sheet_paths.values():
+        if sheet_path.startswith("xl/worksheets/") and sheet_path in parts:
+            xml = parts[sheet_path].decode("utf-8")
+            fixed = _EMPTY_INLINE.sub(r"\1><is><t></t></is></c>", xml)
+            if fixed != xml:
+                parts[sheet_path] = fixed.encode("utf-8")
+
+
 def _zero_width_columns(parts, sheet_paths, columns: dict[str, list[int]]) -> None:
     """Hidden columns of width 0: openpyxl cannot write the width."""
     for sheet_name, indexes in sorted(columns.items()):
@@ -726,7 +782,13 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   rich_data: list[dict] | None = None,
                   rich_data_files: dict[str, str] | None = None,
                   ole_objects: dict[str, dict] | None = None,
-                  embeddings: dict[str, bytes] | None = None) -> None:
+                  embeddings: dict[str, bytes] | None = None,
+                  absent_properties: list[str] | None = None,
+                  no_theme: bool = False,
+                  empty_strings: bool = False,
+                  outline_levels: dict[str, dict[str, int]] | None = None,
+                  table_ids: dict[str, str] | None = None,
+                  pivot_caches: bool = False) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -747,12 +809,19 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     "vml"}}`` (see :mod:`xlsx2txt.controls`); ``rich_data``: the
     ``xl/richData/`` parts (``[{"file", "type", "contentType", "rels"}]``)
     with ``rich_data_files``, their XML; ``ole_objects``: ``{sheet name:
-    {"xml", "rels", "vml", "vmlRels"}}`` with ``embeddings``, the objects.
+    {"xml", "rels", "vml", "vmlRels"}}`` with ``embeddings``, the objects;
+    ``absent_properties``: document properties openpyxl writes that the file
+    did not have (``created``, ``modified``); ``no_theme``: the workbook had no
+    theme (openpyxl always writes one); ``empty_strings``: cells hold "";
+    ``outline_levels``: ``{sheet name: {"outlineLevelRow"/"outlineLevelCol": n}}``;
+    ``table_ids``: ``{table name: id}``; ``pivot_caches``: the workbook has
+    pivot caches (their links to the records are fixed).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
-                 ole_objects]
-    whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data]
+                 ole_objects, outline_levels]
+    whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
+             absent_properties, no_theme, empty_strings, table_ids, pivot_caches]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
     path = Path(path)
@@ -775,6 +844,15 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_ole_objects(parts, sheet_paths, ole_objects or {}, embeddings or {}, media or {})
     _add_form_controls(parts, sheet_paths, form_controls or {})
     _add_rich_data(parts, rich_data or [], rich_data_files or {}, media or {})
+    _remove_core_properties(parts, absent_properties or [])
+    if no_theme:
+        _remove_theme(parts)
+    if empty_strings:
+        _empty_strings(parts, sheet_paths)
+    _outline_levels(parts, sheet_paths, outline_levels or {})
+    _table_ids(parts, table_ids or {})
+    if pivot_caches:
+        _pivot_records(parts)
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target_zip:
         # [Content_Types].xml first, as Office writes it.
@@ -871,6 +949,43 @@ def _keeps_metadata(xml: str) -> bool:
     """Cell metadata is kept unless it describes values (pictures in cells,
     rich data types), whose parts are not exported."""
     return "<valueMetadata" not in xml and ":valueMetadata" not in xml
+
+
+def core_properties(path) -> set[str]:
+    """Names of the document properties stored in ``docProps/core.xml``."""
+    with zipfile.ZipFile(path) as archive:
+        if "docProps/core.xml" not in archive.namelist():
+            return set()
+        try:
+            root = ElementTree.fromstring(archive.read("docProps/core.xml"))
+        except ElementTree.ParseError:
+            return set()
+    return {child.tag.rsplit("}", 1)[-1] for child in root}
+
+
+def _remove_core_properties(parts, names: list[str]) -> None:
+    if not names or "docProps/core.xml" not in parts:
+        return
+    xml = parts["docProps/core.xml"].decode("utf-8")
+    for name in names:
+        xml = re.sub(rf"<(\w+:)?{name}\b[^>]*?(/>|>.*?</\1?{name}>)", "", xml, flags=re.S)
+    parts["docProps/core.xml"] = xml.encode("utf-8")
+
+
+def _remove_theme(parts) -> None:
+    """Drop the default theme openpyxl writes into a workbook that had none."""
+    rels_path = "xl/_rels/workbook.xml.rels"
+    rels = parts[rels_path].decode("utf-8")
+    found = re.search(r'<Relationship\b(?=[^>]*relationships/theme")[^>]*/>', rels)
+    if not found:
+        return
+    target = re.search(r'\bTarget="([^"]+)"', found.group(0)).group(1)
+    part = _resolve("xl/workbook.xml", target)
+    parts.pop(part, None)
+    parts[rels_path] = rels.replace(found.group(0), "").encode("utf-8")
+    types = parts["[Content_Types].xml"].decode("utf-8")
+    types = re.sub(rf'<Override\b[^>]*PartName="/{re.escape(part)}"[^>]*/>', "", types)
+    parts["[Content_Types].xml"] = types.encode("utf-8")
 
 
 def extract_metadata(path, values: bool = False) -> str | None:

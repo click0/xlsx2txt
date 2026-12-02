@@ -60,6 +60,18 @@ def _is_graphic(fragment: str) -> bool:
                           or (obj.group(1) == "graphicFrame" and "drawingml/2006/chart" in fragment))
 
 
+# Pictures openpyxl cannot write (it needs Pillow to read them): kept as shapes.
+VECTOR_PICTURES = {"emf", "wmf"}
+_BLIP = re.compile(r"<(?:\w+:)?blip\b[^>]*\br:embed=\"([^\"]*)\"")
+
+
+def _vector_picture(fragment: str, rels: dict) -> bool:
+    obj = _OBJECT.search(fragment)
+    blip = _BLIP.search(fragment)
+    rel = rels.get(blip.group(1)) if obj and obj.group(1) == "pic" and blip else None
+    return rel is not None and posixpath.splitext(rel.target)[1].lstrip(".").lower() in VECTOR_PICTURES
+
+
 def _short_type(rel_type: str) -> str:
     return rel_type[len(REL_NS) + 1:] if rel_type.startswith(REL_NS + "/") else rel_type
 
@@ -115,10 +127,13 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
     media: dict[str, bytes] = {}
     graphics = 0
     for child in children:
-        if _is_graphic(child):
+        if _vector_picture(child, rels or {}):
+            kind = "shape"
+        elif _is_graphic(child):
             graphics += 1
             continue
-        kind = classify(child)
+        else:
+            kind = classify(child)
         if kind == "control shape":
             kind = "shape" if _CONTROL.search(child).group(1) in control_ids else "unsupported shape"
         if kind == "unsupported shape":
@@ -188,6 +203,10 @@ def normalized(shapes: list[dict[str, Any]]) -> list[str]:
             value = (rel.get("file") or rel.get("target")) if rel else match.group(2)
             return f'r:{match.group(1)}="{html.escape(str(value))}"'
         fragment = _REL_ATTR.sub(resolve, shape.get("xml", ""))
+        # Namespace declarations on the anchor depend on the drawing it came from.
+        first = re.match(r"<[^>]*>", fragment)
+        if first:
+            fragment = re.sub(r'\sxmlns(:\w+)?="[^"]*"', "", first.group(0)) + fragment[first.end():]
         fragments.append(f"layer={shape.get('layer')}|{fragment}")
     # Refer to shapes by name: ids are renumbered on import.
     names: dict[str, str] = {}

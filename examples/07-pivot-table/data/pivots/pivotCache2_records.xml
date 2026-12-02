@@ -1,0 +1,18 @@
+<pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4">
+  <r>
+    <x v="0" />
+    <n v="10" />
+  </r>
+  <r>
+    <x v="1" />
+    <n v="20" />
+  </r>
+  <r>
+    <x v="0" />
+    <n v="30" />
+  </r>
+  <r>
+    <x v="1" />
+    <n v="40" />
+  </r>
+</pivotCacheRecords>

@@ -3,8 +3,8 @@
   "formatVersion": 1,
   "generator": "xlsx2txt 0.9.3",
   "source": {"name": "07-pivot-table.xlsx", "type": "xlsx"},
-  "sheetCount": 2,
-  "cellCount": 27,
+  "sheetCount": 3,
+  "cellCount": 45,
   "hasVba": false,
   "warnings": []
 }

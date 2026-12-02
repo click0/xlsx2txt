@@ -2,6 +2,8 @@
 
 import datetime
 import warnings as _warnings
+import re
+import tempfile
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -17,6 +19,7 @@ from openpyxl.xml.functions import tostring
 from xlsx2txt import __version__
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import (
+    core_properties,
     extract_metadata,
     extract_rich_data,
     extract_printer_settings,
@@ -293,7 +296,8 @@ def _export_sheet(ws, ws_values, styles: StyleTable) -> dict[str, Any]:
 
     sheet["usedRange"] = ws.dimensions
     sheet["dimensions"] = _export_dimensions(ws, styles)
-    sheet["mergedCells"] = [str(rng) for rng in ws.merged_cells.ranges]
+    # openpyxl keeps them in a set: sorted by position for stable exports.
+    sheet["mergedCells"] = [str(rng) for rng in sorted(ws.merged_cells.ranges, key=lambda r: (r.min_row, r.min_col))]
 
     if ws.auto_filter.ref:
         auto_filter = ws.auto_filter
@@ -461,7 +465,40 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
+    with tempfile.TemporaryDirectory() as tmp:
+        transitional = strict_to_transitional(path, Path(tmp) / f"transitional{path.suffix or '.xlsx'}")
+        model = _export_model(transitional or path, cached_values)
+    model["manifest"]["source"]["name"] = path.name
+    if transitional:
+        model["manifest"]["warnings"].insert(0, "The file is in Strict Open XML format; it is exported (and will "
+                                                "be restored) as a standard Excel workbook")
+    return model
 
+
+def strict_to_transitional(path: Path, target: Path) -> Path | None:
+    """Rewrite a Strict Open XML workbook (which openpyxl reads as empty) with
+    the namespaces of a standard one; None if it is not strict."""
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        if "xl/workbook.xml" not in names or b"purl.oclc.org/ooxml/" not in archive.read("xl/workbook.xml"):
+            return None
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
+            for name in names:
+                content = archive.read(name)
+                if name.endswith((".xml", ".rels", ".vml")):
+                    content = STRICT_NS.sub(rb"http://schemas.openxmlformats.org/\1/2006/", content)
+                    content = content.replace(b' conformance="strict"', b"")
+                out.writestr(name, content)
+    return target
+
+
+# Strict namespaces: http://purl.oclc.org/ooxml/spreadsheetml/main is
+# http://schemas.openxmlformats.org/spreadsheetml/2006/main, and so on.
+STRICT_NS = re.compile(rb"http://purl\.oclc\.org/ooxml/(spreadsheetml|drawingml|officeDocument|wordprocessingml"
+                       rb"|presentationml)/")
+
+
+def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     with zipfile.ZipFile(path) as archive:
         # Detect macros by content: git textconv passes temporary file names.
         is_macro = "xl/vbaProject.bin" in archive.namelist()
@@ -476,11 +513,13 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     with _warnings.catch_warnings():
         _warnings.simplefilter("ignore")
         wb_values = load_workbook(BytesIO(content), data_only=True) if cached_values else None
-    # Worksheet extensions are kept by xlsx2txt; the ones that are not are
-    # reported by unsupported_warnings().
+    # Worksheet extensions and EMF/WMF pictures are kept by xlsx2txt; what is
+    # not is reported by unsupported_warnings().
     openpyxl_warnings = list(dict.fromkeys(
         f"openpyxl: {w.message}" for w in caught
         if "extension is not supported and will be removed" not in str(w.message)
+        and not re.match(r"(wmf|emf) image format is not supported|The image \S+\.(wmf|emf) will be removed",
+                         str(w.message))
     ))
 
     styles = StyleTable()
@@ -565,11 +604,13 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
         sheet["cells"] = sheet.pop("cells")
         sheets.append(sheet)
 
+    # openpyxl fills in a creator and dates a file may not have.
+    core_present = set(PROPERTY_ATTRS) - {"creator", "created", "modified"} | core_properties(path)
     workbook: dict[str, Any] = {
         "epoch": 1904 if wb.epoch.year == 1904 else 1900,
         "sheets": [ws.title for ws in wb.worksheets],
         "activeSheet": wb.worksheets.index(wb.active) if wb.active in wb.worksheets else 0,
-        "properties": pick_attrs(wb.properties, PROPERTY_ATTRS),
+        "properties": pick_attrs(wb.properties, [name for name in PROPERTY_ATTRS if name in core_present]),
         "definedNames": _export_defined_names(wb.defined_names.values()),
     }
     if persons:

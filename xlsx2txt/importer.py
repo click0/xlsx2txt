@@ -1,8 +1,13 @@
 """Build an Excel workbook from the xlsx2txt model."""
 
 import datetime
+import html
 import io
+import math
+import re
+import sys
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -328,6 +333,8 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
         active = active if 0 <= active < len(wb.worksheets) else 0
         wb.active = wb._sheets.index(wb.worksheets[active])
 
+    if "creator" not in workbook.get("properties", {}):
+        wb.properties.creator = None  # openpyxl's default is "openpyxl"
     for name, value in workbook.get("properties", {}).items():
         if name in ("created", "modified", "lastPrinted"):
             value = datetime.datetime.fromisoformat(value)
@@ -359,20 +366,74 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     return wb
 
 
+def _table_ids(model: dict[str, Any]) -> dict[str, str]:
+    ids = {}
+    for sheet in model["sheets"]:
+        for xml in sheet.get("tables", []):
+            root = re.search(r"<(?:\w+:)?table\b[^>]*>", xml)
+            table_id = re.search(r'\bid="(\d+)"', root.group(0)) if root else None
+            name = re.search(r'\bdisplayName="([^"]*)"', root.group(0)) if root else None
+            if table_id and name:
+                ids[html.unescape(name.group(1))] = table_id.group(1)
+    if len(set(ids.values())) != len(ids):
+        return {}  # duplicate ids (edited by hand): let openpyxl number them
+    return ids
+
+
+_HEADER_FOOTER_FLAGS = ("differentOddEven", "differentFirst", "scaleWithDoc", "alignWithMargins")
+
+
+def _flags_only_header_footer(sheet: dict[str, Any]) -> list[str]:
+    """openpyxl writes no <headerFooter> without text; its flags are added after saving."""
+    data = sheet.get("print", {}).get("headerFooter") or {}
+    if not data or any(name not in _HEADER_FOOTER_FLAGS for name in data):
+        return []
+    flags = "".join(f' {name}="{int(data[name])}"' for name in _HEADER_FOOTER_FLAGS if name in data)
+    return [f'<headerFooter xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"{flags}/>']
+
+
 def _header_footer(data: dict[str, Any]) -> HeaderFooter:
-    flags = "".join(f' {name}="{int(data[name])}"' for name in
-                    ("differentOddEven", "differentFirst", "scaleWithDoc", "alignWithMargins") if name in data)
+    flags = "".join(f' {name}="{int(data[name])}"' for name in _HEADER_FOOTER_FLAGS if name in data)
     parts = "".join(f"<{name}>{escape(data[name])}</{name}>" for name in
                     ("oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter")
                     if data.get(name))
     return HeaderFooter.from_tree(fromstring(f"<headerFooter{flags}>{parts}</headerFooter>"))
 
 
+@contextmanager
+def _exact_numbers():
+    """openpyxl writes numbers with 16 significant digits ("%.16g"), so a
+    value Excel stored with 17 (0.020833333333333332) would change slightly;
+    such values are written in full while saving."""
+    from openpyxl.compat import strings
+
+    original = strings.safe_string
+
+    def safe_string(value):
+        text = original(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and text \
+                and not (isinstance(value, float) and (math.isnan(value) or math.isinf(value))) \
+                and float(text) != value:
+            text = repr(value)
+        return text
+
+    modules = [m for name, m in list(sys.modules.items())
+               if name.startswith("openpyxl") and getattr(m, "safe_string", None) is original]
+    for module in modules:
+        module.safe_string = safe_string
+    try:
+        yield
+    finally:
+        for module in modules:
+            module.safe_string = original
+
+
 def import_model(model: dict[str, Any], output: str | Path) -> Path:
     """Build a workbook from a model and save it to ``output``."""
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    build_workbook(model).save(output)
+    with _exact_numbers():
+        build_workbook(model).save(output)
     # openpyxl does not write printer settings, shapes, worksheet extensions
     # and threaded comments; add them to the saved package.
     files = model.get("printerSettings") or {}
@@ -398,7 +459,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         cf_ids=cf_ids,
         sheet_threads={sheet["name"]: sheet.get("threadedComments", []) for sheet in model["sheets"]},
         persons=model["workbook"].get("persons") or [],
-        sheet_elements={s["name"]: s.get("xmlElements", []) for s in model["sheets"]},
+        sheet_elements={s["name"]: s.get("xmlElements", []) + _flags_only_header_footer(s) for s in model["sheets"]},
         cell_metadata={
             s["name"]: {coord: {k: r[k] for k in ("cm", "vm") if k in r}
                         for coord, r in s.get("cells", {}).items() if "cm" in r or "vm" in r}
@@ -422,6 +483,14 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         ole_objects={s["name"]: s["oleObjects"] for s in model["sheets"] if s.get("oleObjects")},
         embeddings=model.get("embeddings") or {},
         rich_data=model["workbook"].get("richData") or [],
+        no_theme=not model.get("theme"),
+        table_ids=_table_ids(model),
+        pivot_caches=bool(model.get("pivots")),
+        outline_levels={s["name"]: {k: v for k, v in s.get("format", {}).items()
+                                    if k in ("outlineLevelRow", "outlineLevelCol")} for s in model["sheets"]},
+        empty_strings=any(record.get("v") == "" for s in model["sheets"] for record in s.get("cells", {}).values()),
+        absent_properties=[name for name in ("created", "modified")
+                           if name not in model["workbook"].get("properties", {})],
         rich_data_files=model.get("richData") or {},
     )
     return output
