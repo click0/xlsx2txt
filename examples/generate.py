@@ -865,7 +865,8 @@ PIVOT_COUNT = (PIVOT_TABLE.replace('name="Totals"', 'name="Counts"')
 
 def pivot_table() -> Workbook:
     """Two pivot tables built on one cache: amounts summed by category next to
-    the data, and counted by category on another sheet."""
+    the data, and counted by category on another sheet; a third one with a
+    cache of its own (other data)."""
     wb = _new_workbook("Pivot table")
     ws = wb.active
     ws.title = "Data"
@@ -890,6 +891,24 @@ def pivot_table() -> Workbook:
     counts = TableDefinition.from_tree(fromstring(PIVOT_COUNT))
     counts.cache = cache
     summary.add_pivot(counts)
+
+    # A second cache: last year's amounts, ten times larger.
+    for row, (category, amount) in enumerate(PIVOT_DATA, start=1):
+        ws.cell(row, 7, category)
+        ws.cell(row, 8, amount if row == 1 else amount * 10)
+    last_year = wb.create_sheet("Last year")
+    for coord, value in {"A1": "Row Labels", "B1": "Sum of Amount", "A2": "Fruit", "B2": 40,
+                         "A3": "Veg", "B3": 60, "A4": "Grand Total", "B4": 100}.items():
+        last_year[coord] = value
+    old_cache = CacheDefinition.from_tree(fromstring(
+        PIVOT_CACHE.replace('ref="A1:B5"', 'ref="G1:H5"').replace('minValue="1" maxValue="4"',
+                                                                   'minValue="10" maxValue="40"')))
+    old_cache.records = RecordList.from_tree(fromstring(re.sub(r'<n v="(\d)"', r'<n v="\g<1>0"', PIVOT_RECORDS)))
+    old = TableDefinition.from_tree(fromstring(PIVOT_TABLE.replace('name="Totals" cacheId="1"',
+                                                                   'name="LastYear" cacheId="2"')
+                                               .replace('<location ref="D1:E4"', '<location ref="A1:B4"')))
+    old.cache = old_cache
+    last_year.add_pivot(old)
     return wb
 
 
@@ -1310,6 +1329,8 @@ def save_deterministic(wb: Workbook, path: Path, patches: dict | None = None) ->
     from xlsx2txt.package import patch_package
 
     wb.save(path)
+    if any(ws._pivots for ws in wb.worksheets):
+        patches = dict(patches or {}, pivot_caches=True)  # see patch_package
     if patches:
         patch_package(path, **patches)
     buffer = io.BytesIO(path.read_bytes())

@@ -6,6 +6,30 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+Found by round-tripping 366 workbooks from the Apache POI test files: 156 of
+the 328 that could be read came back different; now 335 are read and 4
+differ in details (a line break at the end of a header, a date without a
+time in a Strict file, an empty threaded comment):
+- Restored workbooks with several pivot caches linked every cache to the
+  records of the first one, so pivot tables showed the wrong data.
+- Numbers that need 17 significant digits (e.g. 0:30 as a time,
+  0.020833333333333332) lost the last digit; openpyxl writes 16.
+- Cells holding an empty text came back empty.
+- Strict Open XML workbooks were exported as empty workbooks; they are now
+  read (and restored as standard workbooks, with a warning).
+- EMF and WMF pictures were dropped; they are kept with the shapes.
+- The default cell style ("Normal") lost a font or alignment of its own,
+  and a cell pointing at a missing named style stopped the export.
+- Workbooks without a theme, an author or creation date got openpyxl's;
+  sheets with only header/footer options lost them; tables were
+  renumbered; the column outline level was recalculated.
+- Merged cells are listed in a stable order (top to bottom), and `verify`
+  no longer reports differences that are not ones: merged or renumbered
+  differential formats of tables, namespace declarations of shapes, the
+  link of a pivot table to its cache, the used range, Excel's request to
+  recalculate on opening.
+
 ## [0.9.3] - 2026-11-30
 
 ### Added

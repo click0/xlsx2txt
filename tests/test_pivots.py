@@ -26,6 +26,7 @@ def pivot_xlsx(tmp_path):
     """One pivot table (the example without its second sheet)."""
     wb = _generator().pivot_table()
     del wb["Summary"]
+    del wb["Last year"]
     path = tmp_path / "pivot.xlsx"
     wb.save(path)
     return path
@@ -33,9 +34,11 @@ def pivot_xlsx(tmp_path):
 
 @pytest.fixture
 def two_pivots_xlsx(tmp_path):
-    """The example: two pivot tables on different sheets sharing one cache."""
+    """Two pivot tables on different sheets sharing one cache."""
+    wb = _generator().pivot_table()
+    del wb["Last year"]
     path = tmp_path / "two.xlsx"
-    _generator().pivot_table().save(path)
+    wb.save(path)
     return path
 
 
@@ -79,6 +82,28 @@ def test_shared_cache_stored_once(two_pivots_xlsx, tmp_path):
     assert [ws._pivots[0].name for ws in wb.worksheets] == ["Totals", "Counts"]
     again = export_model(restored)
     assert sorted(again["pivots"]) == sorted(model["pivots"])  # still one shared cache
+
+
+def test_each_cache_keeps_its_records(tmp_path):
+    """openpyxl links every cache to the first records part; import fixes it."""
+    import re
+    import zipfile
+
+    source = EXAMPLES_DIR / "07-pivot-table.xlsx"
+    model = export_model(source)
+    assert sorted(n for n in model["pivots"] if n.endswith("_records.xml")) == [
+        "pivotCache1_records.xml", "pivotCache2_records.xml"]
+    restored = tmp_path / "restored.xlsx"
+    from xlsx2txt.importer import import_model
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        for name in archive.namelist():
+            found = re.fullmatch(r"xl/pivotCache/_rels/pivotCacheDefinition(\d+)\.xml\.rels", name)
+            if found:
+                assert f"pivotCacheRecords{found.group(1)}.xml" in archive.read(name).decode()
+    wb = load_workbook(restored)
+    assert [v for r in wb["Last year"]._pivots[0].cache.records.r for v in [r._fields[1].v]] == [10, 20, 30, 40]
+    assert diff_models(model, export_model(restored), ignore_cached=True) == []
 
 
 def test_missing_pivot_file_is_invalid(pivot_xlsx):

@@ -85,9 +85,14 @@ def anchor_from_json(data: dict[str, Any]) -> Any:
 # Images
 # ---------------------------------------------------------------------------
 
+# openpyxl names pictures it writes by format: one name for both spellings.
+_EXTENSIONS = {"jpg": "jpeg", "tif": "tiff"}
+
+
 def media_name(content: bytes, extension: str) -> str:
     """Content-addressed file name, stable across exports."""
-    return f"image_{hashlib.sha256(content).hexdigest()[:16]}.{extension.lower()}"
+    extension = extension.lower()
+    return f"image_{hashlib.sha256(content).hexdigest()[:16]}.{_EXTENSIONS.get(extension, extension)}"
 
 
 def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[str]]:
@@ -130,8 +135,7 @@ def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[
                         continue
                     extension = posixpath.splitext(dep.target)[1].lstrip(".") or "png"
                     if extension.lower() in ("wmf", "emf"):
-                        warnings.append(f"Sheet '{sheet.name}': {extension.upper()} image {dep.target} is not supported")
-                        continue
+                        continue  # kept with the shapes (see xlsx2txt.shapes)
                     result.setdefault(sheet.name, []).append(
                         (archive.read(dep.target), extension, blip.anchor)
                     )

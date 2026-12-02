@@ -316,17 +316,30 @@ class StyleTable:
         """Register the style of a cell (or row/column dimension)."""
         style = self._parts(obj)
         # Only cells refer to a named style (row/column styles do not).
-        name = obj.style if isinstance(obj, Cell) else None
+        name = None
+        if isinstance(obj, Cell):
+            try:
+                name = obj.style
+            except IndexError:  # xfId pointing past the named styles: Normal
+                name = None
         if isinstance(name, str) and name not in ("Normal", self._default_name):
             style["style"] = name  # the named style (cell style) the cell is based on
         return self._styles.add(style)
 
     def add_named(self, named_styles) -> None:
         """Register the workbook's named styles (Excel's cell styles gallery)."""
+        from openpyxl import Workbook
+
+        def look(style) -> list:
+            return [font_to_json(style.font), fill_to_json(style.fill), border_to_json(style.border),
+                    alignment_to_json(style.alignment), protection_to_json(style.protection),
+                    style.number_format or "General"]
+
         for named in named_styles:
             if named.builtinId == 0:
                 self._default_name = named.name
-            if named.name == "Normal":
+            # The default style is kept only when it differs from openpyxl's.
+            if named.name == "Normal" and look(named) == look(Workbook()._named_styles["Normal"]):
                 continue
             entry: dict[str, Any] = {"name": named.name}
             if named.builtinId is not None:
@@ -373,9 +386,13 @@ class StyleApplier:
 
         existing = set(wb.named_styles)
         for entry in self._styles.get("namedStyles") or []:
-            if entry.get("builtinId") == 0 and "Normal" in existing:
-                # A localized name of the default style: rename it.
-                wb._named_styles["Normal"].name = entry["name"]
+            if (entry.get("builtinId") == 0 or entry["name"] == "Normal") and "Normal" in existing:
+                # The default style: its formatting, maybe a localized name.
+                default = wb._named_styles["Normal"]
+                (default.font, default.fill, default.border, default.alignment, default.protection,
+                 default.number_format) = self._build(entry)
+                default.name = entry["name"]
+                default.builtinId = entry.get("builtinId")
                 existing = set(wb.named_styles)
                 continue
             if entry["name"] in existing:

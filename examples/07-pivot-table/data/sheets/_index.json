@@ -1,1 +1,5 @@
-[{"name": "Data", "file": "Data.json"}, {"name": "Summary", "file": "Summary.json"}]
+[
+  {"name": "Data", "file": "Data.json"},
+  {"name": "Summary", "file": "Summary.json"},
+  {"name": "Last year", "file": "Last year.json"}
+]

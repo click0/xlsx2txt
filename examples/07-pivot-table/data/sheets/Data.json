@@ -1,7 +1,7 @@
 {
   "name": "Data",
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
-  "usedRange": "A1:E5",
+  "usedRange": "A1:H5",
   "dimensions": {"columns": {}, "rows": {}},
   "mergedCells": [],
   "print": {
@@ -13,19 +13,29 @@
     "B1": {"v": "Amount", "t": "s"},
     "D1": {"v": "Row Labels", "t": "s"},
     "E1": {"v": "Sum of Amount", "t": "s"},
+    "G1": {"v": "Category", "t": "s"},
+    "H1": {"v": "Amount", "t": "s"},
     "A2": {"v": "Fruit", "t": "s"},
     "B2": {"v": 1, "t": "n"},
     "D2": {"v": "Fruit", "t": "s"},
     "E2": {"v": 4, "t": "n"},
+    "G2": {"v": "Fruit", "t": "s"},
+    "H2": {"v": 10, "t": "n"},
     "A3": {"v": "Veg", "t": "s"},
     "B3": {"v": 2, "t": "n"},
     "D3": {"v": "Veg", "t": "s"},
     "E3": {"v": 6, "t": "n"},
+    "G3": {"v": "Veg", "t": "s"},
+    "H3": {"v": 20, "t": "n"},
     "A4": {"v": "Fruit", "t": "s"},
     "B4": {"v": 3, "t": "n"},
     "D4": {"v": "Grand Total", "t": "s"},
     "E4": {"v": 10, "t": "n"},
+    "G4": {"v": "Fruit", "t": "s"},
+    "H4": {"v": 30, "t": "n"},
     "A5": {"v": "Veg", "t": "s"},
-    "B5": {"v": 4, "t": "n"}
+    "B5": {"v": 4, "t": "n"},
+    "G5": {"v": "Veg", "t": "s"},
+    "H5": {"v": 40, "t": "n"}
   }
 }

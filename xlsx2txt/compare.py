@@ -1,5 +1,7 @@
 """Semantic comparison of two xlsx2txt models."""
 
+import json
+import re
 from typing import Any
 
 from xlsx2txt import controls
@@ -157,11 +159,38 @@ def _diff_elements(prefix: str, elements_a: list, elements_b: list, out: list[st
             out.append(f"{prefix} <{name}>: changed")
 
 
+_DXF_REF = re.compile(r'\b(\w*[dD]xfId)="(\d+)"')
+
+
+def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
+    """Tables and the auto filter with their differential formats written in
+    place of the ids, which change on import (equal formats are merged and
+    custom number format ids renumbered)."""
+    dxfs = sheet.get("dxfs") or {}
+
+    def content(match: re.Match) -> str:
+        dxf = json.loads(json.dumps(dxfs.get(match.group(2))))
+        if dxf and "numFmt" in dxf:
+            dxf["numFmt"].pop("id", None)
+        return f"{match.group(1)}={json.dumps(dxf, sort_keys=True)!r}"
+
+    result = {k: v for k, v in sheet.items() if k != "dxfs"}
+    if "tables" in result:
+        result["tables"] = [_DXF_REF.sub(content, xml) for xml in result["tables"]]
+    if isinstance(result.get("autoFilter"), dict):
+        result["autoFilter"] = dict(result["autoFilter"], xml=_DXF_REF.sub(content, result["autoFilter"]["xml"]))
+    return result
+
+
 def _diff_sheet(name: str, a: dict[str, Any], b: dict[str, Any],
                 styles_a: dict[str, Any], styles_b: dict[str, Any],
                 ignore_cached: bool, out: list[str]) -> None:
     prefix = f"[{name}]"
+    a, b = _with_dxfs(a), _with_dxfs(b)
     skip = {"cells", "dimensions", "name", "shapes", "extensions", "threadedComments", "xmlElements"}
+    if ignore_cached:
+        # Derived from the cells: empty cells with a default look are not exported.
+        skip.add("usedRange")
     for key in list(a) + [k for k in b if k not in a]:
         if key in skip:
             continue
@@ -204,6 +233,12 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
     wb_b = dict(b["workbook"])
     _diff_elements("workbook", wb_a.pop("xmlElements", []), wb_b.pop("xmlElements", []), out)
     _diff_extensions("workbook", wb_a.pop("extensions", []), wb_b.pop("extensions", []), out)
+    if ignore_cached and wb_b.get("calculation", {}).get("fullCalcOnLoad") \
+            and "fullCalcOnLoad" not in wb_a.get("calculation", {}):
+        # Restored files ask Excel to recalculate: formula results are not written.
+        wb_b["calculation"] = {k: v for k, v in wb_b["calculation"].items() if k != "fullCalcOnLoad"}
+        if not wb_b["calculation"]:
+            del wb_b["calculation"]
     props_a = {k: v for k, v in wb_a.pop("properties", {}).items() if k not in VOLATILE_PROPERTIES}
     props_b = {k: v for k, v in wb_b.pop("properties", {}).items() if k not in VOLATILE_PROPERTIES}
     _diff_values("workbook.properties", props_a, props_b, out)

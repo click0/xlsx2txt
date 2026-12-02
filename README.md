@@ -230,6 +230,7 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   and charts among themselves are restored charts first.
 - Formula results are not recalculated; Excel recalculates them when the
   restored file is opened.
+- Strict Open XML workbooks are restored as standard (transitional) ones.
 
 ## Releasing
 

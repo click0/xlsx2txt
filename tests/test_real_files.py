@@ -1,0 +1,177 @@
+"""Fixes for what a corpus of real workbooks showed (Apache POI test files):
+each test rebuilds the situation in a small file."""
+
+import re
+import zipfile
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font
+from openpyxl.worksheet.table import Table
+
+from xlsx2txt import diff_models, export_model
+from xlsx2txt.converter import roundtrip_diff
+from xlsx2txt.importer import import_model
+
+
+def _rewrite(path, changes):
+    """Apply ``{part: function(text) -> text or None to delete}`` to a package."""
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    for name, change in changes.items():
+        result = change(parts[name].decode("utf-8") if name in parts else None)
+        if result is None:
+            parts.pop(name, None)
+        else:
+            parts[name] = result.encode("utf-8")
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+
+def _roundtrip(model, tmp_path):
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    return restored, export_model(restored)
+
+
+def test_values_need_17_digits(tmp_path):
+    source = tmp_path / "numbers.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 0.5
+    wb.active["A2"] = 2
+    wb.save(source)
+    # Excel writes 17 significant digits where needed (openpyxl writes 16).
+    _rewrite(source, {"xl/worksheets/sheet1.xml": lambda xml: xml.replace("<v>0.5</v>", "<v>0.020833333333333332</v>")
+                      .replace("<v>2</v>", "<v>12345678901234567</v>")})
+    model = export_model(source)
+    assert model["sheets"][0]["cells"]["A1"]["v"] == 0.020833333333333332
+    restored, again = _roundtrip(model, tmp_path)
+    assert load_workbook(restored).active["A1"].value == 0.020833333333333332
+    assert load_workbook(restored).active["A2"].value == 12345678901234567
+    assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_empty_text_and_flags_only_header_footer(tmp_path):
+    source = tmp_path / "empty.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = "x"
+    wb.save(source)
+    _rewrite(source, {"xl/worksheets/sheet1.xml": lambda xml: xml.replace(
+        '<c r="A1" t="inlineStr"><is><t>x</t></is></c>', '<c r="A1" t="inlineStr"><is><t></t></is></c>').replace(
+        "</worksheet>", '<headerFooter alignWithMargins="0"/></worksheet>')})
+    model = export_model(source)
+    assert model["sheets"][0]["cells"]["A1"]["v"] == ""
+    assert model["sheets"][0]["print"]["headerFooter"] == {"alignWithMargins": False}
+    assert roundtrip_diff(model) == []
+
+
+def test_no_theme_creator_or_dates(tmp_path):
+    source = tmp_path / "bare.xlsx"
+    Workbook().save(source)
+
+    def without_theme(rels):
+        return re.sub(r'<Relationship [^>]*theme[^>]*/>', "", rels)
+    _rewrite(source, {
+        "xl/theme/theme1.xml": lambda xml: None,
+        "xl/_rels/workbook.xml.rels": without_theme,
+        "docProps/core.xml": lambda xml: re.sub(r"<dc:creator>.*?</dc:creator>|<dcterms:created[^>]*>.*?"
+                                                r"</dcterms:created>", "", xml),
+    })
+    model = export_model(source)
+    assert model["theme"] is None
+    assert not {"creator", "created"} & set(model["workbook"]["properties"])
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert not [n for n in archive.namelist() if "theme" in n]
+        core = archive.read("docProps/core.xml").decode()
+    assert "creator" not in core and "created" not in core
+    assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_default_style_and_missing_named_style(tmp_path):
+    source = tmp_path / "styles.xlsx"
+    wb = Workbook()
+    wb._named_styles["Normal"].font = Font(name="Arial", size=10)
+    wb.active["A1"] = 1
+    wb.save(source)
+    # A cell format pointing past the named styles (Excel repairs it as Normal).
+    _rewrite(source, {"xl/styles.xml": lambda xml: re.sub(r'(<cellXfs[^>]*>\s*<xf\b[^>]*?)xfId="0"', r'\1xfId="7"',
+                                                          xml, count=1)})
+    model = export_model(source)
+    normal = next(s for s in model["styles"]["namedStyles"] if s["name"] == "Normal")
+    assert model["styles"]["fonts"][normal["font"]]["name"] == "Arial"
+    restored, again = _roundtrip(model, tmp_path)
+    assert load_workbook(restored)._named_styles["Normal"].font.name == "Arial"
+    assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_table_ids_outline_levels_and_merged_cells(tmp_path):
+    source = tmp_path / "tables.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Name", "Value"])
+    ws.append(["a", 1])
+    table = Table(displayName="Items", ref="A1:B2")
+    ws.add_table(table)
+    for ref in ("D5:E5", "D1:E1", "A10:B10"):
+        ws.merge_cells(ref)
+    wb.save(source)
+    _rewrite(source, {
+        "xl/tables/table1.xml": lambda xml: re.sub(r'\bid="1"', 'id="7"', xml, count=1),
+        "xl/worksheets/sheet1.xml": lambda xml: re.sub(r"<sheetFormatPr\b", '<sheetFormatPr outlineLevelCol="1"',
+                                                       xml, count=1),
+    })
+    model = export_model(source)
+    assert model["sheets"][0]["mergedCells"] == ["D1:E1", "D5:E5", "A10:B10"]
+    assert model["sheets"][0]["format"]["outlineLevelCol"] == 1
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert 'id="7"' in archive.read("xl/tables/table1.xml").decode()
+    assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_strict_open_xml(tmp_path):
+    source = tmp_path / "strict.xlsx"
+    wb = Workbook()
+    wb.active.title = "Data"
+    wb.active["A1"] = "strict"
+    wb.save(source)
+    with zipfile.ZipFile(source) as archive:
+        names = archive.namelist()
+    strict = {name: (lambda xml: xml.replace("http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+                                             "http://purl.oclc.org/ooxml/spreadsheetml/main")
+                     .replace("http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+                              "http://purl.oclc.org/ooxml/officeDocument/relationships"))
+              for name in names if name.endswith((".xml", ".rels")) and name != "[Content_Types].xml"}
+    _rewrite(source, strict)
+    model = export_model(source)
+    assert model["sheets"][0]["cells"]["A1"]["v"] == "strict"
+    assert model["manifest"]["warnings"][0].startswith("The file is in Strict Open XML format")
+    assert roundtrip_diff(model) == []
+
+
+def test_emf_picture_is_kept(tmp_path):
+    from xlsx2txt.package import patch_package
+
+    source = tmp_path / "emf.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = "logo"
+    wb.save(source)
+    pic = ('<xdr:oneCellAnchor xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+           'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+           "<xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff>"
+           '</xdr:from><xdr:ext cx="952500" cy="476250"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/>'
+           '<xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch>'
+           '</xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+           "<xdr:clientData/></xdr:oneCellAnchor>")
+    patch_package(source, shapes={"Sheet": [{"xml": pic, "rels": {"rId1": {"type": "image", "file": "logo.emf"}}}]},
+                  media={"logo.emf": b"\x01\x00\x00\x00 EMF"})
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    shape = model["sheets"][0]["shapes"][0]
+    assert shape["name"] == "Logo" and model["media"][shape["rels"]["rId1"]["file"]] == b"\x01\x00\x00\x00 EMF"
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert [n for n in archive.namelist() if n.endswith(".emf")]
+    assert diff_models(model, again, ignore_cached=True) == []

@@ -53,7 +53,10 @@ def export_pivots(worksheets) -> dict[str, Any]:
         for pivot in getattr(ws, "_pivots", []):
             table_count += 1
             entry = {"table": f"pivotTable{table_count}.xml"}
-            files[entry["table"]] = pretty_xml(pivot.to_tree())
+            tree = pivot.to_tree()
+            # The relationship to the cache: openpyxl sets it once the table has been written.
+            tree.attrib.pop("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id", None)
+            files[entry["table"]] = pretty_xml(tree)
             cache = pivot.cache
             if cache is not None:
                 definition = pretty_xml(cache.to_tree())
