@@ -8,12 +8,19 @@ saved file on import.
 Relationships a shape uses (a picture fill, a hyperlink) are stored next to
 it under ``rels``; pictures go to ``data/media/``. ``layer`` is the number of
 pictures and charts drawn below the shape (omitted when it is above all).
+
+SmartArt diagrams are kept the same way: the drawing's frame is a shape whose
+``rels`` point at the diagram's data, layout, style and colors and at the
+drawing Office caches for it (``data/diagrams/``, byte for byte, with the
+pictures they use under ``rels`` of their own).
 """
 
+import hashlib
 import html
 import posixpath
 import re
 from typing import Any, Callable
+from xml.etree import ElementTree
 
 from xlsx2txt.drawings import media_name
 from xlsx2txt.xmlfrag import self_contained as _self_contained
@@ -29,8 +36,26 @@ _SHAPE_KINDS = {"sp", "grpSp", "cxnSp"}
 # (compatExt) are kept when the sheet's controls are (see xlsx2txt.controls).
 _UNSUPPORTED = re.compile(r"\br:pict=")
 _CONTROL = re.compile(r"<(?:\w+:)?compatExt\b[^>]*\bspid=\"_x0000_s(\d+)\"")
-# References to relationships of the drawing (picture fills, hyperlinks).
-_REL_ATTR = re.compile(r"\br:(embed|link|id)=\"([^\"]*)\"")
+# References to relationships of the drawing (picture fills, hyperlinks,
+# the parts of a SmartArt diagram).
+_REL_ATTR = re.compile(r"\br:(embed|link|id|dm|lo|qs|cs)=\"([^\"]*)\"")
+DIAGRAM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+# SmartArt parts: relationship type -> (short name, part name, content type).
+DIAGRAM_PARTS = {
+    f"{REL_NS}/diagramData": ("diagramData", "data",
+                              "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml"),
+    f"{REL_NS}/diagramLayout": ("diagramLayout", "layout",
+                                "application/vnd.openxmlformats-officedocument.drawingml.diagramLayout+xml"),
+    f"{REL_NS}/diagramQuickStyle": ("diagramQuickStyle", "quickStyle",
+                                    "application/vnd.openxmlformats-officedocument.drawingml.diagramStyle+xml"),
+    f"{REL_NS}/diagramColors": ("diagramColors", "colors",
+                                "application/vnd.openxmlformats-officedocument.drawingml.diagramColors+xml"),
+    "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing": (
+        "diagramDrawing", "drawing", "application/vnd.ms-office.drawingml.diagramDrawing+xml"),
+}
+DIAGRAM_KINDS = {short: (full, part, content_type) for full, (short, part, content_type) in DIAGRAM_PARTS.items()}
+# The data part names the cached drawing by a relationship of the sheet's drawing.
+_DATA_MODEL_EXT = re.compile(r"<(?:\w+:)?dataModelExt\b[^>]*\brelId=\"([^\"]*)\"")
 _ID_TAG = re.compile(r"<(?:\w+:)?(cNvPr|stCxn|endCxn)\b[^>]*>")
 _ID_ATTR = re.compile(r"\bid=\"(\d+)\"")
 
@@ -46,6 +71,8 @@ def classify(fragment: str) -> str | None:
     if not match or _local(match.group(1)) not in _ANCHORS:
         return None
     obj = _OBJECT.search(fragment)
+    if obj and obj.group(1) == "graphicFrame" and DIAGRAM_URI in fragment:
+        return "diagram"
     if not obj or obj.group(1) not in _SHAPE_KINDS:
         return None
     if _UNSUPPORTED.search(fragment):
@@ -80,18 +107,68 @@ def full_type(rel_type: str) -> str:
     return rel_type if "://" in rel_type else f"{REL_NS}/{rel_type}"
 
 
+def diagram_name(kind: str, content: bytes) -> str:
+    """Content-addressed file name of a SmartArt part."""
+    return f"{DIAGRAM_KINDS[kind][1]}_{hashlib.sha256(content).hexdigest()[:16]}.xml"
+
+
+def _part_pictures(part: str, read: Callable[[str], bytes], media: dict[str, bytes]) -> dict[str, str] | None:
+    """``{relationship id: picture}`` of a part; None if it links anything else."""
+    rels_path = posixpath.join(posixpath.dirname(part), "_rels", posixpath.basename(part) + ".rels")
+    try:
+        root = ElementTree.fromstring(read(rels_path))
+    except KeyError:
+        return {}
+    pictures = {}
+    for rel in root:
+        if rel.get("Type") != f"{REL_NS}/image" or rel.get("TargetMode") == "External":
+            return None
+        target = rel.get("Target", "")
+        target = target.lstrip("/") if target.startswith("/") else \
+            posixpath.normpath(posixpath.join(posixpath.dirname(part), target))
+        try:
+            content = read(target)
+        except KeyError:
+            return None
+        name = media_name(content, posixpath.splitext(target)[1].lstrip(".") or "png")
+        media[name] = content
+        pictures[rel.get("Id")] = name
+    return pictures
+
+
 def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
-                media: dict[str, bytes]) -> dict[str, dict] | None:
-    """Describe the relationships a shape uses; None if one cannot be kept."""
+                media: dict[str, bytes], parts: dict[str, bytes] | None = None) -> dict[str, dict] | None:
+    """Describe the relationships a shape uses; None if one cannot be kept.
+    ``parts``: where SmartArt parts go (None: diagrams are not kept)."""
     result: dict[str, dict] = {}
-    for _, rel_id in _REL_ATTR.findall(fragment):
+    rel_ids = [rel_id for _, rel_id in _REL_ATTR.findall(fragment)]
+    while rel_ids:
+        rel_id = rel_ids.pop(0)
         if not rel_id or rel_id in result:
             continue
         rel = rels.get(rel_id)
         if rel is None:
             return None
         rel_type = _short_type(rel.Type)
-        if rel.TargetMode == "External":
+        if rel.Type in DIAGRAM_PARTS:
+            if parts is None or rel.TargetMode == "External":
+                return None
+            try:
+                content = read(rel.target)
+            except KeyError:
+                return None
+            pictures = _part_pictures(rel.target, read, media)
+            if pictures is None:
+                return None
+            kind = DIAGRAM_PARTS[rel.Type][0]
+            name = diagram_name(kind, content)
+            parts[name] = content
+            result[rel_id] = {"type": kind, "file": name}
+            if pictures:
+                result[rel_id]["rels"] = pictures
+            if kind == "diagramData":
+                rel_ids.extend(_DATA_MODEL_EXT.findall(content.decode("utf-8", errors="replace")))
+        elif rel.TargetMode == "External":
             result[rel_id] = {"type": rel_type, "target": rel.Target, "external": True}
         elif rel_type == "image":
             try:
@@ -106,6 +183,21 @@ def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
     return result
 
 
+def _diagram_text(rels: dict[str, dict], parts: dict[str, bytes]) -> str:
+    """The texts of a SmartArt diagram's points, for summaries."""
+    data = next((parts.get(rel["file"]) for rel in rels.values() if rel.get("type") == "diagramData"), None)
+    if not data:
+        return ""
+    texts = []
+    for point in re.findall(r"<(?:\w+:)?pt\b[^>]*>.*?</(?:\w+:)?pt>", data.decode("utf-8", errors="replace"), re.S):
+        if re.search(r'\btype="(parTrans|sibTrans|pres)"', point.split(">", 1)[0]):
+            continue
+        text = "".join(re.findall(r"<(?:\w+:)?t>([^<]*)</(?:\w+:)?t>", point))
+        if text:
+            texts.append(html.unescape(text))
+    return "\n".join(texts)
+
+
 def _text(fragment: str) -> str:
     paragraphs = re.split(r"</(?:\w+:)?p>", fragment)
     lines = ["".join(re.findall(r"<(?:\w+:)?t>([^<]*)</(?:\w+:)?t>", p)) for p in paragraphs]
@@ -113,13 +205,17 @@ def _text(fragment: str) -> str:
 
 
 def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str], bytes] | None = None,
-                        control_ids: set[str] = frozenset()) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
+                        control_ids: set[str] = frozenset(),
+                        parts: dict[str, bytes] | None = None) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
     """Return the exportable shapes of a drawing, the number of shapes that
     cannot be exported and the pictures the shapes use.
 
     ``rels``: ``{rId: openpyxl Relationship}`` of the drawing (targets
     resolved); ``read``: reads a part of the package; ``control_ids``: shape
-    ids of the form controls that are kept (their copies here are kept too).
+    ids of the form controls that are kept (their copies here are kept too);
+    ``parts``: receives the SmartArt parts (diagrams are kept only with it,
+    and the ones that cannot be kept are not counted: they are reported as
+    SmartArt).
     """
     root, children = drawing_children(xml)
     shapes = []
@@ -138,19 +234,24 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
             kind = "shape" if _CONTROL.search(child).group(1) in control_ids else "unsupported shape"
         if kind == "unsupported shape":
             unsupported += 1
-        elif kind == "shape":
+        elif kind == "diagram" and parts is None:
+            continue
+        elif kind in ("shape", "diagram"):
             shape_media: dict[str, bytes] = {}
-            shape_rels = _shape_rels(child, rels or {}, read, shape_media)
+            shape_parts: dict[str, bytes] = {}
+            shape_rels = _shape_rels(child, rels or {}, read, shape_media, shape_parts if kind == "diagram" else None)
             if shape_rels is None:
-                unsupported += 1
+                unsupported += kind == "shape"
                 continue
             media.update(shape_media)
+            if parts is not None:
+                parts.update(shape_parts)
             fragment = _self_contained(child, root)
             shape: dict[str, Any] = {}
             name = re.search(r"<(?:\w+:)?cNvPr\b[^>]*\bname=\"([^\"]*)\"", fragment)
             if name:
                 shape["name"] = html.unescape(name.group(1))
-            text = _text(fragment)
+            text = _text(fragment) or _diagram_text(shape_rels, shape_parts)
             if text:
                 shape["text"] = text
             shape["layer"] = graphics

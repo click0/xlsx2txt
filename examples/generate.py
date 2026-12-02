@@ -1056,6 +1056,96 @@ def _form_controls() -> dict:
     return {"xml": xml, "props": props, "vml": vml}
 
 
+# A SmartArt diagram (a three-step process) as Office stores it: its data,
+# layout, style and colors, and the drawing Office caches for it.
+_DGM = ('xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"')
+_DSP_NS = "http://schemas.microsoft.com/office/drawing/2008/diagram"
+_OFFICEART = "urn:microsoft.com/office/officeart/2005/8"
+_EMPTY_TEXT = '<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></dgm:t>'
+_STEPS = ["Plan", "Build", "Test"]
+
+
+def _guid(kind: int, number: int) -> str:
+    return f"{{{kind:08d}-0000-4000-8000-{number:012d}}}"
+
+
+def _smartart() -> tuple[str, dict, dict]:
+    """The drawing frame of the diagram, its relationships and its parts."""
+    doc = _guid(0, 0)
+    points = [f'<dgm:pt modelId="{doc}" type="doc"><dgm:prSet loTypeId="{_OFFICEART}/layout/process1" '
+              f'loCatId="process" qsTypeId="{_OFFICEART}/quickstyle/simple1" qsCatId="simple" '
+              f'csTypeId="{_OFFICEART}/colors/accent1_2" csCatId="accent1"/><dgm:spPr/>{_EMPTY_TEXT}</dgm:pt>']
+    connections = []
+    for n, step in enumerate(_STEPS, start=1):
+        node, par, cxn, sib = (_guid(k, n) for k in (1, 2, 3, 4))
+        points.append(f'<dgm:pt modelId="{node}"><dgm:prSet phldrT="[Text]"/><dgm:spPr/><dgm:t><a:bodyPr/>'
+                      f'<a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>{step}</a:t></a:r></a:p></dgm:t></dgm:pt>')
+        for kind, point in (("parTrans", par), ("sibTrans", sib)):
+            points.append(f'<dgm:pt modelId="{point}" type="{kind}" cxnId="{cxn}"><dgm:prSet/><dgm:spPr/>'
+                          f"{_EMPTY_TEXT}</dgm:pt>")
+        connections.append(f'<dgm:cxn modelId="{cxn}" srcId="{doc}" destId="{node}" srcOrd="{n - 1}" destOrd="0" '
+                           f'parTransId="{par}" sibTransId="{sib}"/>')
+    data = (f'{_XML_DECL}<dgm:dataModel {_DGM}><dgm:ptLst>{"".join(points)}</dgm:ptLst>'
+            f'<dgm:cxnLst>{"".join(connections)}</dgm:cxnLst><dgm:bg/><dgm:whole/><dgm:extLst>'
+            f'<a:ext uri="http://schemas.microsoft.com/office/drawing/2008/diagram"><dsp:dataModelExt '
+            f'xmlns:dsp="{_DSP_NS}" relId="rId5" minVer="http://schemas.openxmlformats.org/drawingml/2006/diagram"/>'
+            "</a:ext></dgm:extLst></dgm:dataModel>")
+    blip = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:blip=""'
+    layout = (f'{_XML_DECL}<dgm:layoutDef {_DGM} uniqueId="{_OFFICEART}/layout/process1"><dgm:title val=""/>'
+              '<dgm:desc val=""/><dgm:catLst><dgm:cat type="process" pri="1000"/></dgm:catLst>'
+              '<dgm:layoutNode name="Name0"><dgm:varLst><dgm:dir/><dgm:resizeHandles val="exact"/></dgm:varLst>'
+              f'<dgm:alg type="lin"/><dgm:shape {blip}><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst>'
+              '<dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" '
+              'forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" '
+              'forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.2"/></dgm:constrLst>'
+              '<dgm:ruleLst/><dgm:forEach name="Name1" axis="ch" ptType="node"><dgm:layoutNode name="node">'
+              f'<dgm:varLst><dgm:bulletEnabled val="1"/></dgm:varLst><dgm:alg type="tx"/><dgm:shape type="roundRect" '
+              f'{blip}><dgm:adjLst><dgm:adj idx="1" val="0.1"/></dgm:adjLst></dgm:shape><dgm:presOf '
+              'axis="desOrSelf" ptType="node"/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode><dgm:forEach '
+              'name="Name2" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans">'
+              f'<dgm:alg type="sp"/><dgm:shape {blip}><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst/>'
+              "<dgm:ruleLst/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode></dgm:layoutDef>")
+    refs = ('<a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="1"><a:scrgbClr r="0" g="0" '
+            'b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef>'
+            '<a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef>')
+    scene = '<dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d>'
+    style = (f'{_XML_DECL}<dgm:styleDef {_DGM} uniqueId="{_OFFICEART}/quickstyle/simple1"><dgm:title val=""/>'
+             f'<dgm:desc val=""/><dgm:catLst><dgm:cat type="simple" pri="10100"/></dgm:catLst>{scene}'
+             f'<dgm:styleLbl name="node1">{scene}<dgm:sp3d/><dgm:txPr/><dgm:style>{refs}</dgm:style>'
+             "</dgm:styleLbl></dgm:styleDef>")
+    colors = (f'{_XML_DECL}<dgm:colorsDef {_DGM} uniqueId="{_OFFICEART}/colors/accent1_2"><dgm:title val=""/>'
+              '<dgm:desc val=""/><dgm:catLst><dgm:cat type="accent1" pri="11200"/></dgm:catLst>'
+              '<dgm:styleLbl name="node1"><dgm:fillClrLst meth="repeat"><a:schemeClr val="accent1"/>'
+              '</dgm:fillClrLst><dgm:linClrLst meth="repeat"><a:schemeClr val="lt1"/></dgm:linClrLst>'
+              '<dgm:effectClrLst/><dgm:txLinClrLst/><dgm:txFillClrLst meth="repeat"><a:schemeClr val="lt1"/>'
+              "</dgm:txFillClrLst><dgm:txEffectClrLst/></dgm:styleLbl></dgm:colorsDef>")
+    shapes = "".join(
+        f'<dsp:sp modelId="{_guid(1, n)}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr>'
+        f'<dsp:spPr><a:xfrm><a:off x="{(n - 1) * 1600000}" y="300000"/><a:ext cx="1300000" cy="780000"/></a:xfrm>'
+        '<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill>'
+        f'</dsp:spPr><dsp:style>{refs}</dsp:style><dsp:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p>'
+        f'<a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1800"/><a:t>{step}</a:t></a:r></a:p></dsp:txBody>'
+        "</dsp:sp>" for n, step in enumerate(_STEPS, start=1))
+    drawing = (f'{_XML_DECL}<dsp:drawing {_DGM} xmlns:dsp="{_DSP_NS}"><dsp:spTree><dsp:nvGrpSpPr>'
+               '<dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>'
+               f"{shapes}</dsp:spTree></dsp:drawing>")
+    frame = _anchor((1, 2), (8, 8), (
+        '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Diagram 1"/>'
+        '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
+        '</xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram">'
+        '<dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="rId1" r:lo="rId2" '
+        'r:qs="rId3" r:cs="rId4"/></a:graphicData></a:graphic></xdr:graphicFrame>'))
+    parts = {"data.xml": data, "layout.xml": layout, "quickStyle.xml": style, "colors.xml": colors,
+             "drawing.xml": drawing}
+    rels = {"rId1": {"type": "diagramData", "file": "data.xml"},
+            "rId2": {"type": "diagramLayout", "file": "layout.xml"},
+            "rId3": {"type": "diagramQuickStyle", "file": "quickStyle.xml"},
+            "rId4": {"type": "diagramColors", "file": "colors.xml"},
+            "rId5": {"type": "diagramDrawing", "file": "drawing.xml"}}
+    return frame, rels, {name: xml.encode() for name, xml in parts.items()}
+
+
 def _docx(text: str) -> bytes:
     """A minimal Word document (to embed as an object)."""
     buffer = io.BytesIO()
@@ -1116,7 +1206,7 @@ def shapes() -> tuple[Workbook, dict]:
     shape with a shadow and a callout layered between a chart and a picture.
     Sheet "Form": form controls (check box, drop-down list, button) and an
     embedded Word document next to a comment, which shares their VML
-    drawing."""
+    drawing. Sheet "Process": a SmartArt diagram."""
     wb = _new_workbook("Shapes")
     ws = wb.active
     ws.title = "Diagram"
@@ -1141,7 +1231,10 @@ def shapes() -> tuple[Workbook, dict]:
         form.cell(row, 1, region)
     form["A1"].comment = Comment("The controls share the legacy drawing with this comment.", "xlsx2txt")
     form["A10"] = "Minutes (embedded Word document)"
-    return wb, {"shapes": SHAPES, "media": {"fill.png": _png((237, 125, 49), (16, 16)),
+    wb.create_sheet("Process")["A1"] = "A SmartArt diagram"
+    frame, frame_rels, diagrams = _smartart()
+    return wb, {"shapes": dict(SHAPES, Process=[{"xml": frame, "rels": frame_rels}]), "diagrams": diagrams,
+                "media": {"fill.png": _png((237, 125, 49), (16, 16)),
                                             "minutes.png": _png((68, 114, 196), (96, 75))},
                 "form_controls": {"Form": _form_controls()},
                 "ole_objects": {"Form": _ole_object()},

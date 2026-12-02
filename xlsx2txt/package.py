@@ -29,6 +29,8 @@ from xlsx2txt import controls, elements, extensions, threads
 from xlsx2txt.drawings import CHART_RELS, media_name
 from xlsx2txt.xmlfrag import insert_child
 from xlsx2txt.shapes import (
+    DIAGRAM_KINDS,
+    DIAGRAM_URI,
     EMPTY_DRAWING,
     add_to_drawing,
     classify,
@@ -338,8 +340,29 @@ def _ensure_default(parts: dict[str, bytes], extension: str) -> None:
     parts["[Content_Types].xml"] = types.encode("utf-8")
 
 
+def _add_diagram_part(parts, rel: dict, diagrams: dict[str, bytes], media: dict[str, bytes], sheet_name: str) -> str:
+    """Write a SmartArt part with the pictures it uses; return its name."""
+    _, stem, content_type = DIAGRAM_KINDS[rel["type"]]
+    if rel["file"] not in diagrams:
+        raise ValueError(f"Sheet '{sheet_name}': missing file diagrams/{rel['file']} of a SmartArt diagram")
+    part = _free_part(parts, f"xl/diagrams/{stem}{{}}.xml")
+    parts[part] = diagrams[rel["file"]]
+    _add_override(parts, part, content_type)
+    pictures = rel.get("rels") or {}
+    if pictures:
+        lines = []
+        for rel_id, picture in sorted(pictures.items()):
+            if picture not in media:
+                raise ValueError(f"Sheet '{sheet_name}': missing picture media/{picture} of a SmartArt diagram")
+            target = posixpath.relpath(_add_media_part(parts, media[picture], picture), posixpath.dirname(part))
+            lines.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{IMAGE_REL}" Target="{html.escape(target)}"/>')
+        parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
+            "</Relationships>", "".join(lines) + "</Relationships>").encode("utf-8")
+    return part
+
+
 def _add_shapes(parts, sheet_paths, drawings, shapes: dict[str, list[dict]],
-                media: dict[str, bytes]) -> None:
+                media: dict[str, bytes], diagrams: dict[str, bytes] | None = None) -> None:
     media_parts: dict[str, str] = {}
     for sheet_name, sheet_shapes in sorted(shapes.items()):
         if not sheet_shapes:
@@ -361,9 +384,15 @@ def _add_shapes(parts, sheet_paths, drawings, shapes: dict[str, list[dict]],
         placed = []
         for shape in sheet_shapes:
             mapping = {}
+            data_parts = []
             for old_id, rel in (shape.get("rels") or {}).items():
                 if rel.get("external"):
                     target, external = rel["target"], True
+                elif rel.get("type") in DIAGRAM_KINDS:
+                    diagram_part = _add_diagram_part(parts, rel, diagrams, media, sheet_name)
+                    if rel["type"] == "diagramData":
+                        data_parts.append(diagram_part)
+                    target, external = posixpath.relpath(diagram_part, posixpath.dirname(part)), False
                 else:
                     name = rel["file"]
                     if name not in media:
@@ -376,7 +405,13 @@ def _add_shapes(parts, sheet_paths, drawings, shapes: dict[str, list[dict]],
                         media_parts[name] = media_part
                     target = posixpath.relpath(media_parts[name], posixpath.dirname(part))
                     external = False
-                rels_xml, mapping[old_id] = _add_relationship(rels_xml, full_type(rel["type"]), target, external)
+                rel_type = DIAGRAM_KINDS[rel["type"]][0] if rel.get("type") in DIAGRAM_KINDS else full_type(rel["type"])
+                rels_xml, mapping[old_id] = _add_relationship(rels_xml, rel_type, target, external)
+            for data_part in data_parts:  # it names the cached drawing by a relationship of this drawing
+                data = parts[data_part].decode("utf-8")
+                data = re.sub(r'(<(?:\w+:)?dataModelExt\b[^>]*\brelId=")([^"]*)"',
+                              lambda m: f'{m.group(1)}{mapping.get(m.group(2), m.group(2))}"', data)
+                parts[data_part] = data.encode("utf-8")
             placed.append((rewrite_rel_ids(shape["xml"], mapping), shape.get("layer")))
         if rels_xml != _RELATIONSHIPS_EMPTY:
             parts[rels_path] = rels_xml.encode("utf-8")
@@ -788,7 +823,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   empty_strings: bool = False,
                   outline_levels: dict[str, dict[str, int]] | None = None,
                   table_ids: dict[str, str] | None = None,
-                  pivot_caches: bool = False) -> None:
+                  pivot_caches: bool = False,
+                  diagrams: dict[str, bytes] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -815,7 +851,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     theme (openpyxl always writes one); ``empty_strings``: cells hold "";
     ``outline_levels``: ``{sheet name: {"outlineLevelRow"/"outlineLevelCol": n}}``;
     ``table_ids``: ``{table name: id}``; ``pivot_caches``: the workbook has
-    pivot caches (their links to the records are fixed).
+    pivot caches (their links to the records are fixed); ``diagrams``: the
+    SmartArt parts shapes refer to.
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
@@ -832,7 +869,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
 
     _add_printer_settings(parts, sheet_paths, printer_settings or {})
     _add_chart_sources(parts, sheet_paths, drawings, charts or {}, chart_parts or {}, media or {})
-    _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {})
+    _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {}, diagrams or {})
     _add_extensions(parts, sheet_paths, sheet_extensions or {}, cf_ids or {})
     _add_threads(parts, sheet_paths, sheet_threads or {}, persons or [])
     _add_sheet_xml(parts, sheet_paths, sheet_elements or {}, cell_metadata or {}, metadata)
@@ -865,17 +902,20 @@ def inject_printer_settings(path, settings: dict[str, bytes]) -> None:
     patch_package(path, printer_settings=settings)
 
 
-def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, control_ids: set[str] = frozenset()):
+def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, control_ids: set[str] = frozenset(),
+                    diagrams: dict[str, bytes] | None = None):
     rels_path = get_rels_path(drawing)
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)} if rels_path in names else {}
     return shapes_from_drawing(archive.read(drawing).decode("utf-8", errors="replace"), rels, archive.read,
-                               control_ids)
+                               control_ids, diagrams)
 
 
-def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes]]:
-    """Return ``({worksheet name: [shape, ...]}, {media name: bytes})``."""
+def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[str, bytes]]:
+    """Return ``({worksheet name: [shape, ...]}, {media name: bytes},
+    {SmartArt part name: bytes})``."""
     result: dict[str, list[dict]] = {}
     media: dict[str, bytes] = {}
+    diagrams: dict[str, bytes] = {}
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         sheet_paths = _sheet_paths(archive)
@@ -886,10 +926,10 @@ def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes]]:
             control_ids = _control_ids(_form_controls(archive, names, sheet_paths[sheet_name], sheet_xml)[0],
                                        _ole_objects(archive, names, sheet_paths[sheet_name], sheet_xml)[0])
             for drawing in drawings:
-                shapes, _, shape_media = _drawing_shapes(archive, names, drawing, control_ids)
+                shapes, _, shape_media = _drawing_shapes(archive, names, drawing, control_ids, diagrams)
                 result.setdefault(sheet_name, []).extend(shapes)
                 media.update(shape_media)
-    return result, media
+    return result, media, diagrams
 
 
 def extract_sheet_extras(path) -> tuple[dict[str, dict], list[dict]]:
@@ -1067,7 +1107,7 @@ def extract_rich_data(path) -> tuple[list[dict] | None, dict[str, bytes], set[st
 _KNOWN_PARTS = re.compile(
     r"^(\[Content_Types\]\.xml|_rels/\.rels|docProps/(core|app|custom)\.xml"
     r"|xl/(workbook\.xml|_rels/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml"
-    r"|theme/.*|worksheets/.*|chartsheets/.*|drawings/.*|comments\d*\.xml|comments/.*|media/.*|charts/.*"
+    r"|theme/.*|worksheets/.*|chartsheets/.*|drawings/.*|diagrams/.*|comments\d*\.xml|comments/.*|media/.*|charts/.*"
     r"|tables/.*|pivotTables/.*|pivotCache/.*|externalLinks/.*|printerSettings/.*"
     r"|threadedComments/.*|persons/.*"
     r"|vbaProject\.bin|vbaProjectSignature.*\.bin|_rels/vbaProject\.bin\.rels))$"
@@ -1088,7 +1128,7 @@ _LOST_PARTS = [
     (re.compile(r"^customUI"), "ribbon customisation"),
 ]
 
-_SMART_ART = re.compile(r"drawingml/2006/diagram")
+_SMART_ART = re.compile(r"<(?:\w+:)?graphicData\b[^>]*uri=\"http://schemas\.openxmlformats\.org/drawingml/2006/diagram\"")
 
 
 def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = frozenset()) -> list[str]:
@@ -1159,10 +1199,14 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                 drawing = archive.read(drawing_path).decode("utf-8", errors="replace")
                 if is_worksheet:
                     control_ids = _control_ids(*sheet_controls.get(sheet_name, ()))
-                    shapes += _drawing_shapes(archive, set(names), drawing_path, control_ids)[1]
+                    found, lost, _ = _drawing_shapes(archive, set(names), drawing_path, control_ids, {})
+                    shapes += lost
+                    kept = sum(1 for shape in found if DIAGRAM_URI in shape["xml"])
+                    smart_art = smart_art or kept < len(_SMART_ART.findall(drawing))
                 else:
-                    shapes += sum(1 for child in drawing_children(drawing)[1] if classify(child))
-                smart_art = smart_art or bool(_SMART_ART.search(drawing))
+                    shapes += sum(1 for child in drawing_children(drawing)[1] if classify(child) != "diagram"
+                                  and classify(child))
+                    smart_art = smart_art or bool(_SMART_ART.search(drawing))
             if shapes:
                 what = "form control(s) or shape(s) with unsupported links" if is_worksheet else "shape(s)"
                 warnings.append(f"Sheet '{sheet_name}': {shapes} {what} are not exported")

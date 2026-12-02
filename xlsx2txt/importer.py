@@ -486,6 +486,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         no_theme=not model.get("theme"),
         table_ids=_table_ids(model),
         pivot_caches=bool(model.get("pivots")),
+        diagrams=model.get("diagrams") or {},
         outline_levels={s["name"]: {k: v for k, v in s.get("format", {}).items()
                                     if k in ("outlineLevelRow", "outlineLevelCol")} for s in model["sheets"]},
         empty_strings=any(record.get("v") == "" for s in model["sheets"] for record in s.get("cells", {}).values()),

@@ -6,6 +6,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Added
+- SmartArt diagrams are kept: the diagram's frame is a shape in the sheet
+  file, its data, layout, style, colors and the drawing Office caches for it
+  go to `data/diagrams/` byte for byte, pictures to `data/media/`. `cat`
+  shows the diagram's text. They were dropped with a warning before.
+
 ### Fixed
 Found by round-tripping 366 workbooks from the Apache POI test files: 156 of
 the 328 that could be read came back different; now 335 are read and 4

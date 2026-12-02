@@ -1,0 +1,25 @@
+{
+  "name": "Process",
+  "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
+  "usedRange": "A1:A1",
+  "dimensions": {"columns": {}, "rows": {}},
+  "mergedCells": [],
+  "print": {
+    "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
+  },
+  "shapes": [
+    {
+      "name": "Diagram 1",
+      "text": "Plan\nBuild\nTest",
+      "rels": {
+        "rId1": {"type": "diagramData", "file": "data_fc0163694435c1af.xml"},
+        "rId2": {"type": "diagramLayout", "file": "layout_10eb75a5cdbf79cf.xml"},
+        "rId3": {"type": "diagramQuickStyle", "file": "quickStyle_1a82986ad0f25ab2.xml"},
+        "rId4": {"type": "diagramColors", "file": "colors_a3304d42785fd940.xml"},
+        "rId5": {"type": "diagramDrawing", "file": "drawing_97ba399dc3d9b049.xml"}
+      },
+      "xml": "<xdr:twoCellAnchor xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"2\" name=\"Diagram 1\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\"><dgm:relIds xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" r:dm=\"rId1\" r:lo=\"rId2\" r:qs=\"rId3\" r:cs=\"rId4\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>"
+    }
+  ],
+  "cells": {"A1": {"v": "A SmartArt diagram", "t": "s"}}
+}
