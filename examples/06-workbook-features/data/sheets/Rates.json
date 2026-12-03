@@ -1,0 +1,24 @@
+{
+  "name": "Rates",
+  "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
+  "usedRange": "A1:B4",
+  "dimensions": {"columns": {}, "rows": {}},
+  "mergedCells": [],
+  "print": {
+    "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
+  },
+  "tables": [
+    "<table id=\"1\" name=\"Rates\" displayName=\"Rates\" ref=\"A1:B4\" tableType=\"queryTable\" headerRowCount=\"1\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><tableColumns count=\"2\"><tableColumn id=\"1\" uniqueName=\"1\" name=\"Currency\" queryTableFieldId=\"1\" /><tableColumn id=\"2\" uniqueName=\"2\" name=\"Rate\" queryTableFieldId=\"2\" /></tableColumns><tableStyleInfo name=\"TableStyleMedium2\" showRowStripes=\"1\" /></table>"
+  ],
+  "definedNames": [{"name": "ExternalData_1", "value": "Rates!$A$1:$B$4", "hidden": true}],
+  "cells": {
+    "A1": {"v": "Currency", "t": "s"},
+    "B1": {"v": "Rate", "t": "s"},
+    "A2": {"v": "USD", "t": "s"},
+    "B2": {"v": 41.5, "t": "n"},
+    "A3": {"v": "EUR", "t": "s"},
+    "B3": {"v": 48.2, "t": "n"},
+    "A4": {"v": "PLN", "t": "s"},
+    "B4": {"v": 11.3, "t": "n"}
+  }
+}

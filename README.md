@@ -49,6 +49,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Slicers and timelines | ✅ (`extensions` of the sheet and `workbook.json`, their parts in `data/extensions/`) |
 | Printer driver settings | ✅ (`data/printer/`, restored byte for byte) |
 | External links to other workbooks | ✅ |
+| Data connections, query tables, Power Query, the data model, XML maps, custom XML parts, the thumbnail | ✅ (kept as they are: `parts` in `workbook.json`, files in `data/parts/`) |
 
 ## Installation
 
@@ -143,6 +144,7 @@ report/
 │   ├── embeddings/         # Embedded objects (OLE), named by content hash
 │   ├── diagrams/           # SmartArt diagrams (data, layout, style, colors, drawing)
 │   ├── extensions/         # Slicers, timelines and their caches
+│   ├── parts/              # Data connections, queries, Power Query, data model, XML maps
 │   └── metadata.xml        # Cell metadata (dynamic arrays, pictures in cells)
 ├── vba/                    # VBA project (for .xlsm)
 │   ├── xl/vbaProject.bin
@@ -214,9 +216,9 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Limitations
 
-- Not exported: data connections and Power Query, the data model.
-  `export` and `info` warn about each of them (and about any other part of
-  the file they do not know), so nothing is lost silently.
+- Not exported: Office add-ins (task panes, content add-ins) and parts
+  xlsx2txt does not know (for example shared-workbook revision logs).
+  `export` and `info` warn about each of them, so nothing is lost silently.
 - VBA is restored from the binary `vbaProject.bin`. The sources in
   `vba/modules/` are extracted for review and diffs only (install the `vba`
   extra: `pip install xlsx2txt[vba]`); editing them does not change the macros.

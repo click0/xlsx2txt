@@ -160,6 +160,33 @@ def _diff_elements(prefix: str, elements_a: list, elements_b: list, out: list[st
             out.append(f"{prefix} <{name}>: changed")
 
 
+_REL_ID_ATTR = re.compile(r'\br:id="([^"]*)"')
+
+
+def _normalized_links(value: Any) -> Any:
+    """Parts kept with an extension, a sheet element or the workbook,
+    compared by content: their part names and relationship ids change on
+    import."""
+    if isinstance(value, list):
+        items = [_normalized_links(v) for v in value]
+        return sorted(items, key=lambda v: json.dumps(v, sort_keys=True))
+    if not isinstance(value, dict):
+        return value
+    files = {k: v.get("file") or v.get("target") for k, v in (value.get("parts") or {}).items()}
+    result = {}
+    for key, item in value.items():
+        if key == "part":
+            continue
+        if key in ("parts", "rels") and isinstance(item, dict):
+            result[key] = sorted((_normalized_links(v) for v in item.values()),
+                                 key=lambda v: json.dumps(v, sort_keys=True))
+        elif key == "xml" and isinstance(item, str) and files:
+            result[key] = _REL_ID_ATTR.sub(lambda m: f'r:id="{files.get(m.group(1), m.group(1))}"', item)
+        else:
+            result[key] = _normalized_links(item)
+    return result
+
+
 _DXF_REF = re.compile(r'\b(\w*[dD]xfId)="(\d+)"')
 
 
@@ -176,6 +203,8 @@ def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
         return f"{match.group(1)}={json.dumps(dxf, sort_keys=True)!r}"
 
     result = {k: v for k, v in sheet.items() if k != "dxfs"}
+    if "linkedElements" in result:
+        result["linkedElements"] = _normalized_links(result["linkedElements"])
     if "tables" in result:
         result["tables"] = [_DXF_REF.sub(content, xml) for xml in result["tables"]]
     if isinstance(result.get("autoFilter"), dict):
@@ -240,6 +269,9 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
         wb_b["calculation"] = {k: v for k, v in wb_b["calculation"].items() if k != "fullCalcOnLoad"}
         if not wb_b["calculation"]:
             del wb_b["calculation"]
+    for wb in (wb_a, wb_b):
+        if "parts" in wb:
+            wb["parts"] = {owner: _normalized_links(entries) for owner, entries in wb["parts"].items()}
     props_a = {k: v for k, v in wb_a.pop("properties", {}).items() if k not in VOLATILE_PROPERTIES}
     props_b = {k: v for k, v in wb_b.pop("properties", {}).items() if k not in VOLATILE_PROPERTIES}
     _diff_values("workbook.properties", props_a, props_b, out)
@@ -361,6 +393,17 @@ def validate_model(model: dict[str, Any]) -> list[str]:
     listed = model.get("workbook", {}).get("sheets")
     if listed is not None and listed != names:
         errors.append("workbook.sheets does not match the sheet index")
+
+    part_files = model.get("parts") or {}
+
+    def check_part(entry: dict, owner: str) -> None:
+        if not entry.get("external") and entry.get("file") not in part_files:
+            errors.append(f"{owner}: file not found: data/parts/{entry.get('file')}")
+        for child in (entry.get("rels") or {}).values():
+            check_part(child, owner)
+    for owner, entries in (model.get("workbook", {}).get("parts") or {}).items():
+        for entry in entries:
+            check_part(entry, f"parts of {owner}")
 
     rich_files = model.get("richData") or {}
     for entry in model.get("workbook", {}).get("richData") or []:

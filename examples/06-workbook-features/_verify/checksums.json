@@ -3,11 +3,16 @@
   "files": {
     "data/media/image_876a396b3176fb74.png": "876a396b3176fb7499061f4ac51c8d6d6903085b5f8b2f0aafef144212ead30a",
     "data/media/image_a1036494dcb5d1b8.png": "a1036494dcb5d1b886ebf19475af19e47b29b7500fc5d29a9b2c57917ecbbaba",
+    "data/parts/connections_5d81b544c7620349.xml": "5d81b544c76203498705f59bee66d3526870315c51406ed09e163af172fe3b49",
+    "data/parts/itemProps_2d818693ad337806.xml": "2d818693ad337806f4f06f79f767e2479b304c19566644a1972d39066cdfbe9d",
+    "data/parts/item_592874d7ebaea98d.xml": "592874d7ebaea98df1c8a679e1982352f4faabff23212f932e4880433627d8c8",
+    "data/parts/queryTable_84f467d832f07b0d.xml": "84f467d832f07b0d8e6f4d9257d36701b65644f9a1427aabdda0fbfb4f82f5e2",
     "data/sheets/Archive.json": "d375fec013d62d60e2fb5f3fc47eaa7eadb0dc8a7ff697db12bb457b4e1d061a",
     "data/sheets/Contacts.json": "0f4097464caebaca02701ff318d79bee399fa6a6d1ce4de4b378e18ccfb6d35f",
     "data/sheets/Internal.json": "9aa809434ec1ed3860244417baec1dcdc5f223567b3f1895fe9ac5ca3b548767",
+    "data/sheets/Rates.json": "43317695ac4fceb9199c9dd30c295690db1f4d5af3095f203770a649d55ded1c",
     "data/sheets/Report.json": "6377bc9e720f93c140b83a8ad1625ec84b283cdf5db3b946eb8c1a44129e20a6",
-    "data/sheets/_index.json": "90569dd6fadd76429719b8053884474a39f202df6358e1d56e2fdf88f0b3ed23",
+    "data/sheets/_index.json": "134232ac28b7db2fce7c380303273e410c1491c5190ee24225b6a4cbce7e6ccc",
     "data/styles/alignments.json": "501de836b88be0a82b9af264bee8fa768a66abb5ac670b802bf7f696171b0e96",
     "data/styles/borders.json": "501de836b88be0a82b9af264bee8fa768a66abb5ac670b802bf7f696171b0e96",
     "data/styles/cellStyles.json": "ef2f88619c45c528b16d48134787456cd96a13d55a41ccc3317c74ef9f3b76c2",
@@ -15,7 +20,7 @@
     "data/styles/fonts.json": "b99a2c50680d9bf1255c9b90173e8578d6e550477f310b8abc138f6f26a6d1bb",
     "data/styles/protections.json": "1d78a8aa6f2b2591ac74758dce7b3d1147f845d6bd233ac3f95dcd0802d19291",
     "data/theme/theme1.xml": "d15e8ebf78ef7b9720839d7ae8fdc81a7df5bc24706d8e137df61a5683c358d9",
-    "data/workbook.json": "7ab221dda61661d74117da1a524b0bee185be12497ac48ebc7ac7d54c4a8d45d",
-    "manifest.json": "3bbaf94ced415509d389420d594801043052f5a1f32d02b6b25e26cd090a1c91"
+    "data/workbook.json": "f7aafb74de8a144adce321ced0626b023983f6a3f373aab120d8f91a17ef2e0c",
+    "manifest.json": "d583d68280ab0640db359e147a6464cf6b81c36d313a5be86b786af3e760ab28"
   }
 }
