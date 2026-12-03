@@ -17,7 +17,7 @@ from openpyxl.worksheet.formula import ArrayFormula
 from xlsx2txt import export_model
 from xlsx2txt.importer import import_model
 
-EXAMPLES = sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.xlsx"))
+EXAMPLES = sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.xls[xm]"))
 
 
 def _side(side):

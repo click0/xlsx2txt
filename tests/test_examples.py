@@ -11,7 +11,7 @@ from xlsx2txt.storage import read_model, write_model
 from xlsx2txt.text import render_text
 
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
-EXAMPLE_FILES = sorted(EXAMPLES_DIR.glob("*.xlsx"))
+EXAMPLE_FILES = sorted(EXAMPLES_DIR.glob("*.xls[xm]"))
 REGENERATE = "run `python examples/generate.py` and commit the result"
 
 

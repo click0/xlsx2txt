@@ -393,6 +393,9 @@ def validate_model(model: dict[str, Any]) -> list[str]:
     listed = model.get("workbook", {}).get("sheets")
     if listed is not None and listed != names:
         errors.append("workbook.sheets does not match the sheet index")
+    for sheet in model.get("sheets", []):
+        if sheet.get("type") not in (None, "macrosheet", "intlMacrosheet"):
+            errors.append(f"[{sheet.get('name')}] unknown sheet type {sheet['type']!r}")
 
     part_files = model.get("parts") or {}
 

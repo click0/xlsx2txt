@@ -248,12 +248,8 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
 
 
 def _defined_name(data: dict[str, Any]) -> DefinedName:
-    return DefinedName(
-        name=data["name"],
-        attr_text=data["value"],
-        comment=data.get("comment"),
-        hidden=data.get("hidden"),
-    )
+    extra = {k: v for k, v in data.items() if k not in ("name", "value") and k in DefinedName.__attrs__}
+    return DefinedName(name=data["name"], attr_text=data["value"], **extra)
 
 
 _CONTENT_TYPES = (
@@ -506,5 +502,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         absent_properties=[name for name in ("created", "modified")
                            if name not in model["workbook"].get("properties", {})],
         rich_data_files=model.get("richData") or {},
+        macro_sheet_kinds={s["name"]: s["type"] for s in model["sheets"] if s.get("type")},
+        macro_enabled_workbook=bool(model["workbook"].get("macroEnabled")),
     )
     return output

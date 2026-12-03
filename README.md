@@ -20,7 +20,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Cell values & formulas (incl. array formulas) | ✅ |
 | Styles (fonts, fills, borders, alignment, number formats, protection) | ✅ |
 | Merged cells | ✅ |
-| Named ranges (workbook and sheet scope) | ✅ |
+| Named ranges (workbook and sheet scope), macro names with their shortcut keys | ✅ |
 | Comments | ✅ |
 | Hyperlinks | ✅ |
 | Column widths / row heights, hidden & outline levels | ✅ |
@@ -31,6 +31,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Conditional formatting | ✅ |
 | Data validation | ✅ |
 | VBA macros (.xlsm) | ✅ (binary `vbaProject.bin` preserved, source code in `vba/modules/` for review) |
+| Excel 4.0 macro sheets (XLM) | ✅ (a sheet file with `"type": "macrosheet"`: the macros are cells with formulas) |
 | Rich text (formatted runs inside a cell) | ✅ |
 | Images | ✅ (stored in `data/media/`) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |
