@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-03
+
 ### Додано
 - Підключення до даних, таблиці запитів, Power Query (власні XML-частини),
   модель даних (Power Pivot), XML-карти, власні властивості аркушів і
@@ -297,7 +299,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/click0/xlsx2txt/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/click0/xlsx2txt/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/click0/xlsx2txt/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/click0/xlsx2txt/compare/v0.8.0...v0.9.1
