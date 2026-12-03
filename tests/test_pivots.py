@@ -24,7 +24,7 @@ def _generator():
 @pytest.fixture
 def pivot_xlsx(tmp_path):
     """One pivot table (the example without its second sheet)."""
-    wb = _generator().pivot_table()
+    wb, _ = _generator().pivot_table()
     del wb["Summary"]
     del wb["Last year"]
     path = tmp_path / "pivot.xlsx"
@@ -35,7 +35,7 @@ def pivot_xlsx(tmp_path):
 @pytest.fixture
 def two_pivots_xlsx(tmp_path):
     """Two pivot tables on different sheets sharing one cache."""
-    wb = _generator().pivot_table()
+    wb, _ = _generator().pivot_table()
     del wb["Last year"]
     path = tmp_path / "two.xlsx"
     wb.save(path)
@@ -118,3 +118,62 @@ def test_changed_pivot_in_diff_and_text(pivot_xlsx):
     b["pivots"]["pivotTable1.xml"] = b["pivots"]["pivotTable1.xml"].replace('name="Totals"', 'name="Sums"')
     assert "pivots/pivotTable1.xml: changed" in diff_models(a, b)
     assert "pivot table Totals at D1:E4" in render_text(a)
+
+
+def test_slicer_roundtrip(tmp_path):
+    import re
+    import zipfile
+
+    from xlsx2txt.importer import import_model
+
+    source = EXAMPLES_DIR / "07-pivot-table.xlsx"
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    sheet_ext = next(e for e in model["sheets"][0]["extensions"] if e.get("parts"))
+    workbook_ext = next(e for e in model["workbook"]["extensions"] if e.get("parts"))
+    assert "x14:slicerList" in sheet_ext["xml"] and "x14:slicerCaches" in workbook_ext["xml"]
+    assert len(model["extensionParts"]) == 2
+    assert "pivotCacheId" in model["sheets"][0]["pivotTables"][0]["cacheExtLst"]
+    assert any("2010/slicer" in shape["xml"] for shape in model["sheets"][0]["shapes"])
+
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        names = archive.namelist()
+        workbook_rels = archive.read("xl/_rels/workbook.xml.rels").decode()
+        workbook = archive.read("xl/workbook.xml").decode()
+        caches = [n for n in names if re.fullmatch(r"xl/pivotCache/pivotCacheDefinition\d+\.xml", n)]
+        cache_xml = "".join(archive.read(n).decode() for n in caches)
+    assert {"xl/slicers/slicer1.xml", "xl/slicerCaches/slicerCache1.xml"} <= set(names)
+    rel_id = re.search(r'<x14:slicerCache r:id="([^"]+)"', workbook).group(1)
+    assert re.search(rf'Id="{rel_id}"[^>]*slicerCache"', workbook_rels) or \
+        re.search(rf'slicerCache"[^>]*Id="{rel_id}"', workbook_rels)
+    assert len(caches) == 2 and cache_xml.count('pivotCacheId="1"') == 1  # one shared cache, no copy
+    assert diff_models(model, export_model(restored)) == []
+
+
+def test_sheet_ids_are_kept(tmp_path):
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+
+    from xlsx2txt.importer import import_model
+
+    source = tmp_path / "ids.xlsx"
+    wb = Workbook()
+    wb.create_sheet("Second")
+    wb.save(source)
+    with zipfile.ZipFile(source) as archive:
+        parts = {n: archive.read(n) for n in archive.namelist()}
+    parts["xl/workbook.xml"] = parts["xl/workbook.xml"].replace(b'sheetId="1"', b'sheetId="4"').replace(
+        b'sheetId="2"', b'sheetId="7"')
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert model["workbook"]["sheetIds"] == {"Sheet": 4, "Second": 7}
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        assert re.findall(r'sheetId="(\d+)"', archive.read("xl/workbook.xml").decode()) == ["4", "7"]

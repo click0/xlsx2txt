@@ -20,6 +20,8 @@ from xlsx2txt import __version__
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import (
     core_properties,
+    pivot_extensions,
+    sheet_ids,
     extract_metadata,
     extract_rich_data,
     extract_printer_settings,
@@ -455,7 +457,7 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
 
     The model is a plain dict with the keys ``manifest``, ``workbook``,
     ``styles``, ``sheets``, ``theme``, ``vba``, ``vbaSources``, ``media``, ``pivots``,
-    ``printerSettings``, ``chartParts``, ``richData``, ``embeddings``, ``diagrams`` and ``metadata``.
+    ``printerSettings``, ``chartParts``, ``richData``, ``embeddings``, ``diagrams``, ``extensionParts`` and ``metadata``.
 
     Args:
         path: Path to .xlsx / .xlsm file.
@@ -537,7 +539,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     warnings.extend(openpyxl_warnings)
     printer = extract_printer_settings(path)
     shapes, shape_media, diagrams = extract_shapes(path)
-    sheet_extras, persons = extract_sheet_extras(path)
+    extension_parts: dict[str, bytes] = {}
+    sheet_extras, persons = extract_sheet_extras(path, extension_parts)
     metadata = extract_metadata(path, values=bool(rich_data))
     printer_files: dict[str, bytes] = {}
     media: dict[str, bytes] = dict(shape_media)
@@ -545,6 +548,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     media.update(rich_media)
     embeddings: dict[str, bytes] = {}
     pivots = export_pivots(wb.worksheets)
+    pivot_exts = pivot_extensions(path)
 
     sheets = []
     for ws in wb.worksheets:
@@ -563,6 +567,11 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["shapes"] = shapes[ws.title]
         if ws.title in pivots["sheets"]:
             sheet["pivotTables"] = pivots["sheets"][ws.title]
+            for entry, exts in zip(sheet["pivotTables"], pivot_exts.get(ws.title, [])):
+                if exts.get("table"):
+                    entry["extLst"] = exts["table"]
+                if exts.get("cache"):
+                    entry["cacheExtLst"] = exts["cache"]
         extras = sheet_extras.get(ws.title, {})
         cf_ids = extras.get("cfIds") or {}
         for block in sheet.get("conditionalFormatting", []):
@@ -613,11 +622,15 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "properties": pick_attrs(wb.properties, [name for name in PROPERTY_ATTRS if name in core_present]),
         "definedNames": _export_defined_names(wb.defined_names.values()),
     }
+    kept = {ws.title for ws in wb.worksheets} | {cs.title for cs in wb.chartsheets}
+    ids = {name: number for name, number in sheet_ids(path).items() if name in kept}
+    if ids and list(ids.values()) != list(range(1, len(ids) + 1)):
+        workbook["sheetIds"] = ids
     if persons:
         workbook["persons"] = persons
     if rich_data:
         workbook["richData"] = [{k: v for k, v in entry.items() if k != "xml"} for entry in rich_data]
-    workbook_extras = extract_workbook_extras(path)
+    workbook_extras = extract_workbook_extras(path, extension_parts)
     if workbook_extras["xmlElements"]:
         workbook["xmlElements"] = workbook_extras["xmlElements"]
     if workbook_extras["extensions"]:
@@ -674,5 +687,6 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "richData": {entry["file"]: entry["xml"] for entry in rich_data or []},
         "embeddings": embeddings,
         "diagrams": diagrams,
+        "extensionParts": extension_parts,
         "metadata": metadata,
     }

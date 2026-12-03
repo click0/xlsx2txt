@@ -27,7 +27,7 @@ from openpyxl.reader.workbook import WorkbookParser
 
 from xlsx2txt import controls, elements, extensions, threads
 from xlsx2txt.drawings import CHART_RELS, media_name
-from xlsx2txt.xmlfrag import insert_child
+from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
 from xlsx2txt.shapes import (
     DIAGRAM_KINDS,
     DIAGRAM_URI,
@@ -192,6 +192,58 @@ def _ole_objects(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
         media[name] = content
         data["vmlRels"][rel_id] = name
     return data, embeddings, media, set(data.pop("sourceIds").values())
+
+
+def _extension_keeper(archive: zipfile.ZipFile, names: set[str], owner: str, store: dict[str, bytes],
+                      kept: set[str]):
+    """For extensions.read_sheet(): keep the parts an extension refers to
+    (slicers, slicer caches, timelines...) when they link nothing further."""
+    rels_path = get_rels_path(owner)
+    rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)} if rels_path in names else {}
+    types = _content_types(archive)
+
+    def keep(ext: str) -> dict | None:
+        if re.search(r"\sr:(?!id=)\w+=", ext):
+            return None
+        result = {}
+        for rel_id in extensions.rel_ids(ext):
+            rel = rels.get(rel_id)
+            if rel is None or rel.TargetMode == "External" or rel.target not in names:
+                return None
+            part_rels = get_rels_path(rel.target)
+            if part_rels in names and len(get_dependents(archive, part_rels)):
+                return None
+            content = archive.read(rel.target)
+            stem = re.sub(r"\d*$", "", posixpath.splitext(posixpath.basename(rel.target))[0]) or "part"
+            name = f"{stem}_{hashlib.sha256(content).hexdigest()[:16]}{posixpath.splitext(rel.target)[1]}"
+            store[name] = content
+            result[rel_id] = {"type": rel.Type, "file": name, "part": rel.target,
+                              "contentType": types.get(rel.target, "application/xml")}
+        kept.update(entry["part"] for entry in result.values())
+        return result
+    return keep
+
+
+def _add_linked_parts(parts, owner: str, entries: list[dict], store: dict[str, bytes]) -> list[dict]:
+    """Write the parts extensions refer to; return the extensions with their
+    relationship ids rewritten."""
+    result = []
+    for entry in entries:
+        linked = entry.get("parts") or {}
+        if not linked:
+            result.append(entry)
+            continue
+        mapping = {}
+        for rel_id, rel in sorted(linked.items()):
+            if rel["file"] not in store:
+                raise ValueError(f"missing file extensions/{rel['file']} of an extension")
+            pattern = re.sub(r"\d*(\.\w+)$", r"{}\1", rel.get("part") or f"xl/{rel['file']}")
+            part = _free_part(parts, pattern)
+            parts[part] = store[rel["file"]]
+            _add_override(parts, part, rel.get("contentType") or "application/xml")
+            mapping[rel_id] = _add_sheet_relationship(parts, owner, rel["type"], part)
+        result.append(dict(entry, xml=extensions.rewrite_rel_ids(entry["xml"], mapping)))
+    return result
 
 
 def _control_ids(*found: dict | None) -> set[str]:
@@ -485,7 +537,7 @@ def _add_chart_sources(parts, sheet_paths, drawings, charts: dict[str, list[dict
 
 
 def _add_extensions(parts, sheet_paths, sheet_extensions: dict[str, list[dict]],
-                    cf_ids: dict[str, dict[str, str]]) -> None:
+                    cf_ids: dict[str, dict[str, str]], extension_parts: dict[str, bytes]) -> None:
     for sheet_name in sorted(set(sheet_extensions) | set(cf_ids)):
         exts = sheet_extensions.get(sheet_name) or []
         ids = cf_ids.get(sheet_name) or {}
@@ -494,6 +546,7 @@ def _add_extensions(parts, sheet_paths, sheet_extensions: dict[str, list[dict]],
         sheet_path = sheet_paths.get(sheet_name)
         if sheet_path is None:
             raise ValueError(f"no sheet named {sheet_name!r} for extensions")
+        exts = _add_linked_parts(parts, sheet_path, exts, extension_parts)
         xml = parts[sheet_path].decode("utf-8")
         parts[sheet_path] = extensions.write_sheet(xml, exts, ids).encode("utf-8")
 
@@ -725,6 +778,44 @@ def _table_ids(parts, ids: dict[str, str]) -> None:
         parts[part] = (xml[:root.start()] + tag + xml[root.end():]).encode("utf-8")
 
 
+def _pivot_caches(parts) -> None:
+    """openpyxl writes a copy of a cache shared by several pivot tables for
+    each of them but registers only one; link every table to the cache its
+    cacheId names and drop the copies."""
+    workbook = parts["xl/workbook.xml"].decode("utf-8")
+    rels = {r.get("Id"): _resolve("xl/workbook.xml", r.get("Target"))
+            for r in ElementTree.fromstring(parts["xl/_rels/workbook.xml.rels"])}
+    by_id = {}
+    for tag in re.findall(r"<(?:\w+:)?pivotCache\b[^>]*>", workbook):
+        cache_id = re.search(r'\bcacheId="(\d+)"', tag)
+        rel_id = re.search(r'\br:id="([^"]+)"', tag)
+        if cache_id and rel_id and rels.get(rel_id.group(1)) in parts:
+            by_id[cache_id.group(1)] = rels[rel_id.group(1)]
+    if not by_id:
+        return
+    used = set(by_id.values())
+    for table in [p for p in parts if re.fullmatch(r"xl/pivotTables/pivotTable\d+\.xml", p)]:
+        cache_id = re.search(r'\bcacheId="(\d+)"', parts[table].decode("utf-8"))
+        table_rels = get_rels_path(table)
+        if not cache_id or cache_id.group(1) not in by_id or table_rels not in parts:
+            continue
+        target = "/" + by_id[cache_id.group(1)]
+        xml = parts[table_rels].decode("utf-8")
+        parts[table_rels] = re.sub(r'(Type="[^"]*/pivotCacheDefinition"[^>]*?Target=")[^"]*"|'
+                                   r'(Target=")[^"]*("[^>]*?Type="[^"]*/pivotCacheDefinition")',
+                                   lambda m: f'{m.group(1)}{target}"' if m.group(1) else
+                                   f"{m.group(2)}{target}{m.group(3)}", xml).encode("utf-8")
+    for orphan in [p for p in parts if re.fullmatch(r"xl/pivotCache/pivotCacheDefinition\d+\.xml", p) and p not in used]:
+        orphan_rels = get_rels_path(orphan)
+        records = [_resolve(orphan, r.get("Target")) for r in ElementTree.fromstring(parts[orphan_rels])] \
+            if orphan_rels in parts else []
+        for part in [orphan, orphan_rels] + records:
+            parts.pop(part, None)
+            types = parts["[Content_Types].xml"].decode("utf-8")
+            types = re.sub(rf'<Override\b[^>]*PartName="/{re.escape(part)}"[^>]*/>', "", types)
+            parts["[Content_Types].xml"] = types.encode("utf-8")
+
+
 def _pivot_records(parts) -> None:
     """openpyxl links every pivot cache to pivotCacheRecords1.xml (it builds
     the link before numbering the records); link each to its own records."""
@@ -770,9 +861,11 @@ def _zero_width_columns(parts, sheet_paths, columns: dict[str, list[int]]) -> No
         parts[sheet_paths[sheet_name]] = re.sub(r"<(?:\w+:)?col\b[^>]*>", col, xml).encode("utf-8")
 
 
-def _add_workbook_xml(parts, workbook_elements: list[str], workbook_extensions: list[dict]) -> None:
+def _add_workbook_xml(parts, workbook_elements: list[str], workbook_extensions: list[dict],
+                      extension_parts: dict[str, bytes]) -> None:
     if not workbook_elements and not workbook_extensions:
         return
+    workbook_extensions = _add_linked_parts(parts, "xl/workbook.xml", workbook_extensions, extension_parts)
     xml = parts["xl/workbook.xml"].decode("utf-8")
     xml = elements.write(xml, workbook_elements, elements.WORKBOOK_ORDER)
     xml = extensions.write_sheet(xml, workbook_extensions, {})
@@ -824,7 +917,10 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   outline_levels: dict[str, dict[str, int]] | None = None,
                   table_ids: dict[str, str] | None = None,
                   pivot_caches: bool = False,
-                  diagrams: dict[str, bytes] | None = None) -> None:
+                  diagrams: dict[str, bytes] | None = None,
+                  extension_parts: dict[str, bytes] | None = None,
+                  sheet_ids: dict[str, int] | None = None,
+                  pivot_extensions: dict[str, list[dict[str, str]]] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -852,13 +948,16 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     ``outline_levels``: ``{sheet name: {"outlineLevelRow"/"outlineLevelCol": n}}``;
     ``table_ids``: ``{table name: id}``; ``pivot_caches``: the workbook has
     pivot caches (their links to the records are fixed); ``diagrams``: the
-    SmartArt parts shapes refer to.
+    SmartArt parts shapes refer to; ``extension_parts``: the parts extensions
+    refer to (slicers, timelines); ``sheet_ids``: ``{sheet name: sheetId}``;
+    ``pivot_extensions``: ``{sheet name: [{"table", "cache"}]}`` extLst of
+    each pivot table and its cache.
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
-                 ole_objects, outline_levels]
+                 ole_objects, outline_levels, pivot_extensions]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
-             absent_properties, no_theme, empty_strings, table_ids, pivot_caches]
+             absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
     path = Path(path)
@@ -870,10 +969,10 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_printer_settings(parts, sheet_paths, printer_settings or {})
     _add_chart_sources(parts, sheet_paths, drawings, charts or {}, chart_parts or {}, media or {})
     _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {}, diagrams or {})
-    _add_extensions(parts, sheet_paths, sheet_extensions or {}, cf_ids or {})
+    _add_extensions(parts, sheet_paths, sheet_extensions or {}, cf_ids or {}, extension_parts or {})
     _add_threads(parts, sheet_paths, sheet_threads or {}, persons or [])
     _add_sheet_xml(parts, sheet_paths, sheet_elements or {}, cell_metadata or {}, metadata)
-    _add_workbook_xml(parts, workbook_elements or [], workbook_extensions or [])
+    _add_workbook_xml(parts, workbook_elements or [], workbook_extensions or [], extension_parts or {})
     _zero_width_columns(parts, sheet_paths, zero_width_columns or {})
     _add_backgrounds(parts, sheet_paths, backgrounds or {}, media or {})
     _add_header_footer_pictures(parts, sheet_paths, header_footer_pictures or {}, media or {})
@@ -888,8 +987,11 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
         _empty_strings(parts, sheet_paths)
     _outline_levels(parts, sheet_paths, outline_levels or {})
     _table_ids(parts, table_ids or {})
+    _set_sheet_ids(parts, sheet_ids or {})
     if pivot_caches:
         _pivot_records(parts)
+        _pivot_caches(parts)
+    _add_pivot_extensions(parts, sheet_paths, pivot_extensions or {})
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target_zip:
         # [Content_Types].xml first, as Office writes it.
@@ -932,24 +1034,27 @@ def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[
     return result, media, diagrams
 
 
-def extract_sheet_extras(path) -> tuple[dict[str, dict], list[dict]]:
+def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[dict[str, dict], list[dict]]:
     """Extensions, conditional formatting links and threaded comments.
 
     Returns ``({worksheet name: {"extensions": [...], "cfIds": {...},
     "threadedComments": [...], "xmlElements": [...], "cellMetadata": {...},
     "background": (bytes, extension) | None, "headerFooterPictures": ({...},
     media) | None}},
-    persons)``.
+    persons)``. ``store``: receives the parts extensions refer to (slicers,
+    timelines).
     """
     result: dict[str, dict] = {}
     persons: list[dict] = []
+    store = {} if store is None else store
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         for sheet_name, sheet_path in _sheet_paths(archive).items():
             if sheet_path not in names or not sheet_path.startswith("xl/worksheets/"):
                 continue
             sheet_xml = archive.read(sheet_path).decode("utf-8")
-            exts, ids, _ = extensions.read_sheet(sheet_xml)
+            keep = _extension_keeper(archive, names, sheet_path, store, set())
+            exts, ids, _ = extensions.read_sheet(sheet_xml, keep)
             records = []
             rels_path = get_rels_path(sheet_path)
             if rels_path in names:
@@ -975,20 +1080,119 @@ def extract_sheet_extras(path) -> tuple[dict[str, dict], list[dict]]:
     return result, persons
 
 
-def extract_workbook_extras(path) -> dict[str, list]:
-    """Workbook elements and ``<extLst>`` entries openpyxl drops."""
+def extract_workbook_extras(path, store: dict[str, bytes] | None = None) -> dict[str, list]:
+    """Workbook elements and ``<extLst>`` entries openpyxl drops (``store``:
+    receives the parts the entries refer to, e.g. slicer caches)."""
+    store = {} if store is None else store
     with zipfile.ZipFile(path) as archive:
         xml = archive.read("xl/workbook.xml").decode("utf-8")
-    return {
-        "xmlElements": elements.read(xml, elements.WORKBOOK_KEPT)[0],
-        "extensions": extensions.read_sheet(xml)[0],
-    }
+        keep = _extension_keeper(archive, set(archive.namelist()), "xl/workbook.xml", store, set())
+        return {
+            "xmlElements": elements.read(xml, elements.WORKBOOK_KEPT)[0],
+            "extensions": extensions.read_sheet(xml, keep)[0],
+        }
 
 
 def _keeps_metadata(xml: str) -> bool:
     """Cell metadata is kept unless it describes values (pictures in cells,
     rich data types), whose parts are not exported."""
     return "<valueMetadata" not in xml and ":valueMetadata" not in xml
+
+
+_SHEET_TAG = re.compile(r"<(?:\w+:)?sheet\b[^>]*>")
+
+
+def sheet_ids(path) -> dict[str, int]:
+    """``{sheet name: sheetId}`` when the ids are not 1, 2, 3... in order
+    (slicer caches refer to sheets by id), else ``{}``."""
+    with zipfile.ZipFile(path) as archive:
+        xml = archive.read("xl/workbook.xml").decode("utf-8", errors="replace")
+    ids = {}
+    for tag in _SHEET_TAG.findall(xml):
+        name = re.search(r'\bname="([^"]*)"', tag)
+        sheet_id = re.search(r'\bsheetId="(\d+)"', tag)
+        if name and sheet_id:
+            ids[html.unescape(name.group(1))] = int(sheet_id.group(1))
+    return ids if list(ids.values()) != list(range(1, len(ids) + 1)) else {}
+
+
+def _set_sheet_ids(parts, ids: dict[str, int]) -> None:
+    if not ids or len(set(ids.values())) != len(ids):
+        return
+    xml = parts["xl/workbook.xml"].decode("utf-8")
+
+    def tag(match: re.Match) -> str:
+        name = re.search(r'\bname="([^"]*)"', match.group(0))
+        new = ids.get(html.unescape(name.group(1))) if name else None
+        return re.sub(r'\bsheetId="\d+"', f'sheetId="{new}"', match.group(0)) if new else match.group(0)
+    parts["xl/workbook.xml"] = _SHEET_TAG.sub(tag, xml).encode("utf-8")
+
+
+PIVOT_TABLE_REL = f"{REL_NS}/pivotTable"
+PIVOT_CACHE_REL = f"{REL_NS}/pivotCacheDefinition"
+
+
+def _ext_list(xml: str) -> str | None:
+    root, children = split_children(xml)
+    found = next((c for c in children if local_name(c) == "extLst"), None)
+    return self_contained(found, root) if found else None
+
+
+def pivot_extensions(path) -> dict[str, list[dict[str, str]]]:
+    """The ``<extLst>`` of each pivot table and of its cache (openpyxl drops
+    them: Excel 2010+ settings, the cache id slicers refer to), per sheet in
+    the order openpyxl reads the tables."""
+    result: dict[str, list[dict[str, str]]] = {}
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        for sheet_name, sheet_path in _sheet_paths(archive).items():
+            rels_path = get_rels_path(sheet_path)
+            if rels_path not in names:
+                continue
+            for rel in get_dependents(archive, rels_path).find(PIVOT_TABLE_REL):
+                if rel.target not in names:
+                    continue
+                entry = {}
+                table_ext = _ext_list(archive.read(rel.target).decode("utf-8", errors="replace"))
+                if table_ext:
+                    entry["table"] = table_ext
+                table_rels = get_rels_path(rel.target)
+                if table_rels in names:
+                    for cache_rel in get_dependents(archive, table_rels).find(PIVOT_CACHE_REL):
+                        if cache_rel.target in names:
+                            cache_ext = _ext_list(archive.read(cache_rel.target).decode("utf-8", errors="replace"))
+                            if cache_ext:
+                                entry["cache"] = cache_ext
+                result.setdefault(sheet_name, []).append(entry)
+    return result
+
+
+def _add_pivot_extensions(parts, sheet_paths, pivot_exts: dict[str, list[dict[str, str]]]) -> None:
+    def append(part: str, fragment: str) -> None:
+        xml = parts[part].decode("utf-8")
+        if re.search(r"<(?:\w+:)?extLst\b", xml):
+            return  # already added (a cache shared by several tables)
+        end = xml.rindex("</")
+        parts[part] = (xml[:end] + fragment + xml[end:]).encode("utf-8")
+
+    for sheet_name, entries in sorted(pivot_exts.items()):
+        sheet_path = sheet_paths.get(sheet_name)
+        rels_path = get_rels_path(sheet_path) if sheet_path else None
+        if not any(entries) or rels_path not in parts:
+            continue
+        rels = ElementTree.fromstring(parts[rels_path])
+        tables = [_resolve(sheet_path, r.get("Target")) for r in rels if r.get("Type") == PIVOT_TABLE_REL]
+        for table, entry in zip(tables, entries):
+            if table not in parts:
+                continue
+            if entry.get("table"):
+                append(table, entry["table"])
+            table_rels = get_rels_path(table)
+            if entry.get("cache") and table_rels in parts:
+                for r in ElementTree.fromstring(parts[table_rels]):
+                    cache = _resolve(table, r.get("Target"))
+                    if r.get("Type") == PIVOT_CACHE_REL and cache in parts:
+                        append(cache, entry["cache"])
 
 
 def core_properties(path) -> set[str]:
@@ -1145,13 +1349,20 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         sheet_controls = {}
+        linked: set[str] = set()
+        if "xl/workbook.xml" in names:
+            extensions.read_sheet(archive.read("xl/workbook.xml").decode("utf-8", errors="replace"),
+                                  _extension_keeper(archive, set(names), "xl/workbook.xml", {}, linked))
         for sheet_name, sheet_path in _sheet_paths(archive).items():
             if sheet_path in names:
                 xml = archive.read(sheet_path).decode("utf-8", errors="replace")
+                if sheet_path.startswith("xl/worksheets/"):
+                    extensions.read_sheet(xml, _extension_keeper(archive, set(names), sheet_path, {}, linked))
                 form, parts = _form_controls(archive, set(names), sheet_path, xml)
                 ole, _, _, ole_parts = _ole_objects(archive, set(names), sheet_path, xml)
                 sheet_controls[sheet_name] = (form, ole)
                 kept_parts = set(kept_parts) | parts | ole_parts
+        kept_parts = set(kept_parts) | linked
         lost = Counter()
         unknown = []
         for name in names:
@@ -1182,7 +1393,8 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                 continue
             xml = archive.read(sheet_path).decode("utf-8", errors="replace")
             is_worksheet = sheet_path.startswith("xl/worksheets/")
-            for description in sorted(set(extensions.read_sheet(xml)[2])):
+            keep = _extension_keeper(archive, set(names), sheet_path, {}, set()) if is_worksheet else None
+            for description in sorted(set(extensions.read_sheet(xml, keep)[2])):
                 warnings.append(f"Sheet '{sheet_name}': {description} are not exported")
             kept = set()
             if is_worksheet and _background(archive, set(names), sheet_path, xml):

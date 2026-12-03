@@ -46,6 +46,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Pictures in cells (Place in Cell), rich data types | ✅ (`vm` on the cell, `data/richData/`, pictures in `data/media/`) |
 | Other sheet and workbook settings openpyxl drops: switched-off error checks, ranges with their own password, custom views, sort state, "open as read-only" recommended… | ✅ (`xmlElements` in the sheet file and `workbook.json`) |
 | Pivot tables | ✅ (definition and cache as indented XML in `data/pivots/`) |
+| Slicers and timelines | ✅ (`extensions` of the sheet and `workbook.json`, their parts in `data/extensions/`) |
 | Printer driver settings | ✅ (`data/printer/`, restored byte for byte) |
 | External links to other workbooks | ✅ |
 
@@ -141,6 +142,7 @@ report/
 │   ├── richData/           # Pictures in cells, rich data types (XML)
 │   ├── embeddings/         # Embedded objects (OLE), named by content hash
 │   ├── diagrams/           # SmartArt diagrams (data, layout, style, colors, drawing)
+│   ├── extensions/         # Slicers, timelines and their caches
 │   └── metadata.xml        # Cell metadata (dynamic arrays, pictures in cells)
 ├── vba/                    # VBA project (for .xlsm)
 │   ├── xl/vbaProject.bin
@@ -212,9 +214,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Limitations
 
-- Not exported: slicers and timelines, ActiveX controls, linked
-  (not embedded) OLE objects, data connections and Power Query, the data
-  model.
+- Not exported: ActiveX controls, linked (not embedded) OLE objects, data
+  connections and Power Query, the data model.
   `export` and `info` warn about each of them (and about any other part of
   the file they do not know), so nothing is lost silently.
 - VBA is restored from the binary `vbaProject.bin`. The sources in

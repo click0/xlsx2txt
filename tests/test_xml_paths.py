@@ -26,8 +26,6 @@ ALLOWED = [
     (r"xl/styles\.xml", r"/styleSheet/borders/border/(left|right|top|bottom|diagonal)"),
     # openpyxl writes an empty <workbookProtection/>; restored files leave it out.
     (r"xl/workbook\.xml", r"/workbook/workbookProtection"),
-    # openpyxl writes a copy of a shared pivot cache per table; it is stored once.
-    (r"xl/pivotCache/_rels/pivotCacheDefinitionN\.xml\.rels", r".*"),
 ]
 
 

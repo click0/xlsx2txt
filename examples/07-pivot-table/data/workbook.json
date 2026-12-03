@@ -3,6 +3,15 @@
   "sheets": ["Data", "Summary", "Last year"],
   "activeSheet": 0,
   "properties": {"title": "Pivot table", "creator": "xlsx2txt examples", "created": "2026-01-01T12:00:00", "modified": "2026-01-01T12:00:00"},
-  "definedNames": [],
+  "definedNames": [{"name": "Slicer_Category", "value": "#N/A"}],
+  "extensions": [
+    {
+      "type": "slicers",
+      "xml": "<ext uri=\"{BBE1A952-AA13-448e-AADC-164F8A28A991}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><x14:slicerCaches><x14:slicerCache r:id=\"rId8\"/></x14:slicerCaches></ext>",
+      "parts": {
+        "rId8": {"type": "http://schemas.microsoft.com/office/2007/relationships/slicerCache", "file": "slicerCache_f69060463cea6a9d.xml", "part": "xl/slicerCaches/slicerCache1.xml", "contentType": "application/vnd.ms-excel.slicerCache+xml"}
+      }
+    }
+  ],
   "calculation": {"fullCalcOnLoad": true}
 }

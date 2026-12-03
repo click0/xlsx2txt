@@ -42,6 +42,15 @@ KINDS = {
 }
 # A reference to a relationship of the sheet (slicers, timelines, add-ins).
 _REL_REF = re.compile(r"\sr:\w+=")
+_REL_ID = re.compile(r"\br:id=\"([^\"]*)\"")
+
+
+def rel_ids(fragment: str) -> list[str]:
+    return list(dict.fromkeys(_REL_ID.findall(fragment)))
+
+
+def rewrite_rel_ids(fragment: str, mapping: dict[str, str]) -> str:
+    return _REL_ID.sub(lambda m: f'r:id="{mapping.get(m.group(1), m.group(1))}"', fragment)
 _URI = re.compile(r"\buri=\"([^\"]*)\"")
 _CF_BLOCK = re.compile(r"<(?:\w+:)?conditionalFormatting\b([^>]*)>(.*?)</(?:\w+:)?conditionalFormatting>", re.S)
 _CF_RULE = re.compile(r"<((?:\w+:)?)cfRule\b([^>]*?)(?:/>|>(.*?)</\1cfRule>)", re.S)
@@ -62,8 +71,13 @@ def cf_key(sqref: str, priority: int) -> str:
     return f"{' '.join(sorted(sqref.split()))}#{priority}"
 
 
-def read_sheet(sheet_xml: str) -> tuple[list[dict[str, Any]], dict[str, str], list[str]]:
-    """Return ``(extensions, {cf_key: extId}, [kinds that cannot be kept])``."""
+def read_sheet(sheet_xml: str, keep=None) -> tuple[list[dict[str, Any]], dict[str, str], list[str]]:
+    """Return ``(extensions, {cf_key: extId}, [kinds that cannot be kept])``.
+
+    ``keep``: called with an extension that refers to other parts (slicers,
+    timelines); returns the parts to keep with it (``{relationship id:
+    {...}}``) or None when it cannot be kept.
+    """
     root, children = split_children(sheet_xml)
     extensions: list[dict[str, Any]] = []
     lost: list[str] = []
@@ -74,10 +88,16 @@ def read_sheet(sheet_xml: str) -> tuple[list[dict[str, Any]], dict[str, str], li
         for ext in exts:
             uri = _URI.search(ext.split(">", 1)[0])
             uri = uri.group(1) if uri else ""
+            linked = None
             if _REL_REF.search(ext):
-                lost.append(kind(uri))
-                continue
-            extensions.append({"type": kind(uri), "xml": self_contained(ext, root + ext_root)})
+                linked = keep(ext) if keep else None
+                if linked is None:
+                    lost.append(kind(uri))
+                    continue
+            entry = {"type": kind(uri), "xml": self_contained(ext, root + ext_root)}
+            if linked:
+                entry["parts"] = linked
+            extensions.append(entry)
 
     ids: dict[str, str] = {}
     for attrs, body in _CF_BLOCK.findall(sheet_xml):
@@ -115,7 +135,8 @@ def _link_rules(sheet_xml: str, ids: dict[str, str]) -> str:
 
 def write_sheet(sheet_xml: str, extensions: list[dict[str, Any]], ids: dict[str, str]) -> str:
     """Add extensions and conditional formatting links to a sheet (or the
-    workbook) saved by openpyxl."""
+    workbook) saved by openpyxl. Extensions with ``parts`` must have had
+    their relationship ids rewritten already (see xlsx2txt.package)."""
     if ids:
         sheet_xml = _link_rules(sheet_xml, ids)
     if extensions:

@@ -7,7 +7,9 @@
   "print": {
     "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
   },
-  "pivotTables": [{"table": "pivotTable2.xml", "cache": "pivotCache1"}],
+  "pivotTables": [
+    {"table": "pivotTable2.xml", "cache": "pivotCache1", "cacheExtLst": "<extLst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><ext uri=\"{725AE2AE-9491-48be-B2B4-4EB974FC3084}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:pivotCacheDefinition pivotCacheId=\"1\"/></ext></extLst>"}
+  ],
   "cells": {
     "A1": {"v": "Orders per category (a second pivot table on the same cache)", "t": "s"},
     "A3": {"v": "Row Labels", "t": "s"},
