@@ -38,7 +38,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Chart sheets | ✅ |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
 | SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |
-| Form controls (check boxes, lists, buttons…) | ✅ (`formControls` in the sheet file) |
+| Form controls (check boxes, lists, buttons…) and ActiveX controls | ✅ (`formControls` in the sheet file, ActiveX parts in `data/embeddings/`) |
 | Embedded objects (OLE: Word documents, PDFs… via Insert → Object) | ✅ (`oleObjects` in the sheet file, objects in `data/embeddings/`) |
 | Sparklines, extended conditional formatting and data validation (Excel 2010+) | ✅ (`extensions` in the sheet file) |
 | Threaded comments (Excel 365 conversations) | ✅ (`threadedComments` in the sheet file, authors in `workbook.json`) |
@@ -214,8 +214,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Limitations
 
-- Not exported: ActiveX controls, linked (not embedded) OLE objects, data
-  connections and Power Query, the data model.
+- Not exported: linked (not embedded) OLE objects, data connections and
+  Power Query, the data model.
   `export` and `info` warn about each of them (and about any other part of
   the file they do not know), so nothing is lost silently.
 - VBA is restored from the binary `vbaProject.bin`. The sources in

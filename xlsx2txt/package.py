@@ -132,11 +132,46 @@ def _form_controls(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
     if not sheet_path.startswith("xl/worksheets/") or rels_path not in names or not controls.find(sheet_xml):
         return None, set()
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
-    vml, _ = _legacy_vml(archive, names, sheet_xml, rels)
-    data = controls.read(sheet_xml, rels, archive.read, vml)
+    vml, vml_rels = _legacy_vml(archive, names, sheet_xml, rels)
+    kept: set[str] = set()
+
+    def linked(rel) -> dict | None:
+        """An ActiveX control (its part and binary data) or a picture."""
+        if rel.TargetMode == "External" or rel.target not in names:
+            return None
+        content = archive.read(rel.target)
+        extension = posixpath.splitext(rel.target)[1].lstrip(".") or "bin"
+        if rel.Type == IMAGE_REL:
+            name = media_name(content, extension)
+            files[name] = content
+            kept.add(rel.target)
+            return {"type": "image", "file": name}
+        if rel.Type != controls.ACTIVEX_REL:
+            return None
+        sub = {}
+        part_rels = get_rels_path(rel.target)
+        for dep in get_dependents(archive, part_rels) if part_rels in names else []:
+            if dep.Type != controls.ACTIVEX_BINARY_REL or dep.TargetMode == "External" or dep.target not in names:
+                return None
+            binary = archive.read(dep.target)
+            binary_name = f"activeX_{hashlib.sha256(binary).hexdigest()[:16]}.bin"
+            files[binary_name] = binary
+            sub[dep.Id] = binary_name
+            kept.add(dep.target)
+        name = f"activeX_{hashlib.sha256(content).hexdigest()[:16]}.{extension}"
+        files[name] = content
+        kept.add(rel.target)
+        entry = {"type": "activeX", "file": name}
+        if sub:
+            entry["rels"] = sub
+        return entry
+
+    files: dict[str, bytes] = {}
+    data = controls.read(sheet_xml, rels, archive.read, vml, vml_rels, linked)
     if data is None:
         return None, set()
-    return data, {rels[rel_id].target for rel_id in data.pop("sourceIds")}
+    data["files"] = files
+    return data, {rels[rel_id].target for rel_id in data.pop("sourceIds")} | kept
 
 
 def _legacy_vml(archive: zipfile.ZipFile, names: set[str], sheet_xml: str,
@@ -626,7 +661,31 @@ def _add_header_footer_pictures(parts, sheet_paths, pictures: dict[str, dict], m
 VML_DEFAULT_PART = "xl/drawings/vmlDrawing{}.vml"
 
 
-def _add_form_controls(parts, sheet_paths, form_controls: dict[str, dict]) -> None:
+def _add_activex(parts, sheet_path: str, rel: dict, files: dict[str, bytes]) -> str:
+    """Write an ActiveX control's part and its binary data; return the part."""
+    if rel["file"] not in files:
+        raise ValueError(f"missing file embeddings/{rel['file']} of an ActiveX control")
+    extension = posixpath.splitext(rel["file"])[1].lstrip(".") or "xml"
+    part = _free_part(parts, "xl/activeX/activeX{}." + extension)
+    parts[part] = files[rel["file"]]
+    _add_override(parts, part, controls.ACTIVEX_TYPE)
+    lines = []
+    for rel_id, name in sorted((rel.get("rels") or {}).items()):
+        if name not in files:
+            raise ValueError(f"missing file embeddings/{name} of an ActiveX control")
+        binary = _free_part(parts, "xl/activeX/activeX{}.bin")
+        parts[binary] = files[name]
+        _add_override(parts, binary, controls.ACTIVEX_BINARY_TYPE)
+        lines.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{controls.ACTIVEX_BINARY_REL}" '
+                     f'Target="{html.escape(posixpath.relpath(binary, posixpath.dirname(part)))}"/>')
+    if lines:
+        parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
+            "</Relationships>", "".join(lines) + "</Relationships>").encode("utf-8")
+    return part
+
+
+def _add_form_controls(parts, sheet_paths, form_controls: dict[str, dict], embeddings: dict[str, bytes],
+                       media: dict[str, bytes]) -> None:
     for sheet_name, data in sorted(form_controls.items()):
         if not data:
             continue
@@ -639,10 +698,20 @@ def _add_form_controls(parts, sheet_paths, form_controls: dict[str, dict]) -> No
             parts[part] = xml.encode("utf-8")
             _add_override(parts, part, controls.CTRL_PROP_TYPE)
             mapping[old_id] = _add_sheet_relationship(parts, sheet_path, controls.CTRL_PROP_REL, part)
+        for old_id, rel in sorted((data.get("rels") or {}).items()):
+            if rel["type"] == "image":
+                if rel["file"] not in media:
+                    raise ValueError(f"Sheet '{sheet_name}': missing picture media/{rel['file']} of a control")
+                part = _add_media_part(parts, media[rel["file"]], rel["file"])
+                mapping[old_id] = _add_sheet_relationship(parts, sheet_path, IMAGE_REL, part)
+            else:
+                part = _add_activex(parts, sheet_path, rel, embeddings)
+                mapping[old_id] = _add_sheet_relationship(parts, sheet_path, controls.ACTIVEX_REL, part)
         sheet_xml = _declare_r(parts[sheet_path].decode("utf-8"))
         sheet_xml = insert_child(sheet_xml, controls.rewrite_rel_ids(data["xml"], mapping), _after("controls"))
         parts[sheet_path] = sheet_xml.encode("utf-8")
-        _add_vml_shapes(parts, sheet_path, data["vml"], controls.shape_ids(data["xml"]), {}, {})
+        _add_vml_shapes(parts, sheet_path, data["vml"], controls.shape_ids(data["xml"]), data.get("vmlRels") or {},
+                        media)
 
 
 def _add_media_part(parts, content: bytes, name: str, pattern: str = "xl/media/image{}.") -> str:
@@ -978,7 +1047,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_header_footer_pictures(parts, sheet_paths, header_footer_pictures or {}, media or {})
     # Embedded objects first: <oleObjects> comes before <controls>.
     _add_ole_objects(parts, sheet_paths, ole_objects or {}, embeddings or {}, media or {})
-    _add_form_controls(parts, sheet_paths, form_controls or {})
+    _add_form_controls(parts, sheet_paths, form_controls or {}, embeddings or {}, media or {})
     _add_rich_data(parts, rich_data or [], rich_data_files or {}, media or {})
     _remove_core_properties(parts, absent_properties or [])
     if no_theme:

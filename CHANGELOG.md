@@ -16,6 +16,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   byte), the frames in the drawing are kept with the shapes. They were
   dropped with a warning before. Example 07 has a slicer on both pivot
   tables of the shared cache.
+- ActiveX controls are kept with the form controls: `formControls` names
+  each control's part and its binary data (`data/embeddings/`), its picture
+  and the VML shape showing it (`rels`, `vmlRels`); controls grouped in the
+  VML drawing are kept as a group. Checked on the five workbooks with
+  ActiveX controls in the POI, ClosedXML, LibreOffice and Open-XML-SDK
+  test files. Example 08 has an ActiveX check box.
 
 ### Fixed
 - The Excel 2010+ settings of pivot tables and caches (their `<extLst>`,

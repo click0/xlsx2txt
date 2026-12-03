@@ -592,6 +592,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["background"] = name
         if extras.get("formControls"):
             sheet["formControls"] = extras["formControls"]
+            for name, content in sheet["formControls"].pop("files", {}).items():
+                (embeddings if name.startswith("activeX_") else media)[name] = content
         ole, ole_embeddings, ole_media = extras.get("oleObjects") or (None, {}, {})
         if ole:
             sheet["oleObjects"] = ole
