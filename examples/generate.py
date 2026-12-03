@@ -1103,10 +1103,35 @@ def _form_controls() -> dict:
                    f'<v:path shadowok="t" strokeok="t" fillok="t"/><o:lock v:ext="edit" rotation="t"/>{box}'
                    f'<x:ClientData ObjectType="{kind}"><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor>'
                    f"<x:AutoFill>False</x:AutoFill>{client}</x:ClientData></v:shape>")
+    # An ActiveX check box (properties kept as a property bag, no binary
+    # data): its part, the picture Excel shows until it is activated and a
+    # VML shape with that picture.
+    frm, to = ("".join(f"<xdr:{k}>{v}</xdr:{k}>" for k, v in (("col", c), ("colOff", 0), ("row", r), ("rowOff", 0)))
+               for c, r in ((3, 7), (5, 8)))
+    controls.append(f'<mc:AlternateContent {_MC}><mc:Choice Requires="x14"><control shapeId="1030" r:id="rId4" '
+                    'name="CheckBox1"><controlPr defaultSize="0" autoLine="0" r:id="rId5"><anchor moveWithCells="1">'
+                    f"<from>{frm}</from><to>{to}</to></anchor></controlPr></control></mc:Choice><mc:Fallback>"
+                    '<control shapeId="1030" r:id="rId4" name="CheckBox1"/></mc:Fallback></mc:AlternateContent>')
+    vml.append(f'<v:shape {_VML_NS} id="CheckBox1" o:spid="_x0000_s1030" type="#_x0000_t201" '
+               'style="position:absolute;margin-left:0;margin-top:0;width:96pt;height:18pt;z-index:5" stroked="f" '
+               'strokecolor="windowText [64]" o:insetmode="auto"><v:imagedata o:relid="rId1" o:title=""/>'
+               '<x:ClientData ObjectType="Pict"><x:SizeWithCells/><x:Anchor>3, 0, 7, 0, 5, 0, 8, 0</x:Anchor>'
+               "<x:AutoLine>False</x:AutoLine><x:CF>Pict</x:CF><x:AutoPict/></x:ClientData></v:shape>")
     xml = (f'<mc:AlternateContent {_MC} {_X14} {_XDR} '
            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
            f'<mc:Choice Requires="x14"><controls>{"".join(controls)}</controls></mc:Choice></mc:AlternateContent>')
-    return {"xml": xml, "props": props, "vml": vml}
+    return {"xml": xml, "props": props, "vml": vml, "vmlRels": {"rId1": "activex.png"},
+            "rels": {"rId4": {"type": "activeX", "file": "activeX_checkbox.xml"},
+                     "rId5": {"type": "image", "file": "activex.png"}}}
+
+
+ACTIVEX_CHECKBOX = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n<ax:ocx ax:classid="{8BD21D40-EC42-11CE-9E0D-'
+    '00AA006002F3}" ax:persistence="persistPropertyBag" xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><ax:ocxPr ax:name="DisplayStyle" '
+    'ax:value="4"/><ax:ocxPr ax:name="Caption" ax:value="Urgent"/><ax:ocxPr ax:name="Size" ax:value="3387;635"/>'
+    '<ax:ocxPr ax:name="FontName" ax:value="Calibri"/><ax:ocxPr ax:name="FontHeight" ax:value="220"/></ax:ocx>'
+)
 
 
 # A SmartArt diagram (a three-step process) as Office stores it: its data,
@@ -1257,9 +1282,9 @@ def shapes() -> tuple[Workbook, dict]:
     """Text box, shapes with text, a connector arrow, a group, a shape behind a
     picture, a shape with a hyperlink, one filled with a picture, a rotated
     shape with a shadow and a callout layered between a chart and a picture.
-    Sheet "Form": form controls (check box, drop-down list, button) and an
-    embedded Word document next to a comment, which shares their VML
-    drawing. Sheet "Process": a SmartArt diagram."""
+    Sheet "Form": form controls (check box, drop-down list, button), an
+    ActiveX check box and an embedded Word document next to a comment, which
+    shares their VML drawing. Sheet "Process": a SmartArt diagram."""
     wb = _new_workbook("Shapes")
     ws = wb.active
     ws.title = "Diagram"
@@ -1288,10 +1313,12 @@ def shapes() -> tuple[Workbook, dict]:
     frame, frame_rels, diagrams = _smartart()
     return wb, {"shapes": dict(SHAPES, Process=[{"xml": frame, "rels": frame_rels}]), "diagrams": diagrams,
                 "media": {"fill.png": _png((237, 125, 49), (16, 16)),
-                                            "minutes.png": _png((68, 114, 196), (96, 75))},
+                                            "minutes.png": _png((68, 114, 196), (96, 75)),
+                                            "activex.png": _png((240, 240, 240), (128, 24))},
                 "form_controls": {"Form": _form_controls()},
                 "ole_objects": {"Form": _ole_object()},
-                "embeddings": {"minutes.docx": _docx("Minutes of the planning meeting")}}
+                "embeddings": {"minutes.docx": _docx("Minutes of the planning meeting"),
+                               "activeX_checkbox.xml": ACTIVEX_CHECKBOX.encode()}}
 
 
 # ---------------------------------------------------------------------------

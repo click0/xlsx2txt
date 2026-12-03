@@ -419,8 +419,16 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             if picture not in media:
                 errors.append(f"[{sheet.get('name')}] embedded object: picture not found: data/media/{picture}")
         form = sheet.get("formControls") or {}
+        for rel in (form.get("rels") or {}).values():
+            store, folder = (media, "media") if rel.get("type") == "image" else (model.get("embeddings") or {}, "embeddings")
+            for name in [rel.get("file")] + list((rel.get("rels") or {}).values()):
+                if name not in store:
+                    errors.append(f"[{sheet.get('name')}] form control: file not found: data/{folder}/{name}")
+        for picture in (form.get("vmlRels") or {}).values():
+            if picture not in media:
+                errors.append(f"[{sheet.get('name')}] form control: picture not found: data/media/{picture}")
         for rel_id in controls.rel_ids(form.get("xml", "")):
-            if rel_id not in (form.get("props") or {}):
+            if rel_id not in (form.get("props") or {}) and rel_id not in (form.get("rels") or {}):
                 errors.append(f"[{sheet.get('name')}] form control: no properties for {rel_id} (formControls.props)")
         for rel in (sheet.get("headerFooterPictures") or {}).get("rels", {}).values():
             if rel.get("file") not in media:

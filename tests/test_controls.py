@@ -39,7 +39,9 @@ def _source(path, comment=False, drawing=False):
         from openpyxl.comments import Comment
         ws["A1"].comment = Comment("note", "me")
     wb.save(path)
-    patches = {"form_controls": {"Form": generate._form_controls()}}
+    patches = {"form_controls": {"Form": generate._form_controls()},
+               "embeddings": {"activeX_checkbox.xml": generate.ACTIVEX_CHECKBOX.encode()},
+               "media": {"activex.png": generate._png((240, 240, 240), (128, 24))}}
     if drawing:
         patches["shapes"] = {"Form": [{"xml": COMPAT}]}
     patch_package(path, **patches)
@@ -58,7 +60,8 @@ def test_form_controls_roundtrip(tmp_path):
     assert model["manifest"]["warnings"] == []
     controls = model["sheets"][0]["formControls"]
     assert sorted(controls["props"]) == ["rId1", "rId2", "rId3"]  # numbered in order
-    assert len(controls["vml"]) == 4  # the shape type and three shapes
+    assert len(controls["vml"]) == 5  # the shape type, three form controls and an ActiveX control
+    assert controls["rels"]["rId4"]["type"] == "activeX" and controls["vmlRels"] == {"rId1": controls["rels"]["rId5"]["file"]}
     assert len(model["sheets"][0]["shapes"]) == 1  # the drawing copy of the check box
 
     restored = tmp_path / "restored.xlsx"
@@ -70,7 +73,7 @@ def test_form_controls_roundtrip(tmp_path):
     assert sheet.index("<legacyDrawing") < sheet.index("<mc:AlternateContent")
     assert len([n for n in names if n.startswith("xl/ctrlProps/")]) == 3
     assert types.count("controlproperties+xml") == 3 and 'Extension="vml"' in types
-    assert _vml_ids(restored) == ["1025", "1026", "1027"]
+    assert _vml_ids(restored) == ["1025", "1026", "1027", "1030"]
     load_workbook(restored)
     assert diff_models(model, export_model(restored)) == []
 
@@ -82,24 +85,60 @@ def test_form_controls_with_comments(tmp_path):
     restored = tmp_path / "restored.xlsx"
     import_model(model, restored)
     # openpyxl numbers comment shapes from 1026: the clashing one moves.
-    assert _vml_ids(restored) == ["1025", "1026", "1027", "1028"]
+    assert _vml_ids(restored) == ["1025", "1026", "1027", "1030", "1031"]
     restored_model = export_model(restored)
     assert diff_models(model, restored_model) == []
     assert restored_model["sheets"][0]["cells"]["A1"].get("comment")
 
 
-def test_activex_controls_are_reported(tmp_path):
-    source = tmp_path / "form.xlsx"
-    _source(source, drawing=True)
+def _with_activex(source, external=False):
+    """Turn the first form control into an ActiveX control (its part and binary data)."""
     with zipfile.ZipFile(source) as archive:
         parts = {n: archive.read(n) for n in archive.namelist()}
     rels = "xl/worksheets/_rels/sheet1.xml.rels"
+    target = b'Target="file:///C:/x.ocx" TargetMode="External"' if external else b'Target="../activeX/activeX1.xml"'
     parts[rels] = parts[rels].replace(b'relationships/ctrlProp" Target="../ctrlProps/ctrlProp1.xml"',
-                                      b'relationships/control" Target="../activeX/activeX1.xml"', 1)
-    parts["xl/activeX/activeX1.xml"] = b"<ax/>"
+                                      b'relationships/control" ' + target, 1)
+    parts["xl/activeX/activeX1.xml"] = (
+        b'<ax:ocx ax:classid="{8BD21D40-EC42-11CE-9E0D-00AA006002F3}" ax:persistence="persistStreamInit" r:id="rId1" '
+        b'xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" '
+        b'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>')
+    parts["xl/activeX/_rels/activeX1.xml.rels"] = (
+        b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" '
+        b'Type="http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary" Target="activeX1.bin"/>'
+        b'</Relationships>')
+    parts["xl/activeX/activeX1.bin"] = b"\x00binary state"
+    del parts["xl/ctrlProps/ctrlProp1.xml"]  # the form control it replaces
     with zipfile.ZipFile(source, "w") as archive:
         for name, content in parts.items():
             archive.writestr(name, content)
+
+
+def test_activex_controls_roundtrip(tmp_path):
+    source = tmp_path / "activex.xlsx"
+    _source(source, drawing=True)
+    _with_activex(source)
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    controls = model["sheets"][0]["formControls"]
+    activex = controls["rels"]["rId1"]
+    assert activex["type"] == "activeX" and model["embeddings"][activex["rels"]["rId1"]] == b"\x00binary state"
+    assert sorted(controls["props"]) == ["rId2", "rId3"]
+
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        names = archive.namelist()
+        types = archive.read("[Content_Types].xml").decode()
+    assert {"xl/activeX/activeX1.xml", "xl/activeX/activeX1.bin", "xl/activeX/_rels/activeX1.xml.rels"} <= set(names)
+    assert "activeX+xml" in types
+    assert diff_models(model, export_model(restored)) == []
+
+
+def test_linked_activex_controls_are_reported(tmp_path):
+    source = tmp_path / "activex.xlsx"
+    _source(source, drawing=True)
+    _with_activex(source, external=True)
     model = export_model(source)
     assert "formControls" not in model["sheets"][0] and "shapes" not in model["sheets"][0]
     warnings = model["manifest"]["warnings"]
