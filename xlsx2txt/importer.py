@@ -13,6 +13,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
+from openpyxl.packaging import manifest
 from openpyxl.cell.cell import MergedCell
 from openpyxl.comments import Comment
 from openpyxl.formatting.rule import ColorScale, DataBar, IconSet, Rule
@@ -400,6 +401,11 @@ def _header_footer(data: dict[str, Any]) -> HeaderFooter:
     return HeaderFooter.from_tree(fromstring(f"<headerFooter{flags}>{parts}</headerFooter>"))
 
 
+# openpyxl looks up the content type of pictures in its own (strict)
+# mimetypes table, which lacks some formats.
+manifest.mimetypes.add_type("image/webp", ".webp", strict=True)
+
+
 @contextmanager
 def _exact_numbers():
     """openpyxl writes numbers with 16 significant digits ("%.16g"), so a
@@ -487,6 +493,10 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         table_ids=_table_ids(model),
         pivot_caches=bool(model.get("pivots")),
         diagrams=model.get("diagrams") or {},
+        extension_parts=model.get("extensionParts") or {},
+        sheet_ids=model["workbook"].get("sheetIds") or {},
+        pivot_extensions={s["name"]: [{k: e[v] for k, v in (("table", "extLst"), ("cache", "cacheExtLst")) if v in e}
+                                      for e in s.get("pivotTables", [])] for s in model["sheets"]},
         outline_levels={s["name"]: {k: v for k, v in s.get("format", {}).items()
                                     if k in ("outlineLevelRow", "outlineLevelCol")} for s in model["sheets"]},
         empty_strings=any(record.get("v") == "" for s in model["sheets"] for record in s.get("cells", {}).values()),

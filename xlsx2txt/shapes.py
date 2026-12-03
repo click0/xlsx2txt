@@ -40,6 +40,7 @@ _CONTROL = re.compile(r"<(?:\w+:)?compatExt\b[^>]*\bspid=\"_x0000_s(\d+)\"")
 # the parts of a SmartArt diagram).
 _REL_ATTR = re.compile(r"\br:(embed|link|id|dm|lo|qs|cs)=\"([^\"]*)\"")
 DIAGRAM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+_SLICER_FRAME = re.compile(r'uri="http://schemas\.microsoft\.com/office/drawing/(2010/slicer|2012/timeslicer)"')
 # SmartArt parts: relationship type -> (short name, part name, content type).
 DIAGRAM_PARTS = {
     f"{REL_NS}/diagramData": ("diagramData", "data",
@@ -73,6 +74,8 @@ def classify(fragment: str) -> str | None:
     obj = _OBJECT.search(fragment)
     if obj and obj.group(1) == "graphicFrame" and DIAGRAM_URI in fragment:
         return "diagram"
+    if obj and obj.group(1) == "graphicFrame" and _SLICER_FRAME.search(fragment):
+        return "shape"  # a slicer or timeline: the frame names it, the parts are kept with the sheet's extensions
     if not obj or obj.group(1) not in _SHAPE_KINDS:
         return None
     if _UNSUPPORTED.search(fragment):
@@ -87,8 +90,9 @@ def _is_graphic(fragment: str) -> bool:
                           or (obj.group(1) == "graphicFrame" and "drawingml/2006/chart" in fragment))
 
 
-# Pictures openpyxl cannot write (it needs Pillow to read them): kept as shapes.
-VECTOR_PICTURES = {"emf", "wmf"}
+# Pictures openpyxl cannot write as they are (it reads them with Pillow, which
+# does not know EMF/WMF and re-encodes WebP): kept as shapes.
+VECTOR_PICTURES = {"emf", "wmf", "webp"}
 _BLIP = re.compile(r"<(?:\w+:)?blip\b[^>]*\br:embed=\"([^\"]*)\"")
 
 
@@ -183,6 +187,25 @@ def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
     return result
 
 
+def _numbered(fragment: str, rels: dict[str, dict], parts: dict[str, bytes]) -> tuple[str, dict, dict]:
+    """A diagram with its relationships numbered rId1, rId2... in order (they
+    change on import, and the data part names one of them)."""
+    mapping = {old: f"rId{n}" for n, old in enumerate(rels, start=1)}
+    fragment = rewrite_rel_ids(fragment, mapping)
+    new_rels, new_parts = {}, {}
+    for old, rel in rels.items():
+        rel = dict(rel)
+        content = parts[rel["file"]]
+        if rel["type"] == "diagramData":
+            content = re.sub(rb'(<(?:\w+:)?dataModelExt\b[^>]*\brelId=")([^"]*)"',
+                             lambda m: m.group(1) + mapping.get(m.group(2).decode(), m.group(2).decode()).encode()
+                             + b'"', content)
+            rel["file"] = diagram_name(rel["type"], content)
+        new_parts[rel["file"]] = content
+        new_rels[mapping[old]] = rel
+    return fragment, new_rels, new_parts
+
+
 def _diagram_text(rels: dict[str, dict], parts: dict[str, bytes]) -> str:
     """The texts of a SmartArt diagram's points, for summaries."""
     data = next((parts.get(rel["file"]) for rel in rels.values() if rel.get("type") == "diagramData"), None)
@@ -243,6 +266,8 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
             if shape_rels is None:
                 unsupported += kind == "shape"
                 continue
+            if kind == "diagram":
+                child, shape_rels, shape_parts = _numbered(child, shape_rels, shape_parts)
             media.update(shape_media)
             if parts is not None:
                 parts.update(shape_parts)

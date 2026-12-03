@@ -134,7 +134,7 @@ def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[
                     if dep is None or dep.Type != IMAGE_NS or dep.target not in names:
                         continue
                     extension = posixpath.splitext(dep.target)[1].lstrip(".") or "png"
-                    if extension.lower() in ("wmf", "emf"):
+                    if extension.lower() in ("wmf", "emf", "webp"):
                         continue  # kept with the shapes (see xlsx2txt.shapes)
                     result.setdefault(sheet.name, []).append(
                         (archive.read(dep.target), extension, blip.anchor)

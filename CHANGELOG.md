@@ -11,6 +11,22 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   file, its data, layout, style, colors and the drawing Office caches for it
   go to `data/diagrams/` byte for byte, pictures to `data/media/`. `cat`
   shows the diagram's text. They were dropped with a warning before.
+- Slicers and timelines are kept: the sheet and workbook extensions that
+  list them keep the parts they refer to (`data/extensions/`, byte for
+  byte), the frames in the drawing are kept with the shapes. They were
+  dropped with a warning before. Example 07 has a slicer on both pivot
+  tables of the shared cache.
+
+### Fixed
+- The Excel 2010+ settings of pivot tables and caches (their `<extLst>`,
+  e.g. the cache id slicers refer to) were dropped.
+- openpyxl wrote a copy of a pivot cache shared by several pivot tables for
+  each of them; the tables now use the one cache again.
+- Sheet ids (`sheetId`, which slicers and some formulas refer to) were
+  renumbered 1, 2, 3…; they are kept (`sheetIds` in `workbook.json`).
+- WebP pictures were re-encoded and failed to import on some systems; they
+  are kept as they are, with the shapes.
+- The ids inside a SmartArt diagram changed with every round-trip.
 
 ### Fixed
 Found by round-tripping 366 workbooks from the Apache POI test files: 156 of

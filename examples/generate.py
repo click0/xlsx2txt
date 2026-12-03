@@ -816,7 +816,8 @@ PIVOT_REL = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/rela
 
 PIVOT_DATA = [("Category", "Amount"), ("Fruit", 1), ("Veg", 2), ("Fruit", 3), ("Veg", 4)]
 
-PIVOT_CACHE = f"""<pivotCacheDefinition {PIVOT_MAIN} {PIVOT_REL} refreshOnLoad="1" recordCount="4">
+PIVOT_CACHE = f"""<pivotCacheDefinition {PIVOT_MAIN} {PIVOT_REL} refreshOnLoad="1" createdVersion="6"
+    refreshedVersion="6" minRefreshableVersion="3" recordCount="4">
   <cacheSource type="worksheet"><worksheetSource ref="A1:B5" sheet="Data"/></cacheSource>
   <cacheFields count="2">
     <cacheField name="Category" numFmtId="0">
@@ -863,10 +864,41 @@ PIVOT_COUNT = (PIVOT_TABLE.replace('name="Totals"', 'name="Counts"')
                .replace('name="Sum of Amount" fld="1"', 'name="Count of Amount" fld="1" subtotal="count"'))
 
 
-def pivot_table() -> Workbook:
+# A slicer filtering both pivot tables of the shared cache by category, as
+# Excel stores it: the slicer (sheet extension -> xl/slicers/), its cache
+# (workbook extension -> xl/slicerCaches/, which names the pivot tables and
+# the cache's pivotCacheId) and its frame in the drawing.
+_X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
+_R_NS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+_X14_ROOT = (f'xmlns="{_X14_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+             'mc:Ignorable="x" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"')
+SLICER = f'{_XML_DECL}<slicers {_X14_ROOT}><slicer name="Category" cache="Slicer_Category" caption="Category" ' \
+         'rowHeight="241300"/></slicers>'
+SLICER_CACHE = (f'{_XML_DECL}<slicerCacheDefinition {_X14_ROOT} name="Slicer_Category" sourceName="Category">'
+                '<pivotTables><pivotTable tabId="1" name="Totals"/><pivotTable tabId="2" name="Counts"/></pivotTables>'
+                '<data><tabular pivotCacheId="1"><items count="2"><i x="0" s="1"/><i x="1" s="1"/></items></tabular>'
+                "</data></slicerCacheDefinition>")
+def _slicer_frame() -> str:
+    return (
+        '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        '<mc:Choice xmlns:sle15="http://schemas.microsoft.com/office/drawing/2012/slicer" Requires="sle15">'
+        + _anchor((9, 0), (12, 8), (
+            '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="Category"/>'
+            '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
+            '</xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/drawing/2010/slicer">'
+            '<sle:slicer xmlns:sle="http://schemas.microsoft.com/office/drawing/2010/slicer" name="Category"/>'
+            "</a:graphicData></a:graphic></xdr:graphicFrame>"))
+        + "</mc:Choice><mc:Fallback>"
+        + _anchor((9, 0), (12, 8), _shape(4, "Slicer fallback", "rect", "FFFFFF", text=(
+            "This shape represents a slicer. Slicers are supported in Excel 2010 or later.",)))
+        + "</mc:Fallback></mc:AlternateContent>"
+    )
+
+
+def pivot_table() -> tuple[Workbook, dict]:
     """Two pivot tables built on one cache: amounts summed by category next to
-    the data, and counted by category on another sheet; a third one with a
-    cache of its own (other data)."""
+    the data, and counted by category on another sheet, both filtered by a
+    slicer; a third one with a cache of its own (other data)."""
     wb = _new_workbook("Pivot table")
     ws = wb.active
     ws.title = "Data"
@@ -909,7 +941,28 @@ def pivot_table() -> Workbook:
                                                .replace('<location ref="D1:E4"', '<location ref="A1:B4"')))
     old.cache = old_cache
     last_year.add_pivot(old)
-    return wb
+    wb.defined_names["Slicer_Category"] = DefinedName("Slicer_Category", attr_text="#N/A")
+    cache_ext = (f'<extLst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ext '
+                 f'uri="{{725AE2AE-9491-48be-B2B4-4EB974FC3084}}" xmlns:x14="{_X14_NS}"><x14:pivotCacheDefinition '
+                 'pivotCacheId="1"/></ext></extLst>')
+    parts = {"xl/slicers/slicer1.xml": SLICER, "xl/slicerCaches/slicerCache1.xml": SLICER_CACHE}
+    return wb, {
+        "pivot_extensions": {"Data": [{"cache": cache_ext}], "Summary": [{"cache": cache_ext}]},
+        "sheet_extensions": {"Data": [{"type": "slicers", "xml": (
+            f'<ext uri="{{A8765BA9-456A-4dab-B4F3-ACF838C121DE}}" xmlns:x14="{_X14_NS}" {_R_NS}>'
+            '<x14:slicerList><x14:slicer r:id="rId1"/></x14:slicerList></ext>'),
+            "parts": {"rId1": {"type": "http://schemas.microsoft.com/office/2007/relationships/slicer",
+                               "file": "slicer.xml", "part": "xl/slicers/slicer1.xml",
+                               "contentType": "application/vnd.ms-excel.slicer+xml"}}}]},
+        "workbook_extensions": [{"type": "slicers", "xml": (
+            f'<ext uri="{{BBE1A952-AA13-448e-AADC-164F8A28A991}}" xmlns:x14="{_X14_NS}" {_R_NS}>'
+            '<x14:slicerCaches><x14:slicerCache r:id="rId1"/></x14:slicerCaches></ext>'),
+            "parts": {"rId1": {"type": "http://schemas.microsoft.com/office/2007/relationships/slicerCache",
+                               "file": "slicerCache.xml", "part": "xl/slicerCaches/slicerCache1.xml",
+                               "contentType": "application/vnd.ms-excel.slicerCache+xml"}}}],
+        "extension_parts": {"slicer.xml": SLICER.encode(), "slicerCache.xml": SLICER_CACHE.encode()},
+        "shapes": {"Data": [{"xml": _slicer_frame()}]},
+    }
 
 
 # ---------------------------------------------------------------------------
