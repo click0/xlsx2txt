@@ -23,7 +23,7 @@ from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import (
     core_properties,
     macro_enabled,
-    macro_sheets,
+    sheet_kinds,
     read_core_properties,
     extract_kept_parts,
     pivot_extensions,
@@ -52,7 +52,7 @@ SHEET_FORMAT_ATTRS = [
 ]
 SHEET_VIEW_ATTRS = [
     "zoomScale", "showGridLines", "showRowColHeaders", "showZeros",
-    "rightToLeft", "tabSelected", "view", "showFormulas",
+    "rightToLeft", "tabSelected", "view", "showFormulas", "showOutlineSymbols",
 ]
 PAGE_SETUP_ATTRS = [
     "orientation", "paperSize", "scale", "fitToWidth", "fitToHeight",
@@ -571,12 +571,12 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     pivot_exts = pivot_extensions(path)
 
     sheets = []
-    macro_kinds = macro_sheets(path)
+    kinds = sheet_kinds(path)
     for ws in wb.worksheets:
         ws_values = wb_values[ws.title] if wb_values is not None else None
         sheet = _export_sheet(ws, ws_values, styles)
-        if ws.title in macro_kinds:  # an Excel 4.0 macro sheet, read as a worksheet
-            sheet = {"name": sheet.pop("name"), "type": macro_kinds[ws.title], **sheet}
+        if ws.title in kinds:  # a macro or dialog sheet, read as a worksheet
+            sheet = {"name": sheet.pop("name"), "type": kinds[ws.title], **sheet}
         sheet_images = []
         for content, extension, anchor in images.get(ws.title, []):
             name = media_name(content, extension)

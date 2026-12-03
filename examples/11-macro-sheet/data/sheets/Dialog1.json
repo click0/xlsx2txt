@@ -1,0 +1,22 @@
+{
+  "name": "Dialog1",
+  "type": "dialogsheet",
+  "view": {"showRowColHeaders": false, "showZeros": false, "showOutlineSymbols": false},
+  "format": {"baseColWidth": 8, "defaultColWidth": 1.0, "defaultRowHeight": 5.25, "customHeight": true},
+  "usedRange": "A1:A1",
+  "dimensions": {"columns": {}, "rows": {}},
+  "mergedCells": [],
+  "print": {
+    "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
+  },
+  "protection": {"sheet": true, "objects": false, "scenarios": false, "formatCells": true, "formatRows": true, "formatColumns": true, "insertColumns": true, "insertRows": true, "insertHyperlinks": true, "deleteColumns": true, "deleteRows": true, "selectLockedCells": false, "selectUnlockedCells": false, "sort": true, "autoFilter": true, "pivotTables": true},
+  "linkedElements": [
+    {
+      "xml": "<legacyDrawing xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId1\"/>",
+      "parts": {
+        "rId1": {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing", "file": "vmlDrawing_ba1cc8fa83db0709.vml", "part": "xl/drawings/vmlDrawing1.vml", "contentType": "application/vnd.openxmlformats-officedocument.vmlDrawing"}
+      }
+    }
+  ],
+  "cells": {}
+}
