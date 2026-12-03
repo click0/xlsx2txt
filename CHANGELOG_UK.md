@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-03
+
 ### Додано
 - Надбудови Office зберігаються: надбудови в області завдань — з частинами
   пакета (`parts` у `workbook.json`, `data/parts/`), надбудови на аркуші — як
@@ -324,7 +326,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/click0/xlsx2txt/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/click0/xlsx2txt/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/click0/xlsx2txt/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/click0/xlsx2txt/compare/v0.9.1...v0.9.2

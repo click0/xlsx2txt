@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-03
+
 ### Added
 - Office add-ins are kept: add-ins in a task pane with the package's parts
   (`parts` in `workbook.json`, `data/parts/`), add-ins placed on a sheet as
@@ -312,7 +314,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/click0/xlsx2txt/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/click0/xlsx2txt/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/click0/xlsx2txt/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/click0/xlsx2txt/compare/v0.9.1...v0.9.2
