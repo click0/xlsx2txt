@@ -82,7 +82,7 @@ from openpyxl.worksheet.formula import ArrayFormula
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.hyperlink import Hyperlink
-from openpyxl.worksheet.table import Table, TableStyleInfo
+from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
 from openpyxl.xml.functions import fromstring
 
 EXAMPLES_DIR = Path(__file__).resolve().parent
@@ -713,13 +713,54 @@ style="position:absolute;margin-left:0;margin-top:0;width:18pt;height:18pt;z-ind
 """
 
 
+_SML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_OFFICE_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+WEB_QUERY_FILES = {
+    "connections.xml": (
+        f'{_XML_DECL}<connections xmlns="{_SML}"><connection id="1" name="Exchange rates" type="4" '
+        'refreshedVersion="6" background="1" saveData="1"><webPr sourceData="1" parsePre="1" consecutive="1" '
+        'xl2000="1" url="https://example.com/rates.html"/></connection></connections>').encode(),
+    "queryTable.xml": (
+        f'{_XML_DECL}<queryTable xmlns="{_SML}" name="ExternalData_1" connectionId="1" autoFormatId="16" '
+        'applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" '
+        'applyAlignmentFormats="0" applyWidthHeightFormats="0"><queryTableRefresh nextId="3"><queryTableFields '
+        'count="2"><queryTableField id="1" name="Currency" tableColumnId="1"/><queryTableField id="2" name="Rate" '
+        'tableColumnId="2"/></queryTableFields></queryTableRefresh></queryTable>').encode(),
+    "item.xml": (
+        f'{_XML_DECL}<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" '
+        'xmlns="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" SelectedStyle="\\APA.XSL" '
+        'StyleName="APA"/>').encode(),
+    "itemProps.xml": (
+        f'{_XML_DECL}<ds:datastoreItem ds:itemID="{{6C2B6F1E-3A0D-4B8E-9C61-1F2D3E4A5B6C}}" '
+        'xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef '
+        'ds:uri="http://schemas.openxmlformats.org/officeDocument/2006/bibliography"/></ds:schemaRefs>'
+        "</ds:datastoreItem>").encode(),
+}
+WEB_QUERY_PARTS = {
+    "workbook": [
+        {"type": f"{_OFFICE_RELS}/connections", "file": "connections.xml", "part": "xl/connections.xml",
+         "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"},
+        {"type": f"{_OFFICE_RELS}/customXml", "file": "item.xml", "part": "customXml/item1.xml",
+         "contentType": "application/xml",
+         "rels": {"rId1": {"type": f"{_OFFICE_RELS}/customXmlProps", "file": "itemProps.xml",
+                           "part": "customXml/itemProps1.xml",
+                           "contentType": "application/vnd.openxmlformats-officedocument.customXmlProperties+xml"}}},
+    ],
+    "table:Rates": [
+        {"type": f"{_OFFICE_RELS}/queryTable", "file": "queryTable.xml", "part": "xl/queryTables/queryTable1.xml",
+         "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"},
+    ],
+}
+
+
 def workbook_features() -> tuple[Workbook, dict]:
     """Link to another workbook, document and custom properties of every type,
     sheet and workbook protection, printing (area, titles, headers/footers,
     page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
     very hidden sheets, a sheet-scoped name, an editable range with its own
     password, a custom view, a sheet background picture, a logo in the page
-    header and "open as read-only" recommended."""
+    header, "open as read-only" recommended and a web query (data
+    connection, query table, custom XML part)."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"
@@ -790,6 +831,20 @@ def workbook_features() -> tuple[Workbook, dict]:
     internal = wb.create_sheet("Internal")
     internal["A1"] = "Very hidden: only VBA or the XML can show it"
     internal.sheet_state = "veryHidden"
+
+    # A web query: the data connection, the query table behind the table
+    # "Rates", and a custom XML part (a bibliography store, as Office adds).
+    rates = wb.create_sheet("Rates")
+    rates.append(["Currency", "Rate"])
+    for currency, rate in [("USD", 41.5), ("EUR", 48.2), ("PLN", 11.3)]:
+        rates.append([currency, rate])
+    table = Table(displayName="Rates", ref="A1:B4", tableType="queryTable", tableColumns=[
+        TableColumn(id=n, uniqueName=str(n), name=name, queryTableFieldId=n)
+        for n, name in enumerate(["Currency", "Rate"], start=1)])
+    table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
+    rates.add_table(table)
+    rates.defined_names["ExternalData_1"] = DefinedName("ExternalData_1", attr_text="Rates!$A$1:$B$4",
+                                                        hidden=True)
     # openpyxl has no model for these; they are added to the saved file. The
     # password hash of the range is a placeholder, not a real password.
     return wb, {
@@ -802,6 +857,8 @@ def workbook_features() -> tuple[Workbook, dict]:
             'footer="0.3"/></customSheetView></customSheetViews>',
         ]},
         "workbook_elements": ['<fileSharing readOnlyRecommended="1"/>'],
+        "kept_parts": WEB_QUERY_PARTS,
+        "part_files": WEB_QUERY_FILES,
         "backgrounds": {"Contacts": "paper.png"},
         "header_footer_pictures": {"Report": {"xml": HEADER_LOGO_VML,
                                               "rels": {"rId1": {"type": "image", "file": "logo.png"}}}},

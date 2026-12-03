@@ -495,6 +495,9 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         diagrams=model.get("diagrams") or {},
         extension_parts=model.get("extensionParts") or {},
         sheet_ids=model["workbook"].get("sheetIds") or {},
+        kept_parts=model["workbook"].get("parts") or {},
+        linked_elements={s["name"]: s["linkedElements"] for s in model["sheets"] if s.get("linkedElements")},
+        part_files=model.get("parts") or {},
         pivot_extensions={s["name"]: [{k: e[v] for k, v in (("table", "extLst"), ("cache", "cacheExtLst")) if v in e}
                                       for e in s.get("pivotTables", [])] for s in model["sheets"]},
         outline_levels={s["name"]: {k: v for k, v in s.get("format", {}).items()

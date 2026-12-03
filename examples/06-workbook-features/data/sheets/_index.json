@@ -2,5 +2,6 @@
   {"name": "Report", "file": "Report.json"},
   {"name": "Contacts", "file": "Contacts.json"},
   {"name": "Archive", "file": "Archive.json"},
-  {"name": "Internal", "file": "Internal.json"}
+  {"name": "Internal", "file": "Internal.json"},
+  {"name": "Rates", "file": "Rates.json"}
 ]

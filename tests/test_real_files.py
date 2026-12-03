@@ -175,3 +175,64 @@ def test_emf_picture_is_kept(tmp_path):
     with zipfile.ZipFile(restored) as archive:
         assert [n for n in archive.namelist() if n.endswith(".emf")]
     assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_connections_query_tables_and_custom_xml(tmp_path):
+    from pathlib import Path
+
+    from xlsx2txt.compare import validate_model
+
+    source = Path(__file__).resolve().parent.parent / "examples" / "06-workbook-features.xlsx"
+    with zipfile.ZipFile(source) as archive:
+        original = {n: archive.read(n) for n in archive.namelist()
+                    if n.startswith(("customXml/", "xl/connections", "xl/queryTables/")) and not n.endswith(".rels")}
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    assert set(model["workbook"]["parts"]) == {"workbook", "table:Rates"}
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert {n: archive.read(n) for n in original} == original  # byte for byte, same names
+        table_rels = archive.read("xl/tables/_rels/" + next(
+            n.rsplit("/", 1)[1] for n in archive.namelist() if n.startswith("xl/tables/table")
+            and b'displayName="Rates"' in archive.read(n)) + ".rels").decode()
+    assert "relationships/queryTable" in table_rels
+    assert diff_models(model, again, ignore_cached=True) == []
+
+    del model["parts"][model["workbook"]["parts"]["table:Rates"][0]["file"]]
+    assert validate_model(model) == [
+        f"parts of table:Rates: file not found: data/parts/{model['workbook']['parts']['table:Rates'][0]['file']}"]
+
+
+def test_thumbnail_and_sheet_custom_properties(tmp_path):
+    source = tmp_path / "thumb.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.save(source)
+    _rewrite(source, {
+        "docProps/thumbnail.jpeg": lambda _: "JPEG",
+        "_rels/.rels": lambda xml: xml.replace("</Relationships>", '<Relationship Id="rId9" Type="http://schemas.'
+                                              'openxmlformats.org/package/2006/relationships/metadata/thumbnail" '
+                                              'Target="docProps/thumbnail.jpeg"/></Relationships>'),
+        "[Content_Types].xml": lambda xml: xml.replace("<Default ", '<Default Extension="jpeg" '
+                                                       'ContentType="image/jpeg"/><Default ', 1),
+        "xl/customProperty1.bin": lambda _: "PROPS",
+        "xl/worksheets/_rels/sheet1.xml.rels": lambda xml: (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship '
+            'Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customProperty" '
+            'Target="../customProperty1.bin"/></Relationships>'),
+        "xl/worksheets/sheet1.xml": lambda xml: xml.replace("<worksheet ", '<worksheet xmlns:r="http://schemas.'
+                                                            'openxmlformats.org/officeDocument/2006/relationships" ', 1)
+        .replace("</worksheet>", '<customProperties><customPr name="Owner" r:id="rId1"/></customProperties>'
+                                 "</worksheet>"),
+    })
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    assert model["sheets"][0]["linkedElements"][0]["xml"].startswith("<customProperties")
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert archive.read("docProps/thumbnail.jpeg") == b"JPEG"
+        assert archive.read("xl/customProperty1.bin") == b"PROPS"
+        assert "<customPr name=\"Owner\"" in archive.read("xl/worksheets/sheet1.xml").decode()
+        assert 'Extension="jpeg"' in archive.read("[Content_Types].xml").decode() or \
+            "thumbnail.jpeg" in archive.read("[Content_Types].xml").decode()
+    assert diff_models(model, again, ignore_cached=True) == []

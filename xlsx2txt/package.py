@@ -259,6 +259,23 @@ def _extension_keeper(archive: zipfile.ZipFile, names: set[str], owner: str, sto
     return keep
 
 
+# Worksheet elements that refer to parts and are kept with them.
+LINKED_ELEMENTS = {"customProperties"}
+
+
+def _linked_elements(sheet_xml: str, keep) -> list[dict]:
+    """``[{"xml", "parts"}]`` of the worksheet elements in LINKED_ELEMENTS
+    whose parts can be kept (see _extension_keeper)."""
+    root, children = split_children(sheet_xml)
+    result = []
+    for child in children:
+        if local_name(child) in LINKED_ELEMENTS:
+            linked = keep(child)
+            if linked is not None:
+                result.append({"xml": self_contained(child, root), "parts": linked})
+    return result
+
+
 def _add_linked_parts(parts, owner: str, entries: list[dict], store: dict[str, bytes]) -> list[dict]:
     """Write the parts extensions refer to; return the extensions with their
     relationship ids rewritten."""
@@ -584,6 +601,16 @@ def _add_extensions(parts, sheet_paths, sheet_extensions: dict[str, list[dict]],
         exts = _add_linked_parts(parts, sheet_path, exts, extension_parts)
         xml = parts[sheet_path].decode("utf-8")
         parts[sheet_path] = extensions.write_sheet(xml, exts, ids).encode("utf-8")
+
+
+def _add_linked_elements(parts, sheet_paths, linked: dict[str, list[dict]], store: dict[str, bytes]) -> None:
+    for sheet_name, entries in sorted(linked.items()):
+        sheet_path = sheet_paths.get(sheet_name)
+        if not entries or sheet_path is None:
+            continue
+        entries = _add_linked_parts(parts, sheet_path, entries, store)
+        xml = _declare_r(parts[sheet_path].decode("utf-8"))
+        parts[sheet_path] = elements.write(xml, [e["xml"] for e in entries], elements.SHEET_ORDER).encode("utf-8")
 
 
 def _add_sheet_xml(parts, sheet_paths, sheet_elements: dict[str, list[str]],
@@ -996,7 +1023,10 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   diagrams: dict[str, bytes] | None = None,
                   extension_parts: dict[str, bytes] | None = None,
                   sheet_ids: dict[str, int] | None = None,
-                  pivot_extensions: dict[str, list[dict[str, str]]] | None = None) -> None:
+                  pivot_extensions: dict[str, list[dict[str, str]]] | None = None,
+                  kept_parts: dict[str, list[dict]] | None = None,
+                  part_files: dict[str, bytes] | None = None,
+                  linked_elements: dict[str, list[dict]] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1027,13 +1057,17 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     SmartArt parts shapes refer to; ``extension_parts``: the parts extensions
     refer to (slicers, timelines); ``sheet_ids``: ``{sheet name: sheetId}``;
     ``pivot_extensions``: ``{sheet name: [{"table", "cache"}]}`` extLst of
-    each pivot table and its cache.
+    each pivot table and its cache; ``kept_parts``: parts kept as they are
+    (data connections, query tables, Power Query, XML maps, the data model,
+    the thumbnail) by owner, with ``part_files``, their content;
+    ``linked_elements``: ``{sheet name: [{"xml", "parts"}]}`` worksheet
+    elements kept with the parts they refer to (``extension_parts``).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
-                 ole_objects, outline_levels, pivot_extensions]
+                 ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
-             absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids]
+             absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
     path = Path(path)
@@ -1064,6 +1098,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _outline_levels(parts, sheet_paths, outline_levels or {})
     _table_ids(parts, table_ids or {})
     _set_sheet_ids(parts, sheet_ids or {})
+    _add_kept_parts(parts, kept_parts or {}, part_files or {})
+    _add_linked_elements(parts, sheet_paths, linked_elements or {}, extension_parts or {})
     if pivot_caches:
         _pivot_records(parts)
         _pivot_caches(parts)
@@ -1131,6 +1167,7 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
             sheet_xml = archive.read(sheet_path).decode("utf-8")
             keep = _extension_keeper(archive, names, sheet_path, store, set())
             exts, ids, _ = extensions.read_sheet(sheet_xml, keep)
+            linked_elements = _linked_elements(sheet_xml, keep)
             records = []
             rels_path = get_rels_path(sheet_path)
             if rels_path in names:
@@ -1143,6 +1180,7 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
                 "formControls": _form_controls(archive, names, sheet_path, sheet_xml)[0],
                 "oleObjects": _ole_objects(archive, names, sheet_path, sheet_xml)[:3],
                 "extensions": exts,
+                "linkedElements": linked_elements,
                 "cfIds": ids,
                 "threadedComments": records,
                 "xmlElements": elements.read(sheet_xml, elements.SHEET_KEPT)[0],
@@ -1170,9 +1208,10 @@ def extract_workbook_extras(path, store: dict[str, bytes] | None = None) -> dict
 
 
 def _keeps_metadata(xml: str) -> bool:
-    """Cell metadata is kept unless it describes values (pictures in cells,
-    rich data types), whose parts are not exported."""
-    return "<valueMetadata" not in xml and ":valueMetadata" not in xml
+    """Cell metadata is kept unless it describes rich values (pictures in
+    cells, rich data types), whose parts may not be exported; the values of
+    CUBE functions (XLMDX) are described in the part itself."""
+    return "XLRICHVALUE" not in xml
 
 
 _SHEET_TAG = re.compile(r"<(?:\w+:)?sheet\b[^>]*>")
@@ -1327,8 +1366,11 @@ RICH_DATA_DIR = "xl/richData/"
 
 
 def _content_types(archive: zipfile.ZipFile) -> dict[str, str]:
+    """``{part: content type}`` of the overrides, ``{"*.ext": type}`` of the defaults."""
     root = ElementTree.fromstring(archive.read("[Content_Types].xml"))
-    return {el.get("PartName", "").lstrip("/"): el.get("ContentType") for el in root if el.get("PartName")}
+    result = {f"*.{el.get('Extension', '').lower()}": el.get("ContentType") for el in root if el.get("Extension")}
+    result.update({el.get("PartName", "").lstrip("/"): el.get("ContentType") for el in root if el.get("PartName")})
+    return result
 
 
 def extract_rich_data(path) -> tuple[list[dict] | None, dict[str, bytes], set[str]]:
@@ -1420,6 +1462,7 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
     """
     warnings: list[str] = []
     rich_data, _, rich_kept = extract_rich_data(path)
+    kept_parts = set(kept_parts) | extract_kept_parts(path, {})[1]
     if rich_data:
         kept_parts = set(kept_parts) | rich_kept | {"xl/metadata.xml"}  # value metadata goes with it
     with zipfile.ZipFile(path) as archive:
@@ -1433,7 +1476,9 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             if sheet_path in names:
                 xml = archive.read(sheet_path).decode("utf-8", errors="replace")
                 if sheet_path.startswith("xl/worksheets/"):
-                    extensions.read_sheet(xml, _extension_keeper(archive, set(names), sheet_path, {}, linked))
+                    keep = _extension_keeper(archive, set(names), sheet_path, {}, linked)
+                    extensions.read_sheet(xml, keep)
+                    _linked_elements(xml, keep)
                 form, parts = _form_controls(archive, set(names), sheet_path, xml)
                 ole, _, _, ole_parts = _ole_objects(archive, set(names), sheet_path, xml)
                 sheet_controls[sheet_name] = (form, ole)
@@ -1473,6 +1518,8 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             for description in sorted(set(extensions.read_sheet(xml, keep)[2])):
                 warnings.append(f"Sheet '{sheet_name}': {description} are not exported")
             kept = set()
+            if is_worksheet and _linked_elements(xml, _extension_keeper(archive, set(names), sheet_path, {}, set())):
+                kept.add("customProperties")
             if is_worksheet and _background(archive, set(names), sheet_path, xml):
                 kept.add("picture")
             if is_worksheet and _header_footer_pictures(archive, set(names), sheet_path, xml):
@@ -1501,3 +1548,140 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             if smart_art:
                 warnings.append(f"Sheet '{sheet_name}': SmartArt diagrams are not exported")
     return warnings
+
+
+# ---------------------------------------------------------------------------
+# Parts kept as they are: data connections, query tables, Power Query
+# (customXml), XML maps, the data model, the thumbnail
+# ---------------------------------------------------------------------------
+
+# Relationship types (last segment) kept with everything they link, per owner.
+PACKAGE_KEPT = {"thumbnail", "customXml"}
+WORKBOOK_KEPT = {"connections", "customXml", "xmlMaps", "powerPivotData", "volatileDependencies"}
+TABLE_KEPT = {"queryTable"}
+_PART_STEM = re.compile(r"\d*(\.\w+)$")
+
+
+def _rels_of(archive: zipfile.ZipFile, names: set[str], rels_path: str, base: str) -> list[dict]:
+    """The relationships in a .rels part, targets resolved against ``base``."""
+    if rels_path not in names:
+        return []
+    result = []
+    for rel in ElementTree.fromstring(archive.read(rels_path)):
+        entry = {"id": rel.get("Id"), "type": rel.get("Type"), "target": rel.get("Target", "")}
+        if rel.get("TargetMode") == "External":
+            entry["external"] = True
+        else:
+            target = entry["target"]
+            # From the package root: some files write "../customXml/item1.xml".
+            entry["part"] = _resolve(base, target) if base else \
+                re.sub(r"^(\.\./)+", "", posixpath.normpath(target.lstrip("/")))
+        result.append(entry)
+    return result
+
+
+def _keep_tree(archive: zipfile.ZipFile, names: set[str], rel: dict, store: dict[str, bytes], types: dict[str, str],
+               kept: set[str], seen: frozenset = frozenset()) -> dict | None:
+    """A part with everything it links (``{"type", "file", "part",
+    "contentType", "rels": {id: ...}}``); None if a part is missing."""
+    if rel.get("external"):
+        return {"type": rel["type"], "target": rel["target"], "external": True}
+    part = rel["part"]
+    if part not in names or part in seen:
+        return None
+    content = archive.read(part)
+    extension = posixpath.splitext(part)[1].lstrip(".").lower()
+    stem = posixpath.splitext(posixpath.basename(part))[0].rstrip("0123456789") or "part"
+    name = f"{stem}_{hashlib.sha256(content).hexdigest()[:16]}{posixpath.splitext(part)[1]}"
+    store[name] = content
+    entry = {"type": rel["type"], "file": name, "part": part}
+    content_type = types.get(part) or types.get(f"*.{extension}")
+    if content_type:
+        entry["contentType"] = content_type
+    children = {}
+    for child in _rels_of(archive, names, get_rels_path(part), part):
+        kept_child = _keep_tree(archive, names, child, store, types, kept, seen | {part})
+        if kept_child is None:
+            return None
+        children[child["id"]] = kept_child
+    if children:
+        entry["rels"] = children
+    kept.add(part)
+    return entry
+
+
+def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[dict]], set[str]]:
+    """Parts openpyxl drops that are kept as they are, by owner: ``"package"``,
+    ``"workbook"`` and ``"table:<name>"``; and the part names kept."""
+    result: dict[str, list[dict]] = {}
+    kept: set[str] = set()
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        types = _content_types(archive)
+        owners = [("package", "_rels/.rels", "", PACKAGE_KEPT),
+                  ("workbook", "xl/_rels/workbook.xml.rels", "xl/workbook.xml", WORKBOOK_KEPT)]
+        for table in sorted(n for n in names if re.fullmatch(r"xl/tables/table\d+\.xml", n)):
+            root = re.search(r"<(?:\w+:)?table\b[^>]*>", archive.read(table).decode("utf-8", errors="replace"))
+            name = re.search(r'\bdisplayName="([^"]*)"', root.group(0)) if root else None
+            if name:
+                owners.append((f"table:{html.unescape(name.group(1))}", get_rels_path(table), table, TABLE_KEPT))
+        for owner, rels_path, base, wanted in owners:
+            for rel in _rels_of(archive, names, rels_path, base):
+                if rel["type"].rsplit("/", 1)[-1] not in wanted:
+                    continue
+                entry = _keep_tree(archive, names, rel, store, types, kept)
+                if entry is not None:
+                    result.setdefault(owner, []).append(entry)
+    return result, kept
+
+
+def _write_tree(parts, owner_rels: str, owner_base: str, entry: dict, store: dict[str, bytes],
+                written: dict[str, str]) -> None:
+    """Write a kept part (and what it links) and link it from its owner;
+    ``written``: parts already written (a custom XML part can be linked from
+    both the package and the workbook)."""
+    rels_xml = parts[owner_rels].decode("utf-8") if owner_rels in parts else _RELATIONSHIPS_EMPTY
+    if entry.get("external"):
+        rels_xml, _ = _add_relationship(rels_xml, entry["type"], entry["target"], external=True)
+        parts[owner_rels] = rels_xml.encode("utf-8")
+        return
+    if entry["file"] not in store:
+        raise ValueError(f"missing file parts/{entry['file']}")
+    key = f'{entry.get("part")}|{entry["file"]}'  # the same part, linked from two owners
+    if key in written:
+        part = written[key]
+    else:
+        part = entry["part"] if entry["part"] not in parts else \
+            _free_part(parts, _PART_STEM.sub(r"{}\1", entry["part"]))
+        written[key] = part
+        parts[part] = store[entry["file"]]
+        if entry.get("contentType"):
+            _add_override(parts, part, entry["contentType"])
+        for child in (entry.get("rels") or {}).values():
+            _write_tree(parts, get_rels_path(part), part, child, store, written)
+    target = posixpath.relpath(part, posixpath.dirname(owner_base)) if owner_base else part
+    rels_xml = parts[owner_rels].decode("utf-8") if owner_rels in parts else _RELATIONSHIPS_EMPTY
+    rels_xml, _ = _add_relationship(rels_xml, entry["type"], target)
+    parts[owner_rels] = rels_xml.encode("utf-8")
+
+
+def _add_kept_parts(parts, kept: dict[str, list[dict]], store: dict[str, bytes]) -> None:
+    written: dict[str, str] = {}
+    tables = {}
+    for part in [p for p in parts if re.fullmatch(r"xl/tables/table\d+\.xml", p)]:
+        root = re.search(r"<(?:\w+:)?table\b[^>]*>", parts[part].decode("utf-8"))
+        name = re.search(r'\bdisplayName="([^"]*)"', root.group(0)) if root else None
+        if name:
+            tables[html.unescape(name.group(1))] = part
+    for owner, entries in sorted(kept.items()):
+        if owner == "package":
+            owner_rels, base = "_rels/.rels", ""
+        elif owner == "workbook":
+            owner_rels, base = "xl/_rels/workbook.xml.rels", "xl/workbook.xml"
+        elif owner.startswith("table:") and owner[6:] in tables:
+            base = tables[owner[6:]]
+            owner_rels = get_rels_path(base)
+        else:
+            raise ValueError(f"no table named {owner[6:]!r} for its query table")
+        for entry in entries:
+            _write_tree(parts, owner_rels, base, entry, store, written)

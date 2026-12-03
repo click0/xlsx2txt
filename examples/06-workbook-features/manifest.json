@@ -3,8 +3,8 @@
   "formatVersion": 1,
   "generator": "xlsx2txt 0.9.3",
   "source": {"name": "06-workbook-features.xlsx", "type": "xlsx"},
-  "sheetCount": 4,
-  "cellCount": 91,
+  "sheetCount": 5,
+  "cellCount": 99,
   "hasVba": false,
   "warnings": []
 }

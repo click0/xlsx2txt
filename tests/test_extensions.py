@@ -282,8 +282,10 @@ def test_dynamic_arrays_and_ignored_errors(tmp_path):
 
 def test_metadata_of_pictures_in_cells_is_not_kept(tmp_path):
     source = tmp_path / "rich.xlsx"
-    _dynamic_array(source, METADATA_XML.replace("</metadata>", '<valueMetadata count="1"><bk><rc t="1" v="0"/>'
-                                                                '</bk></valueMetadata></metadata>'))
+    # Values that are rich values (pictures in cells) without their xl/richData/ parts.
+    _dynamic_array(source, METADATA_XML.replace("</metadata>", '<futureMetadata name="XLRICHVALUE" count="1"><bk/>'
+                                                                '</futureMetadata><valueMetadata count="1"><bk><rc '
+                                                                't="1" v="0"/></bk></valueMetadata></metadata>'))
     model = export_model(source)
     assert model["metadata"] is None
     assert "cm" not in model["sheets"][0]["cells"]["B1"]

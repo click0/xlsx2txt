@@ -1,9 +1,26 @@
 {
   "epoch": 1900,
-  "sheets": ["Report", "Contacts", "Archive", "Internal"],
+  "sheets": ["Report", "Contacts", "Archive", "Internal", "Rates"],
   "activeSheet": 0,
   "properties": {"title": "Workbook features", "subject": "Budget 2026", "creator": "xlsx2txt examples", "keywords": "budget; finance; example", "description": "Shows workbook-level features of xlsx2txt", "category": "Reports", "created": "2026-01-01T12:00:00", "modified": "2026-01-01T12:00:00"},
   "definedNames": [],
+  "parts": {
+    "workbook": [
+      {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections", "file": "connections_5d81b544c7620349.xml", "part": "xl/connections.xml", "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"},
+      {
+        "type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml",
+        "file": "item_592874d7ebaea98d.xml",
+        "part": "customXml/item1.xml",
+        "contentType": "application/xml",
+        "rels": {
+          "rId1": {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps", "file": "itemProps_2d818693ad337806.xml", "part": "customXml/itemProps1.xml", "contentType": "application/vnd.openxmlformats-officedocument.customXmlProperties+xml"}
+        }
+      }
+    ],
+    "table:Rates": [
+      {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable", "file": "queryTable_84f467d832f07b0d.xml", "part": "xl/queryTables/queryTable1.xml", "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"}
+    ]
+  },
   "xmlElements": [
     "<fileSharing readOnlyRecommended=\"1\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>"
   ],

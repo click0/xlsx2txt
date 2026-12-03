@@ -20,6 +20,7 @@ from xlsx2txt import __version__
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import (
     core_properties,
+    extract_kept_parts,
     pivot_extensions,
     sheet_ids,
     extract_metadata,
@@ -457,7 +458,7 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
 
     The model is a plain dict with the keys ``manifest``, ``workbook``,
     ``styles``, ``sheets``, ``theme``, ``vba``, ``vbaSources``, ``media``, ``pivots``,
-    ``printerSettings``, ``chartParts``, ``richData``, ``embeddings``, ``diagrams``, ``extensionParts`` and ``metadata``.
+    ``printerSettings``, ``chartParts``, ``richData``, ``embeddings``, ``diagrams``, ``extensionParts``, ``parts`` and ``metadata``.
 
     Args:
         path: Path to .xlsx / .xlsm file.
@@ -585,6 +586,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["threadedComments"] = extras["threadedComments"]
         if extras.get("xmlElements"):
             sheet["xmlElements"] = extras["xmlElements"]
+        if extras.get("linkedElements"):
+            sheet["linkedElements"] = extras["linkedElements"]
         if extras.get("background"):
             content, extension = extras["background"]
             name = media_name(content, extension)
@@ -605,8 +608,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         if metadata:
             for coord, values in (extras.get("cellMetadata") or {}).items():
                 if coord in sheet["cells"]:
-                    # Value metadata (vm) points at rich data, kept only with it.
-                    sheet["cells"][coord].update((k, v) for k, v in values.items() if k == "cm" or rich_data)
+                    # Value metadata (vm) is kept with the metadata part.
+                    sheet["cells"][coord].update((k, v) for k, v in values.items() if k == "cm" or metadata)
         # Keep cells last: they are the largest part of the file.
         if ws.title in printer:
             name = printer_settings_name(printer[ws.title])
@@ -624,6 +627,10 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "properties": pick_attrs(wb.properties, [name for name in PROPERTY_ATTRS if name in core_present]),
         "definedNames": _export_defined_names(wb.defined_names.values()),
     }
+    part_files: dict[str, bytes] = {}
+    kept_parts, _ = extract_kept_parts(path, part_files)
+    if kept_parts:
+        workbook["parts"] = kept_parts
     kept = {ws.title for ws in wb.worksheets} | {cs.title for cs in wb.chartsheets}
     ids = {name: number for name, number in sheet_ids(path).items() if name in kept}
     if ids and list(ids.values()) != list(range(1, len(ids) + 1)):
@@ -690,5 +697,6 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "embeddings": embeddings,
         "diagrams": diagrams,
         "extensionParts": extension_parts,
+        "parts": part_files,
         "metadata": metadata,
     }

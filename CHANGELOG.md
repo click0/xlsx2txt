@@ -7,6 +7,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 ## [Unreleased]
 
 ### Added
+- Data connections, query tables, Power Query (custom XML parts), the data
+  model (Power Pivot), XML maps, sheet custom properties and the workbook's
+  thumbnail are kept as they are: `parts` in `workbook.json` lists them by
+  owner (package, workbook, table) with everything they link, the files go
+  to `data/parts/` byte for byte. They were dropped with a warning before.
+  Checked on the 71 workbooks of the POI, ClosedXML, LibreOffice and
+  Open-XML-SDK test files that have them. Example 06 has a web query.
+- The cell metadata of CUBE functions is kept.
 - SmartArt diagrams are kept: the diagram's frame is a shape in the sheet
   file, its data, layout, style, colors and the drawing Office caches for it
   go to `data/diagrams/` byte for byte, pictures to `data/media/`. `cat`
@@ -37,7 +45,6 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   are kept as they are, with the shapes.
 - The ids inside a SmartArt diagram changed with every round-trip.
 
-### Fixed
 Found by round-tripping 366 workbooks from the Apache POI test files: 156 of
 the 328 that could be read came back different; now 335 are read and 4
 differ in details (a line break at the end of a header, a date without a
