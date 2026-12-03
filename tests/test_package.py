@@ -174,7 +174,7 @@ def test_warnings_for_lost_parts(tmp_path):
 
 
 def test_no_warnings_for_supported_files():
-    examples = sorted((__import__("pathlib").Path(__file__).parent.parent / "examples").glob("*.xlsx"))
+    examples = sorted((__import__("pathlib").Path(__file__).parent.parent / "examples").glob("*.xls[xm]"))
     assert examples
     for path in examples:
         assert unsupported_warnings(path) == [], path.name

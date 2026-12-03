@@ -1,0 +1,11 @@
+{
+  "name": "Data",
+  "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
+  "usedRange": "A1:A1",
+  "dimensions": {"columns": {"A": {"width": 60.0}}, "rows": {}},
+  "mergedCells": [],
+  "print": {
+    "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
+  },
+  "cells": {"A1": {"v": "Press Ctrl+Shift+G (or run the macro Greeting) to see a message.", "t": "s"}}
+}

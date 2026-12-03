@@ -1030,7 +1030,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   pivot_extensions: dict[str, list[dict[str, str]]] | None = None,
                   kept_parts: dict[str, list[dict]] | None = None,
                   part_files: dict[str, bytes] | None = None,
-                  linked_elements: dict[str, list[dict]] | None = None) -> None:
+                  linked_elements: dict[str, list[dict]] | None = None,
+                  macro_sheet_kinds: dict[str, str] | None = None,
+                  macro_enabled_workbook: bool = False) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1065,13 +1067,18 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     (data connections, query tables, Power Query, XML maps, the data model,
     the thumbnail) by owner, with ``part_files``, their content;
     ``linked_elements``: ``{sheet name: [{"xml", "parts"}]}`` worksheet
-    elements kept with the parts they refer to (``extension_parts``).
+    elements kept with the parts they refer to (``extension_parts``);
+    ``macro_sheet_kinds``: ``{sheet name: "macrosheet"/"intlMacrosheet"}``
+    Excel 4.0 macro sheets (written as worksheets by openpyxl);
+    ``macro_enabled_workbook``: store the workbook as macro-enabled without a
+    VBA project.
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
-             absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts]
+             absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
+             macro_sheet_kinds, macro_enabled_workbook]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
     path = Path(path)
@@ -1108,6 +1115,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
         _pivot_records(parts)
         _pivot_caches(parts)
     _add_pivot_extensions(parts, sheet_paths, pivot_extensions or {})
+    # Last: the sheets move to other parts.
+    if macro_sheet_kinds or macro_enabled_workbook:
+        _macro_sheets(parts, sheet_paths, macro_sheet_kinds or {}, macro_enabled_workbook)
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target_zip:
         # [Content_Types].xml first, as Office writes it.
@@ -1454,7 +1464,7 @@ def extract_rich_data(path) -> tuple[list[dict] | None, dict[str, bytes], set[st
 _KNOWN_PARTS = re.compile(
     r"^(\[Content_Types\]\.xml|_rels/\.rels|docProps/(core|app|custom)\.xml"
     r"|xl/(workbook\.xml|_rels/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml"
-    r"|theme/.*|worksheets/.*|chartsheets/.*|drawings/.*|diagrams/.*|comments\d*\.xml|comments/.*|media/.*|charts/.*"
+    r"|theme/.*|worksheets/.*|chartsheets/.*|macrosheets/.*|drawings/.*|diagrams/.*|comments\d*\.xml|comments/.*|media/.*|charts/.*"
     r"|tables/.*|pivotTables/.*|pivotCache/.*|externalLinks/.*|printerSettings/.*"
     r"|threadedComments/.*|persons/.*"
     r"|vbaProject\.bin|vbaProjectSignature.*\.bin|_rels/vbaProject\.bin\.rels))$"
@@ -1607,6 +1617,81 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             if add_ins:
                 warnings.append(f"Sheet '{sheet_name}': Office add-ins are not exported")
     return warnings
+
+
+# ---------------------------------------------------------------------------
+# Excel 4.0 macro sheets: openpyxl reads them as worksheets
+# ---------------------------------------------------------------------------
+
+MACRO_SHEETS = {
+    "macrosheet": ("http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet",
+                   "application/vnd.ms-excel.macrosheet+xml"),
+    "intlMacrosheet": ("http://schemas.microsoft.com/office/2006/relationships/xlIntlMacrosheet",
+                       "application/vnd.ms-excel.intlmacrosheet+xml"),
+}
+_MACRO_KINDS = {rel_type: kind for kind, (rel_type, _) in MACRO_SHEETS.items()}
+MACRO_ENABLED_MAIN = "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+_WORKBOOK_MAIN = re.compile(r"application/vnd\.openxmlformats-officedocument\.spreadsheetml\.(sheet|template)"
+                            r"\.main\+xml")
+XM_NS = "http://schemas.microsoft.com/office/excel/2006/main"
+
+
+def macro_sheets(path) -> dict[str, str]:
+    """``{sheet name: "macrosheet" / "intlMacrosheet"}``."""
+    with zipfile.ZipFile(path) as archive:
+        if "xl/workbook.xml" not in archive.namelist():
+            return {}
+        parser = WorkbookParser(archive, "xl/workbook.xml")
+        parser.parse()
+        return {sheet.name: _MACRO_KINDS[rel.Type] for sheet, rel in parser.find_sheets() if rel.Type in _MACRO_KINDS}
+
+
+def macro_enabled(path) -> bool:
+    """The workbook is stored as macro-enabled (.xlsm, .xltm)."""
+    with zipfile.ZipFile(path) as archive:
+        return _content_types(archive).get("xl/workbook.xml", "").startswith("application/vnd.ms-excel.")
+
+
+def _macro_sheets(parts, sheet_paths: dict[str, str], kinds: dict[str, str], enabled: bool) -> None:
+    """Turn the worksheets openpyxl wrote for macro sheets back into macro
+    sheets; ``enabled``: store the workbook as macro-enabled (macro sheets
+    need it; a VBA project makes openpyxl do it)."""
+    types = parts["[Content_Types].xml"].decode("utf-8")
+    if enabled or kinds:
+        types = _WORKBOOK_MAIN.sub(lambda m: MACRO_ENABLED_MAIN if m.group(1) == "sheet"
+                                   else "application/vnd.ms-excel.template.macroEnabled.main+xml", types)
+    workbook_rels = "xl/_rels/workbook.xml.rels"
+    rels_xml = parts[workbook_rels].decode("utf-8")
+    for name, kind in sorted(kinds.items()):
+        old = sheet_paths.get(name)
+        if old is None or old not in parts:
+            raise ValueError(f"no sheet named {name!r} for a macro sheet")
+        rel_type, content_type = MACRO_SHEETS[kind]
+        new = _free_part(parts, "xl/macrosheets/sheet{}.xml")
+        xml = parts.pop(old).decode("utf-8")
+        root = re.search(r"<worksheet\b[^>]*>", xml)
+        tag = root.group(0).replace("<worksheet", "<xm:macrosheet", 1)
+        if "xmlns:xm=" not in tag:
+            tag = tag.replace("<xm:macrosheet", f'<xm:macrosheet xmlns:xm="{XM_NS}"', 1)
+        xml = xml[:root.start()] + tag + xml[root.end():]
+        xml = re.sub(r"</worksheet>\s*$", "</xm:macrosheet>", xml)
+        parts[new] = xml.encode("utf-8")
+        if get_rels_path(old) in parts:  # same depth under xl/: the targets stay valid
+            parts[get_rels_path(new)] = parts.pop(get_rels_path(old))
+
+        def relationship(match: re.Match) -> str:
+            element = match.group(0)
+            target = re.search(r'\bTarget="([^"]*)"', element).group(1)
+            if _resolve("xl/workbook.xml", html.unescape(target)) != old:
+                return element
+            element = re.sub(r'\bTarget="[^"]*"', f'Target="/{new}"', element)
+            return re.sub(r'\bType="[^"]*"', f'Type="{rel_type}"', element)
+
+        rels_xml = re.sub(r"<Relationship\b[^>]*/>", relationship, rels_xml)
+        types = re.sub(rf'<Override PartName="/{re.escape(old)}"[^>]*/>', "", types)
+        types = types.replace("</Types>", f'<Override PartName="/{new}" ContentType="{content_type}"/></Types>')
+    parts[workbook_rels] = rels_xml.encode("utf-8")
+    parts["[Content_Types].xml"] = types.encode("utf-8")
 
 
 # ---------------------------------------------------------------------------

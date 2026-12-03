@@ -1579,6 +1579,26 @@ def complex_report() -> Workbook:
     return wb
 
 
+def macro_sheet() -> tuple[Workbook, dict]:
+    """An Excel 4.0 macro sheet next to a worksheet, in a macro-enabled
+    workbook without VBA: the macro shows a message, its name runs it with
+    Ctrl+Shift+G."""
+    wb = _new_workbook("Macro sheet")
+    ws = wb.active
+    ws.title = "Data"
+    ws["A1"] = "Press Ctrl+Shift+G (or run the macro Greeting) to see a message."
+    ws.column_dimensions["A"].width = 60
+    macro = wb.create_sheet("Macro1")
+    macro.sheet_view.showFormulas = True
+    macro.column_dimensions["A"].width = 50
+    macro["A1"] = "Greeting"
+    macro["A2"] = '=ALERT("Hello from an Excel 4.0 macro sheet",2)'
+    macro["A3"] = "=RETURN()"
+    wb.defined_names["Greeting"] = DefinedName("Greeting", attr_text="Macro1!$A$2", xlm=True, shortcutKey="G",
+                                               comment="Shows a message")
+    return wb, {"macro_sheet_kinds": {"Macro1": "macrosheet"}, "macro_enabled_workbook": True}
+
+
 EXAMPLES = {
     "01-basic-data": basic_data,
     "02-styles": styles,
@@ -1590,6 +1610,7 @@ EXAMPLES = {
     "08-shapes": shapes,
     "09-extensions": extensions,
     "10-complex": complex_report,
+    "11-macro-sheet": macro_sheet,
 }
 
 
@@ -1629,11 +1650,11 @@ def generate(target_dir: Path = EXAMPLES_DIR, export: bool = True) -> list:
 
     written = []
     for name, build in EXAMPLES.items():
-        path = target_dir / f"{name}.xlsx"
         built = build()
         # Builders return the workbook, or the workbook and what to add to the
         # saved file that openpyxl cannot write (see xlsx2txt.package.patch_package).
         wb, patches = built if isinstance(built, tuple) else (built, None)
+        path = target_dir / f"{name}.{'xlsm' if (patches or {}).get('macro_enabled_workbook') else 'xlsx'}"
         save_deterministic(wb, path, patches)
         written.append(path)
         if export:

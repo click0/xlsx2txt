@@ -6,6 +6,19 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Added
+- Excel 4.0 macro sheets are kept: openpyxl read them as worksheets and
+  wrote them back as such (the macros no longer ran, and a warning named the
+  part as unknown). The sheet file says `"type": "macrosheet"` (or
+  `"intlMacrosheet"`), the macros are its cells; on import the sheet becomes
+  a macro sheet again. Example 11 (`.xlsm`) has one.
+- A macro-enabled workbook without VBA stays macro-enabled
+  (`"macroEnabled": true` in `workbook.json`).
+- Defined names keep what makes them macros (`xlm`, `function`,
+  `vbProcedure`, `functionGroupId`), their shortcut key and the texts shown
+  in Excel's dialogs (`description`, `help`, `statusBar`, `customMenu`).
+- Sheet views keep "Show formulas" (`showFormulas`).
+
 ## [0.9.5] - 2026-12-03
 
 ### Added

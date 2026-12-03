@@ -18,7 +18,7 @@ import pytest
 from xlsx2txt import export_model
 from xlsx2txt.importer import import_model
 
-EXAMPLES = sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.xlsx"))
+EXAMPLES = sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.xls[xm]"))
 
 # (part, path) patterns that may disappear, with the reason.
 ALLOWED = [

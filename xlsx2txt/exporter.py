@@ -22,6 +22,8 @@ from xlsx2txt import __version__
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import (
     core_properties,
+    macro_enabled,
+    macro_sheets,
     read_core_properties,
     extract_kept_parts,
     pivot_extensions,
@@ -50,7 +52,7 @@ SHEET_FORMAT_ATTRS = [
 ]
 SHEET_VIEW_ATTRS = [
     "zoomScale", "showGridLines", "showRowColHeaders", "showZeros",
-    "rightToLeft", "tabSelected", "view",
+    "rightToLeft", "tabSelected", "view", "showFormulas",
 ]
 PAGE_SETUP_ATTRS = [
     "orientation", "paperSize", "scale", "fitToWidth", "fitToHeight",
@@ -384,13 +386,17 @@ def _export_sheet(ws, ws_values, styles: StyleTable) -> dict[str, Any]:
     return sheet
 
 
+# What a name says besides its value: macro names (Excel 4.0 or VBA, with a
+# shortcut key and a function category), text shown in Excel's dialogs.
+DEFINED_NAME_ATTRS = ["comment", "hidden", "function", "vbProcedure", "xlm", "functionGroupId", "shortcutKey",
+                      "customMenu", "description", "help", "statusBar", "publishToServer", "workbookParameter"]
+
+
 def _export_defined_names(names) -> list[dict[str, Any]]:
     result = []
     for dn in names:
         data = {"name": dn.name, "value": dn.attr_text}
-        data.update(pick_attrs(dn, ["comment", "hidden"]))
-        if not data.get("hidden"):
-            data.pop("hidden", None)
+        data.update((k, v) for k, v in pick_attrs(dn, DEFINED_NAME_ATTRS).items() if v is not False)
         result.append(data)
     return result
 
@@ -565,9 +571,12 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     pivot_exts = pivot_extensions(path)
 
     sheets = []
+    macro_kinds = macro_sheets(path)
     for ws in wb.worksheets:
         ws_values = wb_values[ws.title] if wb_values is not None else None
         sheet = _export_sheet(ws, ws_values, styles)
+        if ws.title in macro_kinds:  # an Excel 4.0 macro sheet, read as a worksheet
+            sheet = {"name": sheet.pop("name"), "type": macro_kinds[ws.title], **sheet}
         sheet_images = []
         for content, extension, anchor in images.get(ws.title, []):
             name = media_name(content, extension)
@@ -657,6 +666,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         workbook["xmlElements"] = workbook_extras["xmlElements"]
     if workbook_extras["extensions"]:
         workbook["extensions"] = workbook_extras["extensions"]
+    if not is_macro and macro_enabled(path):  # with a VBA project the workbook is macro-enabled anyway
+        workbook["macroEnabled"] = True
     custom = _export_custom_properties(wb)
     if custom:
         workbook["customProperties"] = custom

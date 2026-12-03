@@ -111,6 +111,9 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
 
     for sheet in model["sheets"]:
         header = f"=== {sheet['name']}"
+        if sheet.get("type"):
+            header += " (Excel 4.0 macro sheet)" if sheet["type"] == "macrosheet" else \
+                " (Excel 4.0 international macro sheet)"
         if sheet.get("state"):
             header += f" [{sheet['state']}]"
         lines.append(header + " ===")

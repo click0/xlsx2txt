@@ -358,3 +358,47 @@ def test_pivot_cache_outside_xl(tmp_path):
     model = export_model(source)
     assert not [w for w in model["manifest"]["warnings"] if "unknown" in w]
     assert model["sheets"][0].get("pivotTables") or any(s.get("pivotTables") for s in model["sheets"])
+
+
+def test_macro_sheets(tmp_path):
+    """Excel 4.0 macro sheets are read as worksheets by openpyxl: they are
+    marked in the model and restored as macro sheets, in a macro-enabled
+    workbook, with the names that run them."""
+    from pathlib import Path
+
+    from xlsx2txt.compare import validate_model
+
+    source = Path(__file__).resolve().parent.parent / "examples" / "11-macro-sheet.xlsm"
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    assert model["workbook"]["macroEnabled"] is True
+    macro = next(s for s in model["sheets"] if s["name"] == "Macro1")
+    assert macro["type"] == "macrosheet" and macro["view"]["showFormulas"] is True
+    assert macro["cells"]["A2"]["f"].startswith("=ALERT(")
+    assert model["workbook"]["definedNames"][0] == {"name": "Greeting", "value": "Macro1!$A$2",
+                                                    "comment": "Shows a message", "xlm": True, "shortcutKey": "G"}
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        names = archive.namelist()
+        types = archive.read("[Content_Types].xml").decode()
+        rels = archive.read("xl/_rels/workbook.xml.rels").decode()
+        sheet = archive.read("xl/macrosheets/sheet1.xml").decode()
+    assert "xl/worksheets/sheet2.xml" not in names
+    assert "application/vnd.ms-excel.sheet.macroEnabled.main+xml" in types
+    assert '<Override PartName="/xl/macrosheets/sheet1.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/>' \
+        in types and "/xl/worksheets/sheet2.xml" not in types
+    assert 'Type="http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet" ' \
+           'Target="/xl/macrosheets/sheet1.xml"' in rels
+    assert sheet.startswith("<xm:macrosheet ") and sheet.endswith("</xm:macrosheet>")
+    assert diff_models(model, again, ignore_cached=True) == []
+
+    # Without macro sheets a macro-enabled workbook stays macro-enabled.
+    del macro["type"]
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert "macroEnabled.main+xml" in archive.read("[Content_Types].xml").decode()
+        assert "xl/macrosheets/sheet1.xml" not in archive.namelist()
+    assert again["workbook"]["macroEnabled"] is True
+
+    macro["type"] = "dialogsheet"
+    assert validate_model(model) == ["[Macro1] unknown sheet type 'dialogsheet'"]
