@@ -10,7 +10,7 @@ Git-friendly JSON directory layout, with full round-trip.
 - `xlsx2txt/exporter.py` — xlsx → model (plain dict)
 - `xlsx2txt/importer.py` — model → xlsx
 - `xlsx2txt/storage.py` — model ↔ directory (`manifest.json`, `data/`, `vba/`, `_verify/`)
-- `xlsx2txt/styles.py`, `drawings.py`, `shapes.py`, `pivots.py`, `vba.py` — styles, images/charts, shapes (and SmartArt), pivot tables, VBA sources
+- `xlsx2txt/styles.py`, `drawings.py`, `shapes.py`, `pivots.py`, `vba.py` — styles, images/charts, shapes (SmartArt, content add-ins), pivot tables, VBA sources
 - `xlsx2txt/extensions.py`, `threads.py` — `<extLst>` (sparklines, x14 rules, slicers/timelines with their parts), dynamic array cell metadata; threaded comments
 - `xlsx2txt/controls.py` — form and ActiveX controls, embedded (OLE) objects (`<controls>`, `<oleObjects>`, VML shapes shared with comments)
 - `xlsx2txt/richdata.py` — pictures in cells (which picture a `vm` points at; the parts are kept by `package.py`)

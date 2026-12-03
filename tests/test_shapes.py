@@ -228,7 +228,7 @@ def test_smartart_roundtrip(tmp_path):
     assert shape["text"] == "Plan\nBuild\nTest"
     kinds = {rel["type"] for rel in shape["rels"].values()}
     assert kinds == {"diagramData", "diagramLayout", "diagramQuickStyle", "diagramColors", "diagramDrawing"}
-    assert len(model["diagrams"]) == 5
+    assert len([name for name in model["diagrams"] if not name.startswith("webextension")]) == 5
 
     restored = tmp_path / "restored.xlsx"
     import_model(model, restored)
@@ -260,5 +260,47 @@ def test_smartart_with_other_links_is_reported(tmp_path):
         for name, content in parts.items():
             archive.writestr(name, content)
     model = export_model(source)
-    assert not next(s for s in model["sheets"] if s["name"] == "Process").get("shapes")
+    shapes = next(s for s in model["sheets"] if s["name"] == "Process").get("shapes")
+    assert [shape["name"] for shape in shapes] == ["Add-in 1"]
     assert "Sheet 'Process': SmartArt diagrams are not exported" in model["manifest"]["warnings"]
+
+
+def test_content_add_in(tmp_path):
+    from xlsx2txt.compare import validate_model
+    from xlsx2txt.importer import import_model
+
+    source = Path(__file__).resolve().parent.parent / "examples" / "08-shapes.xlsx"
+    with zipfile.ZipFile(source) as archive:
+        add_in = archive.read("xl/webextensions/webextension1.xml")
+    model = export_model(source)
+    shape = next(s for s in model["sheets"] if s["name"] == "Process")["shapes"][1]
+    assert shape["name"] == "Add-in 1"
+    assert [rel["type"] for rel in shape["rels"].values()] == ["webextension", "image"]
+    assert model["diagrams"][shape["rels"]["rId1"]["file"]] == add_in
+
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        names = archive.namelist()
+        assert archive.read("xl/webextensions/webextension1.xml") == add_in
+        assert "/xl/webextensions/webextension1.xml\" ContentType=\"application/vnd.ms-office.webextension+xml" \
+            in archive.read("[Content_Types].xml").decode()
+        drawing = next(n for n in names if n.startswith("xl/drawings/_rels/") and b"webextension" in archive.read(n))
+        assert "../webextensions/webextension1.xml" in archive.read(drawing).decode()
+    assert diff_models(model, export_model(restored)) == []
+
+    model["diagrams"].pop(shape["rels"]["rId1"]["file"])
+    assert validate_model(model) == [
+        f"[Process] shape 2: file not found: data/diagrams/{shape['rels']['rId1']['file']}"]
+
+    # An add-in whose part links what xlsx2txt does not keep is reported.
+    broken = tmp_path / "broken.xlsx"
+    with zipfile.ZipFile(source) as archive, zipfile.ZipFile(broken, "w") as out:
+        for name in archive.namelist():
+            out.writestr(name, archive.read(name))
+        out.writestr("xl/webextensions/_rels/webextension1.xml.rels",
+                     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship '
+                     'Id="rId1" Type="http://example.com/other" Target="other.bin"/></Relationships>')
+    model = export_model(broken)
+    assert [s["name"] for s in next(s for s in model["sheets"] if s["name"] == "Process")["shapes"]] == ["Diagram 1"]
+    assert "Sheet 'Process': Office add-ins are not exported" in model["manifest"]["warnings"]

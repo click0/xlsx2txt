@@ -49,7 +49,8 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Slicers and timelines | ✅ (`extensions` of the sheet and `workbook.json`, their parts in `data/extensions/`) |
 | Printer driver settings | ✅ (`data/printer/`, restored byte for byte) |
 | External links to other workbooks | ✅ |
-| Data connections, query tables, Power Query, the data model, XML maps, custom XML parts, the thumbnail | ✅ (kept as they are: `parts` in `workbook.json`, files in `data/parts/`) |
+| Data connections, query tables, Power Query, the data model, XML maps, custom XML parts, the thumbnail, task pane add-ins, shared-workbook revision logs | ✅ (kept as they are: `parts` in `workbook.json`, files in `data/parts/`) |
+| Office add-ins placed on a sheet (content add-ins) | ✅ (a shape in the sheet file, the add-in's part in `data/diagrams/`) |
 
 ## Installation
 
@@ -142,9 +143,9 @@ report/
 │   ├── printer/            # Printer driver settings of sheets (binary)
 │   ├── richData/           # Pictures in cells, rich data types (XML)
 │   ├── embeddings/         # Embedded objects (OLE), named by content hash
-│   ├── diagrams/           # SmartArt diagrams (data, layout, style, colors, drawing)
+│   ├── diagrams/           # SmartArt diagrams (data, layout, style, colors, drawing), content add-ins
 │   ├── extensions/         # Slicers, timelines and their caches
-│   ├── parts/              # Data connections, queries, Power Query, data model, XML maps
+│   ├── parts/              # Data connections, queries, Power Query, data model, XML maps, add-ins, revisions
 │   └── metadata.xml        # Cell metadata (dynamic arrays, pictures in cells)
 ├── vba/                    # VBA project (for .xlsm)
 │   ├── xl/vbaProject.bin
@@ -216,9 +217,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Limitations
 
-- Not exported: Office add-ins (task panes, content add-ins) and parts
-  xlsx2txt does not know (for example shared-workbook revision logs).
-  `export` and `info` warn about each of them, so nothing is lost silently.
+- Not exported: parts xlsx2txt does not know. `export` and `info` warn
+  about each of them, so nothing is lost silently.
 - VBA is restored from the binary `vbaProject.bin`. The sources in
   `vba/modules/` are extracted for review and diffs only (install the `vba`
   extra: `pip install xlsx2txt[vba]`); editing them does not change the macros.

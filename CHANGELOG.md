@@ -6,6 +6,20 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Added
+- Office add-ins are kept: add-ins in a task pane with the package's parts
+  (`parts` in `workbook.json`, `data/parts/`), add-ins placed on a sheet as
+  shapes with their part in `data/diagrams/` and the picture shown by
+  applications without them. `cat` marks them. Examples 06 and 08 have one.
+- Shared-workbook revision logs (revision headers, logs, user names) are kept
+  as they are with the workbook's parts.
+- Kept parts keep the relationship ids they use to name the parts they link
+  (a revision header names its log by it).
+
+Checked on the 9 workbooks with add-ins or revision logs in the POI,
+ClosedXML and Open-XML-SDK test files: parts restored byte for byte, no
+warning, no difference after a round-trip.
+
 ## [0.9.4] - 2026-12-03
 
 ### Added

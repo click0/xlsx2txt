@@ -30,7 +30,7 @@ from xlsx2txt.drawings import CHART_RELS, media_name
 from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
 from xlsx2txt.shapes import (
     DIAGRAM_KINDS,
-    DIAGRAM_URI,
+    WEBEXTENSION_URI,
     EMPTY_DRAWING,
     add_to_drawing,
     classify,
@@ -334,12 +334,15 @@ _RELATIONSHIPS_EMPTY = (
 )
 
 
-def _add_relationship(rels_xml: str, rel_type: str, target: str, external: bool = False) -> tuple[str, str]:
+def _add_relationship(rels_xml: str, rel_type: str, target: str, external: bool = False,
+                      rel_id: str | None = None) -> tuple[str, str]:
+    """Add a relationship; ``rel_id``: the id wanted (when it is free)."""
     used = set(re.findall(r'\bId="([^"]+)"', rels_xml))
-    number = 1
-    while f"rId{number}" in used:
-        number += 1
-    rel_id = f"rId{number}"
+    if rel_id is None or rel_id in used:
+        number = 1
+        while f"rId{number}" in used:
+            number += 1
+        rel_id = f"rId{number}"
     mode = ' TargetMode="External"' if external else ""
     element = f'<Relationship Id="{rel_id}" Type="{rel_type}" Target="{html.escape(target)}"{mode}/>'
     return rels_xml.replace("</Relationships>", element + "</Relationships>", 1), rel_id
@@ -449,7 +452,8 @@ def _add_diagram_part(parts, rel: dict, diagrams: dict[str, bytes], media: dict[
     _, stem, content_type = DIAGRAM_KINDS[rel["type"]]
     if rel["file"] not in diagrams:
         raise ValueError(f"Sheet '{sheet_name}': missing file diagrams/{rel['file']} of a SmartArt diagram")
-    part = _free_part(parts, f"xl/diagrams/{stem}{{}}.xml")
+    folder = "webextensions" if rel["type"] == "webextension" else "diagrams"
+    part = _free_part(parts, f"xl/{folder}/{stem}{{}}.xml")
     parts[part] = diagrams[rel["file"]]
     _add_override(parts, part, content_type)
     pictures = rel.get("rels") or {}
@@ -1451,6 +1455,20 @@ _LOST_PARTS = [
 ]
 
 _SMART_ART = re.compile(r"<(?:\w+:)?graphicData\b[^>]*uri=\"http://schemas\.openxmlformats\.org/drawingml/2006/diagram\"")
+_ADD_IN = re.compile(r"<(?:\w+:)?graphicData\b[^>]*uri=\"" + re.escape(WEBEXTENSION_URI) + "\"")
+WEBEXTENSION_REL = "http://schemas.microsoft.com/office/2011/relationships/webextension"
+
+
+def _drawing_add_ins(archive: zipfile.ZipFile, names: list[str]) -> set[str]:
+    """The content add-in parts drawings link (their frames say whether they are kept)."""
+    result = set()
+    for rels_path in names:
+        if re.fullmatch(r"xl/drawings/_rels/[^/]+\.rels", rels_path):
+            drawing = "xl/drawings/" + rels_path.rsplit("/", 1)[1][:-5]
+            for rel in _rels_of(archive, set(names), rels_path, drawing):
+                if rel["type"] == WEBEXTENSION_REL and not rel.get("external"):
+                    result.add(rel["part"])
+    return result
 
 
 def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = frozenset()) -> list[str]:
@@ -1483,7 +1501,7 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                 ole, _, _, ole_parts = _ole_objects(archive, set(names), sheet_path, xml)
                 sheet_controls[sheet_name] = (form, ole)
                 kept_parts = set(kept_parts) | parts | ole_parts
-        kept_parts = set(kept_parts) | linked
+        kept_parts = set(kept_parts) | linked | _drawing_add_ins(archive, names)
         lost = Counter()
         unknown = []
         for name in names:
@@ -1529,35 +1547,42 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             for name in elements.read(xml, elements.SHEET_KEPT)[1]:
                 warnings.append(f"Sheet '{sheet_name}': <{name}> refers to other parts and is not exported")
             shapes = 0
-            smart_art = False
+            smart_art = add_ins = False
             for drawing_path in drawings.get(sheet_name, []):
                 drawing = archive.read(drawing_path).decode("utf-8", errors="replace")
                 if is_worksheet:
                     control_ids = _control_ids(*sheet_controls.get(sheet_name, ()))
                     found, lost, _ = _drawing_shapes(archive, set(names), drawing_path, control_ids, {})
                     shapes += lost
-                    kept = sum(1 for shape in found if DIAGRAM_URI in shape["xml"])
+                    kept = sum(1 for shape in found if _SMART_ART.search(shape["xml"]))
                     smart_art = smart_art or kept < len(_SMART_ART.findall(drawing))
+                    kept = sum(1 for shape in found if _ADD_IN.search(shape["xml"]))
+                    add_ins = add_ins or kept < len(_ADD_IN.findall(drawing))
                 else:
                     shapes += sum(1 for child in drawing_children(drawing)[1] if classify(child) != "diagram"
                                   and classify(child))
                     smart_art = smart_art or bool(_SMART_ART.search(drawing))
+                    add_ins = add_ins or bool(_ADD_IN.search(drawing))
             if shapes:
                 what = "form control(s) or shape(s) with unsupported links" if is_worksheet else "shape(s)"
                 warnings.append(f"Sheet '{sheet_name}': {shapes} {what} are not exported")
             if smart_art:
                 warnings.append(f"Sheet '{sheet_name}': SmartArt diagrams are not exported")
+            if add_ins:
+                warnings.append(f"Sheet '{sheet_name}': Office add-ins are not exported")
     return warnings
 
 
 # ---------------------------------------------------------------------------
 # Parts kept as they are: data connections, query tables, Power Query
-# (customXml), XML maps, the data model, the thumbnail
+# (customXml), XML maps, the data model, the thumbnail, task pane add-ins,
+# shared-workbook revision logs
 # ---------------------------------------------------------------------------
 
 # Relationship types (last segment) kept with everything they link, per owner.
-PACKAGE_KEPT = {"thumbnail", "customXml"}
-WORKBOOK_KEPT = {"connections", "customXml", "xmlMaps", "powerPivotData", "volatileDependencies"}
+PACKAGE_KEPT = {"thumbnail", "customXml", "webextensiontaskpanes"}
+WORKBOOK_KEPT = {"connections", "customXml", "xmlMaps", "powerPivotData", "volatileDependencies",
+                 "revisionHeaders", "usernames"}
 TABLE_KEPT = {"queryTable"}
 _PART_STEM = re.compile(r"\d*(\.\w+)$")
 
@@ -1636,13 +1661,14 @@ def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[di
 
 
 def _write_tree(parts, owner_rels: str, owner_base: str, entry: dict, store: dict[str, bytes],
-                written: dict[str, str]) -> None:
+                written: dict[str, str], rel_id: str | None = None) -> None:
     """Write a kept part (and what it links) and link it from its owner;
     ``written``: parts already written (a custom XML part can be linked from
-    both the package and the workbook)."""
+    both the package and the workbook); ``rel_id``: the relationship's id in
+    the owner (kept parts name the parts they link by it)."""
     rels_xml = parts[owner_rels].decode("utf-8") if owner_rels in parts else _RELATIONSHIPS_EMPTY
     if entry.get("external"):
-        rels_xml, _ = _add_relationship(rels_xml, entry["type"], entry["target"], external=True)
+        rels_xml, _ = _add_relationship(rels_xml, entry["type"], entry["target"], external=True, rel_id=rel_id)
         parts[owner_rels] = rels_xml.encode("utf-8")
         return
     if entry["file"] not in store:
@@ -1657,11 +1683,11 @@ def _write_tree(parts, owner_rels: str, owner_base: str, entry: dict, store: dic
         parts[part] = store[entry["file"]]
         if entry.get("contentType"):
             _add_override(parts, part, entry["contentType"])
-        for child in (entry.get("rels") or {}).values():
-            _write_tree(parts, get_rels_path(part), part, child, store, written)
+        for child_id, child in (entry.get("rels") or {}).items():
+            _write_tree(parts, get_rels_path(part), part, child, store, written, child_id)
     target = posixpath.relpath(part, posixpath.dirname(owner_base)) if owner_base else part
     rels_xml = parts[owner_rels].decode("utf-8") if owner_rels in parts else _RELATIONSHIPS_EMPTY
-    rels_xml, _ = _add_relationship(rels_xml, entry["type"], target)
+    rels_xml, _ = _add_relationship(rels_xml, entry["type"], target, rel_id=rel_id)
     parts[owner_rels] = rels_xml.encode("utf-8")
 
 

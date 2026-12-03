@@ -736,7 +736,31 @@ WEB_QUERY_FILES = {
         'ds:uri="http://schemas.openxmlformats.org/officeDocument/2006/bibliography"/></ds:schemaRefs>'
         "</ds:datastoreItem>").encode(),
 }
+_WE_NS = "http://schemas.microsoft.com/office/webextensions/webextension/2010/11"
+_WE_REL = "http://schemas.microsoft.com/office/2011/relationships"
+
+
+def _webextension(guid: str, store_id: str) -> bytes:
+    """An Office add-in's part: which add-in (a made-up store id) and its settings."""
+    return (f'{_XML_DECL}<we:webextension xmlns:we="{_WE_NS}" id="{guid}"><we:reference id="{store_id}" '
+            'version="1.0.0.0" store="en-US" storeType="OMEX"/><we:alternateReferences/><we:properties>'
+            '<we:property name="theme" value="&quot;light&quot;"/></we:properties><we:bindings/>'
+            f'<we:snapshot xmlns:r="{_OFFICE_RELS}"/></we:webextension>').encode()
+
+
+WEB_QUERY_FILES["taskpanes.xml"] = (
+    f'{_XML_DECL}<wetp:taskpanes xmlns:wetp="http://schemas.microsoft.com/office/webextensions/taskpanes/2010/11">'
+    '<wetp:taskpane dockstate="right" visibility="1" width="350" row="4"><wetp:webextensionref '
+    f'xmlns:r="{_OFFICE_RELS}" r:id="rId1"/></wetp:taskpane></wetp:taskpanes>').encode()
+WEB_QUERY_FILES["webextension.xml"] = _webextension("{5D7A2C1B-8E4F-4A6B-9C3D-2E1F0A9B8C7D}", "wa000000001")
 WEB_QUERY_PARTS = {
+    "package": [
+        {"type": f"{_WE_REL}/webextensiontaskpanes", "file": "taskpanes.xml", "part": "xl/webextensions/taskpanes.xml",
+         "contentType": "application/vnd.ms-office.webextensiontaskpanes+xml",
+         "rels": {"rId1": {"type": f"{_WE_REL}/webextension", "file": "webextension.xml",
+                           "part": "xl/webextensions/webextension1.xml",
+                           "contentType": "application/vnd.ms-office.webextension+xml"}}},
+    ],
     "workbook": [
         {"type": f"{_OFFICE_RELS}/connections", "file": "connections.xml", "part": "xl/connections.xml",
          "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"},
@@ -759,8 +783,9 @@ def workbook_features() -> tuple[Workbook, dict]:
     page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
     very hidden sheets, a sheet-scoped name, an editable range with its own
     password, a custom view, a sheet background picture, a logo in the page
-    header, "open as read-only" recommended and a web query (data
-    connection, query table, custom XML part)."""
+    header, "open as read-only" recommended, a web query (data
+    connection, query table, custom XML part) and an Office add-in in a task
+    pane."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"
@@ -1281,6 +1306,23 @@ def _smartart() -> tuple[str, dict, dict]:
     return frame, rels, {name: xml.encode() for name, xml in parts.items()}
 
 
+def _content_add_in() -> dict:
+    """An Office add-in placed on the sheet, with the picture shown by
+    applications that do not run add-ins."""
+    frame = _anchor((1, 10), (8, 20), (
+        f'<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        f'<mc:Choice xmlns:we="{_WE_NS}" Requires="we"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr>'
+        '<xdr:cNvPr id="3" name="Add-in 1"/><xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/>'
+        '</xdr:cNvGraphicFramePr></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
+        f'</xdr:xfrm><a:graphic><a:graphicData uri="{_WE_NS}"><we:webextensionref r:id="rId1"/></a:graphicData>'
+        '</a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="3" '
+        'name="Add-in 1"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId2"/><a:stretch>'
+        '<a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+        "</xdr:spPr></xdr:pic></mc:Fallback></mc:AlternateContent>"))
+    return {"xml": frame, "rels": {"rId1": {"type": "webextension", "file": "webextension.xml"},
+                                   "rId2": {"type": "image", "file": "add-in.png"}}}
+
+
 def _docx(text: str) -> bytes:
     """A minimal Word document (to embed as an object)."""
     buffer = io.BytesIO()
@@ -1341,7 +1383,8 @@ def shapes() -> tuple[Workbook, dict]:
     shape with a shadow and a callout layered between a chart and a picture.
     Sheet "Form": form controls (check box, drop-down list, button), an
     ActiveX check box and an embedded Word document next to a comment, which
-    shares their VML drawing. Sheet "Process": a SmartArt diagram."""
+    shares their VML drawing. Sheet "Process": a SmartArt diagram and an
+    Office add-in."""
     wb = _new_workbook("Shapes")
     ws = wb.active
     ws.title = "Diagram"
@@ -1368,8 +1411,11 @@ def shapes() -> tuple[Workbook, dict]:
     form["A10"] = "Minutes (embedded Word document)"
     wb.create_sheet("Process")["A1"] = "A SmartArt diagram"
     frame, frame_rels, diagrams = _smartart()
-    return wb, {"shapes": dict(SHAPES, Process=[{"xml": frame, "rels": frame_rels}]), "diagrams": diagrams,
+    diagrams["webextension.xml"] = _webextension("{0B6E3F2A-7C1D-4E5F-8A9B-3C2D1E0F4A5B}", "wa000000002")
+    return wb, {"shapes": dict(SHAPES, Process=[{"xml": frame, "rels": frame_rels}, _content_add_in()]),
+                "diagrams": diagrams,
                 "media": {"fill.png": _png((237, 125, 49), (16, 16)),
+                          "add-in.png": _png((255, 255, 255), (160, 120)),
                                             "minutes.png": _png((68, 114, 196), (96, 75)),
                                             "activex.png": _png((240, 240, 240), (128, 24))},
                 "form_controls": {"Form": _form_controls()},

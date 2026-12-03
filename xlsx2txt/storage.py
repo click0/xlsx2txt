@@ -14,7 +14,7 @@ Layout::
     data/charts/*                  (optional, chart styles, colors, shapes, embedded data)
     data/richData/*.xml            (optional, pictures in cells and rich data types)
     data/embeddings/object_<hash>.<ext> (optional, embedded objects, OLE)
-    data/diagrams/*.xml            (optional, SmartArt diagrams)
+    data/diagrams/*.xml            (optional, SmartArt diagrams, content add-ins)
     data/extensions/*.xml          (optional, slicers, timelines and their caches)
     data/parts/*                   (optional, data connections, queries, Power Query, XML maps, data model)
     data/printer/printer_<hash>.bin (optional, printer driver settings)
