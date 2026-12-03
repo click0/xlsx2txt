@@ -282,3 +282,79 @@ def test_shared_workbook_revision_log(tmp_path):
         assert 'Id="rId7"' in archive.read("xl/revisions/_rels/revisionHeaders.xml.rels").decode()
         assert "revisionLog+xml" in archive.read("[Content_Types].xml").decode()
     assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_core_properties_elsewhere_and_sensitivity_label(tmp_path):
+    """System.IO.Packaging stores the document properties in a .psmdcp part
+    (ClosedXML, 161 test files); a sensitivity label is kept as it is."""
+    source = tmp_path / "psmdcp.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.save(source)
+    core = ("﻿<?xml version=\"1.0\" encoding=\"utf-8\"?><coreProperties "
+            'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" '
+            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            'xmlns="http://schemas.openxmlformats.org/package/2006/metadata/core-properties">'
+            "<dc:title>Report</dc:title><dc:description>Made by a tool</dc:description>"
+            '<dcterms:created xsi:type="dcterms:W3CDTF">2024-05-10T16:56:16.1872015Z</dcterms:created>'
+            "</coreProperties>")
+    label = ('<clbl:labelList xmlns:clbl="http://schemas.microsoft.com/office/2020/mipLabelMetadata"><clbl:label '
+             'id="{00000000-0000-0000-0000-000000000001}" enabled="1" method="Standard" '
+             'siteId="{00000000-0000-0000-0000-000000000002}" removed="0"/></clbl:labelList>')
+    _rewrite(source, {
+        "docProps/core.xml": lambda _: None,
+        "package/services/metadata/core-properties/0a1b2c.psmdcp": lambda _: core,
+        "docMetadata/LabelInfo.xml": lambda _: label,
+        "_rels/.rels": lambda xml: re.sub(
+            r'<Relationship [^>]*Target="/?docProps/core.xml"[^>]*/>',
+            '<Relationship Id="rId8" Type="http://schemas.openxmlformats.org/package/2006/relationships/meatadata/'
+            'core-properties" Target="/package/services/metadata/core-properties/0a1b2c.psmdcp"/>', xml)
+        .replace("</Relationships>", '<Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2020/02/'
+                 'relationships/classificationlabels" Target="docMetadata/LabelInfo.xml"/></Relationships>'),
+        "[Content_Types].xml": lambda xml: re.sub(r'<Override PartName="/docProps/core.xml"[^>]*/>', "", xml)
+        .replace("</Types>", '<Default Extension="psmdcp" ContentType="application/vnd.openxmlformats-package.'
+                 'core-properties+xml"/><Override PartName="/docMetadata/LabelInfo.xml" ContentType="application/'
+                 'vnd.ms-office.classificationlabels+xml"/></Types>'),
+    })
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    assert model["workbook"]["properties"] == {"title": "Report", "description": "Made by a tool",
+                                               "created": "2024-05-10T16:56:16"}
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert archive.read("docMetadata/LabelInfo.xml").decode() == label
+        assert "classificationlabels+xml" in archive.read("[Content_Types].xml").decode()
+    assert again["workbook"]["properties"] == model["workbook"]["properties"]
+    assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_pivot_cache_outside_xl(tmp_path):
+    """ClosedXML puts pivot caches in /pivotCache/: they are exported with the
+    pivot tables, nothing to warn about."""
+    from pathlib import Path
+
+    source = tmp_path / "pivot.xlsx"
+    with zipfile.ZipFile(Path(__file__).resolve().parent.parent / "examples" / "07-pivot-table.xlsx") as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    moved = {}
+    for name in list(parts):
+        if name.startswith("xl/pivotCache/"):
+            moved[name] = name[3:]
+            parts[name[3:]] = parts.pop(name)
+    for name in list(parts):
+        if name.endswith(".rels") or name == "[Content_Types].xml":
+            text = parts[name].decode()
+            for old, new in moved.items():
+                text = text.replace(f"/{old}", f"/{new}")
+                if name == "xl/_rels/workbook.xml.rels":
+                    text = text.replace(f'"{old[3:]}"', f'"/{new}"')
+                if name.startswith("xl/pivotTables/_rels/"):
+                    text = text.replace(f'"../{old[3:]}"', f'"/{new}"')
+            parts[name] = text.encode()
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    assert any(n.startswith("pivotCache/") for n in zipfile.ZipFile(source).namelist())
+    model = export_model(source)
+    assert not [w for w in model["manifest"]["warnings"] if "unknown" in w]
+    assert model["sheets"][0].get("pivotTables") or any(s.get("pivotTables") for s in model["sheets"])

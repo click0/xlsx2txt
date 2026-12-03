@@ -8,10 +8,12 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 from openpyxl import load_workbook
 from openpyxl.cell.cell import Cell as OpenpyxlCell, MergedCell
 from openpyxl.cell.rich_text import CellRichText
+from openpyxl.packaging.core import DocumentProperties
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.xml.functions import tostring
@@ -20,6 +22,7 @@ from xlsx2txt import __version__
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import (
     core_properties,
+    read_core_properties,
     extract_kept_parts,
     pivot_extensions,
     sheet_ids,
@@ -516,6 +519,16 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     with _warnings.catch_warnings():
         _warnings.simplefilter("ignore")
         wb_values = load_workbook(BytesIO(content), data_only=True) if cached_values else None
+    core = read_core_properties(path)
+    if core is not None:  # openpyxl reads only docProps/core.xml
+        try:
+            wb.properties = DocumentProperties.from_tree(ElementTree.fromstring(core))
+        except (ElementTree.ParseError, TypeError, ValueError):
+            pass
+    for name in ("created", "modified", "lastPrinted"):  # written back in whole seconds
+        value = getattr(wb.properties, name, None)
+        if isinstance(value, datetime.datetime) and value.microsecond:
+            setattr(wb.properties, name, value.replace(microsecond=0))
     # Worksheet extensions and EMF/WMF pictures are kept by xlsx2txt; what is
     # not is reported by unsupported_warnings().
     openpyxl_warnings = list(dict.fromkeys(

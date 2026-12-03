@@ -12,13 +12,22 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   shapes with their part in `data/diagrams/` and the picture shown by
   applications without them. `cat` marks them. Examples 06 and 08 have one.
 - Shared-workbook revision logs (revision headers, logs, user names) are kept
-  as they are with the workbook's parts.
+  as they are with the workbook's parts. Checked with the add-ins on the 9
+  workbooks that have them in the POI, ClosedXML and Open-XML-SDK test files:
+  parts restored byte for byte, no warning, no difference after a round-trip.
 - Kept parts keep the relationship ids they use to name the parts they link
   (a revision header names its log by it).
+- Sensitivity labels (Microsoft Purview, `docMetadata/LabelInfo.xml`) are
+  kept as they are with the package's parts.
 
-Checked on the 9 workbooks with add-ins or revision logs in the POI,
-ClosedXML and Open-XML-SDK test files: parts restored byte for byte, no
-warning, no difference after a round-trip.
+### Fixed
+- Document properties stored elsewhere than `docProps/core.xml` (System.IO.
+  Packaging, used by ClosedXML and others, writes them to
+  `package/services/metadata/core-properties/*.psmdcp`) were lost with an
+  "unknown part" warning; 161 of the test files have them. Dates with
+  fractions of a second are exported in whole seconds, as they are restored.
+- Pivot caches stored outside `xl/` (ClosedXML) were reported as unknown
+  parts although they are exported with the pivot tables.
 
 ## [0.9.4] - 2026-12-03
 
