@@ -263,13 +263,18 @@ def _extension_keeper(archive: zipfile.ZipFile, names: set[str], owner: str, sto
 LINKED_ELEMENTS = {"customProperties"}
 
 
-def _linked_elements(sheet_xml: str, keep) -> list[dict]:
-    """``[{"xml", "parts"}]`` of the worksheet elements in LINKED_ELEMENTS
+# A dialog sheet's dialog is its legacy drawing (VML shapes: the frame and
+# its controls).
+DIALOG_LINKED_ELEMENTS = LINKED_ELEMENTS | {"legacyDrawing"}
+
+
+def _linked_elements(sheet_xml: str, keep, names: set[str] = LINKED_ELEMENTS) -> list[dict]:
+    """``[{"xml", "parts"}]`` of the worksheet elements in ``names``
     whose parts can be kept (see _extension_keeper)."""
     root, children = split_children(sheet_xml)
     result = []
     for child in children:
-        if local_name(child) in LINKED_ELEMENTS:
+        if local_name(child) in names:
             linked = keep(child)
             if linked is not None:
                 result.append({"xml": self_contained(child, root), "parts": linked})
@@ -1031,7 +1036,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   kept_parts: dict[str, list[dict]] | None = None,
                   part_files: dict[str, bytes] | None = None,
                   linked_elements: dict[str, list[dict]] | None = None,
-                  macro_sheet_kinds: dict[str, str] | None = None,
+                  sheet_kinds: dict[str, str] | None = None,
                   macro_enabled_workbook: bool = False) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
@@ -1068,8 +1073,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     the thumbnail) by owner, with ``part_files``, their content;
     ``linked_elements``: ``{sheet name: [{"xml", "parts"}]}`` worksheet
     elements kept with the parts they refer to (``extension_parts``);
-    ``macro_sheet_kinds``: ``{sheet name: "macrosheet"/"intlMacrosheet"}``
-    Excel 4.0 macro sheets (written as worksheets by openpyxl);
+    ``sheet_kinds``: ``{sheet name: "macrosheet"/"intlMacrosheet"/"dialogsheet"}``
+    Excel 4.0 macro sheets and Excel 5 dialog sheets (written as worksheets
+    by openpyxl);
     ``macro_enabled_workbook``: store the workbook as macro-enabled without a
     VBA project.
     """
@@ -1078,7 +1084,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
-             macro_sheet_kinds, macro_enabled_workbook]
+             sheet_kinds, macro_enabled_workbook]
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
         return
     path = Path(path)
@@ -1116,8 +1122,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
         _pivot_caches(parts)
     _add_pivot_extensions(parts, sheet_paths, pivot_extensions or {})
     # Last: the sheets move to other parts.
-    if macro_sheet_kinds or macro_enabled_workbook:
-        _macro_sheets(parts, sheet_paths, macro_sheet_kinds or {}, macro_enabled_workbook)
+    if sheet_kinds or macro_enabled_workbook:
+        _sheet_kinds(parts, sheet_paths, sheet_kinds or {}, macro_enabled_workbook)
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target_zip:
         # [Content_Types].xml first, as Office writes it.
@@ -1176,12 +1182,13 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         for sheet_name, sheet_path in _sheet_paths(archive).items():
-            if sheet_path not in names or not sheet_path.startswith("xl/worksheets/"):
+            if sheet_path not in names or not sheet_path.startswith(("xl/worksheets/", "xl/dialogsheets/")):
                 continue
             sheet_xml = archive.read(sheet_path).decode("utf-8")
             keep = _extension_keeper(archive, names, sheet_path, store, set())
             exts, ids, _ = extensions.read_sheet(sheet_xml, keep)
-            linked_elements = _linked_elements(sheet_xml, keep)
+            dialog = sheet_path.startswith("xl/dialogsheets/")
+            linked_elements = _linked_elements(sheet_xml, keep, DIALOG_LINKED_ELEMENTS if dialog else LINKED_ELEMENTS)
             records = []
             rels_path = get_rels_path(sheet_path)
             if rels_path in names:
@@ -1464,7 +1471,7 @@ def extract_rich_data(path) -> tuple[list[dict] | None, dict[str, bytes], set[st
 _KNOWN_PARTS = re.compile(
     r"^(\[Content_Types\]\.xml|_rels/\.rels|docProps/(core|app|custom)\.xml"
     r"|xl/(workbook\.xml|_rels/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml"
-    r"|theme/.*|worksheets/.*|chartsheets/.*|macrosheets/.*|drawings/.*|diagrams/.*|comments\d*\.xml|comments/.*|media/.*|charts/.*"
+    r"|theme/.*|worksheets/.*|chartsheets/.*|macrosheets/.*|dialogsheets/.*|drawings/.*|diagrams/.*|comments\d*\.xml|comments/.*|media/.*|charts/.*"
     r"|tables/.*|pivotTables/.*|pivotCache/.*|externalLinks/.*|printerSettings/.*"
     r"|threadedComments/.*|persons/.*"
     r"|vbaProject\.bin|vbaProjectSignature.*\.bin|_rels/vbaProject\.bin\.rels))$"
@@ -1540,6 +1547,9 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                     keep = _extension_keeper(archive, set(names), sheet_path, {}, linked)
                     extensions.read_sheet(xml, keep)
                     _linked_elements(xml, keep)
+                elif sheet_path.startswith("xl/dialogsheets/"):
+                    _linked_elements(xml, _extension_keeper(archive, set(names), sheet_path, {}, linked),
+                                     DIALOG_LINKED_ELEMENTS)
                 form, parts = _form_controls(archive, set(names), sheet_path, xml)
                 ole, _, _, ole_parts = _ole_objects(archive, set(names), sheet_path, xml)
                 sheet_controls[sheet_name] = (form, ole)
@@ -1584,6 +1594,9 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             kept = set()
             if is_worksheet and _linked_elements(xml, _extension_keeper(archive, set(names), sheet_path, {}, set())):
                 kept.add("customProperties")
+            if sheet_path.startswith("xl/dialogsheets/"):
+                kept.update(local_name(e["xml"]) for e in _linked_elements(
+                    xml, _extension_keeper(archive, set(names), sheet_path, {}, set()), DIALOG_LINKED_ELEMENTS))
             if is_worksheet and _background(archive, set(names), sheet_path, xml):
                 kept.add("picture")
             if is_worksheet and _header_footer_pictures(archive, set(names), sheet_path, xml):
@@ -1623,27 +1636,38 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
 # Excel 4.0 macro sheets: openpyxl reads them as worksheets
 # ---------------------------------------------------------------------------
 
-MACRO_SHEETS = {
+# Sheets openpyxl reads as worksheets: {kind: (relationship type, content
+# type, folder, root element)}.
+SHEET_KINDS = {
     "macrosheet": ("http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet",
-                   "application/vnd.ms-excel.macrosheet+xml"),
+                   "application/vnd.ms-excel.macrosheet+xml", "macrosheets", "xm:macrosheet"),
     "intlMacrosheet": ("http://schemas.microsoft.com/office/2006/relationships/xlIntlMacrosheet",
-                       "application/vnd.ms-excel.intlmacrosheet+xml"),
+                       "application/vnd.ms-excel.intlmacrosheet+xml", "macrosheets", "xm:macrosheet"),
+    "dialogsheet": (f"{REL_NS}/dialogsheet", "application/vnd.openxmlformats-officedocument.spreadsheetml."
+                    "dialogsheet+xml", "dialogsheets", "dialogsheet"),
 }
-_MACRO_KINDS = {rel_type: kind for kind, (rel_type, _) in MACRO_SHEETS.items()}
+MACRO_SHEETS = {"macrosheet", "intlMacrosheet"}
+_SHEET_KINDS = {values[0]: kind for kind, values in SHEET_KINDS.items()}
+# What a dialog sheet may hold (CT_Dialogsheet): openpyxl writes cells and a
+# dimension for every sheet.
+_DIALOG_CHILDREN = {"sheetPr", "sheetViews", "sheetFormatPr", "sheetProtection", "customSheetViews",
+                    "printOptions", "pageMargins", "pageSetup", "headerFooter", "drawing", "legacyDrawing",
+                    "legacyDrawingHF", "drawingHF", "oleObjects", "controls", "extLst"}
 MACRO_ENABLED_MAIN = "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
 _WORKBOOK_MAIN = re.compile(r"application/vnd\.openxmlformats-officedocument\.spreadsheetml\.(sheet|template)"
                             r"\.main\+xml")
 XM_NS = "http://schemas.microsoft.com/office/excel/2006/main"
 
 
-def macro_sheets(path) -> dict[str, str]:
-    """``{sheet name: "macrosheet" / "intlMacrosheet"}``."""
+def sheet_kinds(path) -> dict[str, str]:
+    """``{sheet name: "macrosheet" / "intlMacrosheet" / "dialogsheet"}`` of
+    the sheets that are not worksheets (openpyxl reads them as such)."""
     with zipfile.ZipFile(path) as archive:
         if "xl/workbook.xml" not in archive.namelist():
             return {}
         parser = WorkbookParser(archive, "xl/workbook.xml")
         parser.parse()
-        return {sheet.name: _MACRO_KINDS[rel.Type] for sheet, rel in parser.find_sheets() if rel.Type in _MACRO_KINDS}
+        return {sheet.name: _SHEET_KINDS[rel.Type] for sheet, rel in parser.find_sheets() if rel.Type in _SHEET_KINDS}
 
 
 def macro_enabled(path) -> bool:
@@ -1652,12 +1676,12 @@ def macro_enabled(path) -> bool:
         return _content_types(archive).get("xl/workbook.xml", "").startswith("application/vnd.ms-excel.")
 
 
-def _macro_sheets(parts, sheet_paths: dict[str, str], kinds: dict[str, str], enabled: bool) -> None:
-    """Turn the worksheets openpyxl wrote for macro sheets back into macro
-    sheets; ``enabled``: store the workbook as macro-enabled (macro sheets
-    need it; a VBA project makes openpyxl do it)."""
+def _sheet_kinds(parts, sheet_paths: dict[str, str], kinds: dict[str, str], enabled: bool) -> None:
+    """Turn the worksheets openpyxl wrote for macro and dialog sheets back
+    into what they were; ``enabled``: store the workbook as macro-enabled
+    (macro sheets need it; a VBA project makes openpyxl do it)."""
     types = parts["[Content_Types].xml"].decode("utf-8")
-    if enabled or kinds:
+    if enabled or set(kinds.values()) & MACRO_SHEETS:
         types = _WORKBOOK_MAIN.sub(lambda m: MACRO_ENABLED_MAIN if m.group(1) == "sheet"
                                    else "application/vnd.ms-excel.template.macroEnabled.main+xml", types)
     workbook_rels = "xl/_rels/workbook.xml.rels"
@@ -1665,16 +1689,20 @@ def _macro_sheets(parts, sheet_paths: dict[str, str], kinds: dict[str, str], ena
     for name, kind in sorted(kinds.items()):
         old = sheet_paths.get(name)
         if old is None or old not in parts:
-            raise ValueError(f"no sheet named {name!r} for a macro sheet")
-        rel_type, content_type = MACRO_SHEETS[kind]
-        new = _free_part(parts, "xl/macrosheets/sheet{}.xml")
+            raise ValueError(f"no sheet named {name!r} for a {kind}")
+        rel_type, content_type, folder, element = SHEET_KINDS[kind]
+        new = _free_part(parts, f"xl/{folder}/sheet{{}}.xml")
         xml = parts.pop(old).decode("utf-8")
+        if kind == "dialogsheet":
+            root, children = split_children(xml)
+            kept = [child for child in children if local_name(child) in _DIALOG_CHILDREN]
+            xml = xml[:xml.index(root) + len(root)] + "".join(kept) + "</worksheet>"
         root = re.search(r"<worksheet\b[^>]*>", xml)
-        tag = root.group(0).replace("<worksheet", "<xm:macrosheet", 1)
-        if "xmlns:xm=" not in tag:
-            tag = tag.replace("<xm:macrosheet", f'<xm:macrosheet xmlns:xm="{XM_NS}"', 1)
+        tag = root.group(0).replace("<worksheet", f"<{element}", 1)
+        if element.startswith("xm:") and "xmlns:xm=" not in tag:
+            tag = tag.replace(f"<{element}", f'<{element} xmlns:xm="{XM_NS}"', 1)
         xml = xml[:root.start()] + tag + xml[root.end():]
-        xml = re.sub(r"</worksheet>\s*$", "</xm:macrosheet>", xml)
+        xml = re.sub(r"</worksheet>\s*$", f"</{element}>", xml)
         parts[new] = xml.encode("utf-8")
         if get_rels_path(old) in parts:  # same depth under xl/: the targets stay valid
             parts[get_rels_path(new)] = parts.pop(get_rels_path(old))

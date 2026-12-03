@@ -502,7 +502,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         absent_properties=[name for name in ("created", "modified")
                            if name not in model["workbook"].get("properties", {})],
         rich_data_files=model.get("richData") or {},
-        macro_sheet_kinds={s["name"]: s["type"] for s in model["sheets"] if s.get("type")},
+        sheet_kinds={s["name"]: s["type"] for s in model["sheets"] if s.get("type")},
         macro_enabled_workbook=bool(model["workbook"].get("macroEnabled")),
     )
     return output

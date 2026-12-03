@@ -32,6 +32,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Data validation | ✅ |
 | VBA macros (.xlsm) | ✅ (binary `vbaProject.bin` preserved, source code in `vba/modules/` for review) |
 | Excel 4.0 macro sheets (XLM) | ✅ (a sheet file with `"type": "macrosheet"`: the macros are cells with formulas) |
+| Excel 5 dialog sheets | ✅ (a sheet file with `"type": "dialogsheet"`, the dialog's VML drawing in `data/extensions/`; `cat` lists its controls) |
 | Rich text (formatted runs inside a cell) | ✅ |
 | Images | ✅ (stored in `data/media/`) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |

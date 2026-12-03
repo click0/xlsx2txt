@@ -1579,10 +1579,63 @@ def complex_report() -> Workbook:
     return wb
 
 
+# An Excel 5 dialog: the frame, a text and an OK button, as VML shapes.
+_VML_NS = ('xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+           'xmlns:x="urn:schemas-microsoft-com:office:excel"')
+DIALOG_VML = f"""<xml {_VML_NS}>
+ <o:shapelayout v:ext="edit">
+  <o:idmap v:ext="edit" data="1"/>
+ </o:shapelayout><v:shapetype id="_x0000_t201" coordsize="21600,21600" o:spt="201"
+  path="m,l,21600r21600,l21600,xe">
+  <v:stroke joinstyle="miter"/>
+  <v:path shadowok="f" o:extrusionok="f" strokeok="f" fillok="f" o:connecttype="rect"/>
+  <o:lock v:ext="edit" shapetype="t"/>
+ </v:shapetype><v:shape id="_x0000_s1025" type="#_x0000_t201" style='position:absolute;
+  margin-left:12pt;margin-top:12pt;width:240pt;height:96pt;z-index:1' filled="f"
+  stroked="f" o:insetmode="auto">
+  <v:textbox o:singleclick="f">
+   <div style='text-align:left'><font face="Segoe UI" size="180" color="auto">Greeting</font></div>
+  </v:textbox>
+  <x:ClientData ObjectType="Dialog">
+   <x:Anchor>
+    1, 0, 2, 0, 41, 0, 20, 0</x:Anchor>
+   <x:AutoFill>False</x:AutoFill>
+  </x:ClientData>
+ </v:shape><v:shape id="_x0000_s1026" type="#_x0000_t201" style='position:absolute;
+  margin-left:30pt;margin-top:40pt;width:160pt;height:20pt;z-index:2' filled="f"
+  stroked="f" o:insetmode="auto">
+  <v:textbox o:singleclick="f">
+   <div style='text-align:left'><font face="Segoe UI" size="180" color="auto">Hello from a dialog sheet</font></div>
+  </v:textbox>
+  <x:ClientData ObjectType="Label">
+   <x:Anchor>
+    4, 0, 8, 0, 30, 0, 12, 0</x:Anchor>
+   <x:AutoFill>False</x:AutoFill>
+  </x:ClientData>
+ </v:shape><v:shape id="_x0000_s1027" type="#_x0000_t201" style='position:absolute;
+  margin-left:190pt;margin-top:70pt;width:50pt;height:20pt;z-index:3' o:button="t"
+  fillcolor="buttonFace [67]" strokecolor="windowText [64]" o:insetmode="auto">
+  <v:fill color2="buttonFace [67]" o:detectmouseclick="t"/>
+  <v:textbox o:singleclick="f">
+   <div style='text-align:center'><font face="Segoe UI" size="180" color="auto">OK</font></div>
+  </v:textbox>
+  <x:ClientData ObjectType="Button">
+   <x:Anchor>
+    32, 0, 14, 0, 40, 0, 18, 0</x:Anchor>
+   <x:Default/>
+   <x:Dismiss/>
+   <x:AutoFill>False</x:AutoFill>
+   <x:TextHAlign>Center</x:TextHAlign>
+   <x:TextVAlign>Center</x:TextVAlign>
+  </x:ClientData>
+ </v:shape></xml>
+"""
+
+
 def macro_sheet() -> tuple[Workbook, dict]:
     """An Excel 4.0 macro sheet next to a worksheet, in a macro-enabled
     workbook without VBA: the macro shows a message, its name runs it with
-    Ctrl+Shift+G."""
+    Ctrl+Shift+G. An Excel 5 dialog sheet with a text and an OK button."""
     wb = _new_workbook("Macro sheet")
     ws = wb.active
     ws.title = "Data"
@@ -1596,7 +1649,20 @@ def macro_sheet() -> tuple[Workbook, dict]:
     macro["A3"] = "=RETURN()"
     wb.defined_names["Greeting"] = DefinedName("Greeting", attr_text="Macro1!$A$2", xlm=True, shortcutKey="G",
                                                comment="Shows a message")
-    return wb, {"macro_sheet_kinds": {"Macro1": "macrosheet"}, "macro_enabled_workbook": True}
+    dialog = wb.create_sheet("Dialog1")
+    for name in ("showRowColHeaders", "showZeros", "showOutlineSymbols"):
+        setattr(dialog.sheet_view, name, False)
+    dialog.sheet_format.defaultColWidth = 1
+    dialog.sheet_format.defaultRowHeight = 5.25
+    dialog.sheet_format.customHeight = True
+    dialog.protection.sheet = True
+    legacy = ('<legacyDrawing xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+              f'xmlns:r="{_OFFICE_RELS}" r:id="rId1"/>')
+    vml = {"rId1": {"type": f"{_OFFICE_RELS}/vmlDrawing", "file": "dialog.vml", "part": "xl/drawings/vmlDrawing1.vml",
+                    "contentType": "application/vnd.openxmlformats-officedocument.vmlDrawing"}}
+    return wb, {"sheet_kinds": {"Macro1": "macrosheet", "Dialog1": "dialogsheet"}, "macro_enabled_workbook": True,
+                "linked_elements": {"Dialog1": [{"xml": legacy, "parts": vml}]},
+                "extension_parts": {"dialog.vml": DIALOG_VML.encode()}}
 
 
 EXAMPLES = {

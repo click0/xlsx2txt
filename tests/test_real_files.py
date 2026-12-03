@@ -400,5 +400,37 @@ def test_macro_sheets(tmp_path):
         assert "xl/macrosheets/sheet1.xml" not in archive.namelist()
     assert again["workbook"]["macroEnabled"] is True
 
-    macro["type"] = "dialogsheet"
-    assert validate_model(model) == ["[Macro1] unknown sheet type 'dialogsheet'"]
+    macro["type"] = "chartsheet"
+    assert validate_model(model) == ["[Macro1] unknown sheet type 'chartsheet'"]
+
+
+def test_dialog_sheets(tmp_path):
+    """Excel 5 dialog sheets: openpyxl reads them as worksheets and drops the
+    dialog (a VML drawing); it is kept as a linked element and the sheet is
+    restored as a dialog sheet, without the cells openpyxl writes."""
+    from pathlib import Path
+
+    from xlsx2txt.text import render_text
+
+    source = Path(__file__).resolve().parent.parent / "examples" / "11-macro-sheet.xlsm"
+    with zipfile.ZipFile(source) as archive:
+        vml = archive.read("xl/drawings/vmlDrawing1.vml")
+    model = export_model(source)
+    dialog = next(s for s in model["sheets"] if s["name"] == "Dialog1")
+    assert dialog["type"] == "dialogsheet"
+    assert dialog["view"] == {"showRowColHeaders": False, "showZeros": False, "showOutlineSymbols": False}
+    entry = dialog["linkedElements"][0]
+    assert entry["xml"].startswith("<legacyDrawing") and model["extensionParts"][entry["parts"]["rId1"]["file"]] == vml
+    assert "  Button: 'OK'" in render_text(model)
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        names = archive.namelist()
+        sheet = archive.read("xl/dialogsheets/sheet1.xml").decode()
+        assert archive.read("xl/drawings/vmlDrawing1.vml") == vml
+        assert "../drawings/vmlDrawing1.vml" in archive.read("xl/dialogsheets/_rels/sheet1.xml.rels").decode()
+        types = archive.read("[Content_Types].xml").decode()
+    assert not [n for n in names if n.startswith("xl/worksheets/sheet3")]
+    assert sheet.startswith("<dialogsheet ") and sheet.endswith("</dialogsheet>")
+    assert "<sheetData" not in sheet and "<dimension" not in sheet and "<legacyDrawing " in sheet
+    assert "spreadsheetml.dialogsheet+xml" in types
+    assert diff_models(model, again, ignore_cached=True) == []

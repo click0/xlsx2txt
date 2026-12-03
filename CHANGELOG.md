@@ -7,6 +7,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 ## [Unreleased]
 
 ### Added
+- Excel 5 dialog sheets are kept: openpyxl read them as worksheets, dropped
+  the dialog (a VML drawing) and wrote an ordinary worksheet back. The sheet
+  file says `"type": "dialogsheet"`, the dialog's drawing is kept as it is
+  (`linkedElements`, `data/extensions/`), the import restores the dialog
+  sheet. `cat` lists the dialog's controls and their texts. Example 11 has
+  one; checked on the two test files with dialog sheets (ClosedXML,
+  Open-XML-SDK).
+- Sheet views keep "Show outline symbols" (`showOutlineSymbols`).
 - Excel 4.0 macro sheets are kept: openpyxl read them as worksheets and
   wrote them back as such (the macros no longer ran, and a warning named the
   part as unknown). The sheet file says `"type": "macrosheet"` (or

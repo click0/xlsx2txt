@@ -5,6 +5,7 @@ Excel files directly (see "Git integration" in the README).
 """
 
 import html
+import re
 from typing import Any
 
 from xlsx2txt import controls
@@ -15,6 +16,18 @@ from xlsx2txt.richdata import cell_pictures
 from xlsx2txt.shapes import DIAGRAM_KINDS, shape_cell
 from xlsx2txt.threads import person_names
 from xlsx2txt.xmlfrag import local_name
+
+
+def _dialog_controls(vml: str) -> list[str]:
+    """The controls of a dialog sheet's VML drawing, with their texts."""
+    result = []
+    for shape in re.findall(r"<v:shape\b.*?</v:shape>", vml, re.S):
+        kind = re.search(r'ObjectType="([^"]*)"', shape)
+        text = " ".join(html.unescape(t).strip() for t in re.findall(r"<font\b[^>]*>([^<]*)</font>", shape)
+                        if t.strip())
+        line = f"  {kind.group(1) if kind else 'shape'}"
+        result.append(f"{line}: {text!r}" if text else line)
+    return result
 
 
 def _color(value: Any) -> str:
@@ -112,8 +125,8 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
     for sheet in model["sheets"]:
         header = f"=== {sheet['name']}"
         if sheet.get("type"):
-            header += " (Excel 4.0 macro sheet)" if sheet["type"] == "macrosheet" else \
-                " (Excel 4.0 international macro sheet)"
+            header += {"macrosheet": " (Excel 4.0 macro sheet)", "intlMacrosheet": " (Excel 4.0 international macro sheet)",
+                       "dialogsheet": " (Excel 5 dialog sheet)"}.get(sheet["type"], f" ({sheet['type']})")
         if sheet.get("state"):
             header += f" [{sheet['state']}]"
         lines.append(header + " ===")
@@ -154,6 +167,12 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             lines.append(f"element <{local_name(fragment)}>")
         for ext in sheet.get("extensions", []):
             lines.append(f"extension: {ext.get('type')}")
+        for entry in sheet.get("linkedElements", []):
+            lines.append(f"element <{local_name(entry['xml'])}>")
+            if sheet.get("type") == "dialogsheet":  # the dialog: its frame and controls
+                for rel in (entry.get("parts") or {}).values():
+                    vml = (model.get("extensionParts") or {}).get(rel.get("file"), b"").decode("utf-8", "replace")
+                    lines.extend(_dialog_controls(vml))
         names = person_names(workbook.get("persons") or [])
         for record in sheet.get("threadedComments", []):
             author = names.get(record.get("personId"), record.get("personId", "?"))
