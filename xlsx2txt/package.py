@@ -1314,13 +1314,34 @@ def _add_pivot_extensions(parts, sheet_paths, pivot_exts: dict[str, list[dict[st
                         append(cache, entry["cache"])
 
 
-def core_properties(path) -> set[str]:
-    """Names of the document properties stored in ``docProps/core.xml``."""
+def core_part(archive: zipfile.ZipFile) -> str | None:
+    """The part with the document properties: ``docProps/core.xml`` from Excel,
+    elsewhere from other writers (System.IO.Packaging: ``package/services/
+    metadata/core-properties/*.psmdcp``); None if there is none."""
+    names = set(archive.namelist())
+    for rel in _rels_of(archive, names, "_rels/.rels", ""):
+        # Some writers misspell the type ("meatadata"): its end is enough.
+        if rel["type"].endswith("/core-properties") and rel.get("part") in names:
+            return rel["part"]
+    return "docProps/core.xml" if "docProps/core.xml" in names else None
+
+
+def read_core_properties(path) -> bytes | None:
+    """The document properties when openpyxl does not find them (stored
+    elsewhere than ``docProps/core.xml``)."""
     with zipfile.ZipFile(path) as archive:
-        if "docProps/core.xml" not in archive.namelist():
+        part = core_part(archive)
+        return archive.read(part) if part and part != "docProps/core.xml" else None
+
+
+def core_properties(path) -> set[str]:
+    """Names of the document properties stored in the file."""
+    with zipfile.ZipFile(path) as archive:
+        part = core_part(archive)
+        if part is None:
             return set()
         try:
-            root = ElementTree.fromstring(archive.read("docProps/core.xml"))
+            root = ElementTree.fromstring(archive.read(part))
         except ElementTree.ParseError:
             return set()
     return {child.tag.rsplit("}", 1)[-1] for child in root}
@@ -1459,6 +1480,18 @@ _ADD_IN = re.compile(r"<(?:\w+:)?graphicData\b[^>]*uri=\"" + re.escape(WEBEXTENS
 WEBEXTENSION_REL = "http://schemas.microsoft.com/office/2011/relationships/webextension"
 
 
+def _pivot_cache_parts(archive: zipfile.ZipFile, names: list[str]) -> set[str]:
+    """Pivot caches wherever they are (some writers put them outside xl/):
+    they are exported with the pivot tables."""
+    result = set()
+    for rel in _rels_of(archive, set(names), "xl/_rels/workbook.xml.rels", "xl/workbook.xml"):
+        if rel["type"] == PIVOT_CACHE_REL and rel.get("part") in names:
+            result.add(rel["part"])
+            result.update(child["part"] for child in _rels_of(archive, set(names), get_rels_path(rel["part"]),
+                                                              rel["part"]) if child.get("part"))
+    return result
+
+
 def _drawing_add_ins(archive: zipfile.ZipFile, names: list[str]) -> set[str]:
     """The content add-in parts drawings link (their frames say whether they are kept)."""
     result = set()
@@ -1501,7 +1534,10 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                 ole, _, _, ole_parts = _ole_objects(archive, set(names), sheet_path, xml)
                 sheet_controls[sheet_name] = (form, ole)
                 kept_parts = set(kept_parts) | parts | ole_parts
-        kept_parts = set(kept_parts) | linked | _drawing_add_ins(archive, names)
+        kept_parts = set(kept_parts) | linked | _drawing_add_ins(archive, names) | _pivot_cache_parts(archive, names)
+        core = core_part(archive)
+        if core:
+            kept_parts.add(core)  # exported as the document properties
         lost = Counter()
         unknown = []
         for name in names:
@@ -1580,7 +1616,7 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
 # ---------------------------------------------------------------------------
 
 # Relationship types (last segment) kept with everything they link, per owner.
-PACKAGE_KEPT = {"thumbnail", "customXml", "webextensiontaskpanes"}
+PACKAGE_KEPT = {"thumbnail", "customXml", "webextensiontaskpanes", "classificationlabels"}
 WORKBOOK_KEPT = {"connections", "customXml", "xmlMaps", "powerPivotData", "volatileDependencies",
                  "revisionHeaders", "usernames"}
 TABLE_KEPT = {"queryTable"}

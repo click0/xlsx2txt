@@ -49,7 +49,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Slicers and timelines | ✅ (`extensions` of the sheet and `workbook.json`, their parts in `data/extensions/`) |
 | Printer driver settings | ✅ (`data/printer/`, restored byte for byte) |
 | External links to other workbooks | ✅ |
-| Data connections, query tables, Power Query, the data model, XML maps, custom XML parts, the thumbnail, task pane add-ins, shared-workbook revision logs | ✅ (kept as they are: `parts` in `workbook.json`, files in `data/parts/`) |
+| Data connections, query tables, Power Query, the data model, XML maps, custom XML parts, the thumbnail, sensitivity labels, task pane add-ins, shared-workbook revision logs | ✅ (kept as they are: `parts` in `workbook.json`, files in `data/parts/`) |
 | Office add-ins placed on a sheet (content add-ins) | ✅ (a shape in the sheet file, the add-in's part in `data/diagrams/`) |
 
 ## Installation
