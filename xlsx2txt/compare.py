@@ -413,6 +413,8 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                 ("embeddings", model.get("embeddings") or {})
             if rel is None:
                 errors.append(f"[{sheet.get('name')}] embedded object: no file for {rel_id} (oleObjects.rels)")
+            elif rel.get("external"):
+                continue
             elif rel.get("file") not in store:
                 errors.append(f"[{sheet.get('name')}] embedded object: file not found: data/{folder}/{rel.get('file')}")
         for picture in (ole.get("vmlRels") or {}).values():

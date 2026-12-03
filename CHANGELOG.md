@@ -22,6 +22,9 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   VML drawing are kept as a group. Checked on the five workbooks with
   ActiveX controls in the POI, ClosedXML, LibreOffice and Open-XML-SDK
   test files. Example 08 has an ActiveX check box.
+- Linked OLE objects (Insert → Object → Link to file) are kept with the
+  embedded ones: `oleObjects` keeps the path of the linked file. `cat`
+  shows it.
 
 ### Fixed
 - The Excel 2010+ settings of pivot tables and caches (their `<extLst>`,

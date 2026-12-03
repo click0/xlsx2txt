@@ -188,10 +188,10 @@ def test_embedded_objects_roundtrip(tmp_path):
     assert validate_model(model) == [f"[Form] embedded object: file not found: data/embeddings/{docx}"]
 
 
-def test_linked_objects_are_reported(tmp_path):
+def test_linked_objects_roundtrip(tmp_path):
     source = tmp_path / "linked.xlsx"
     with zipfile.ZipFile(EXAMPLE_08) as archive:
-        parts = {n: archive.read(n) for n in archive.namelist()}
+        parts = {n: archive.read(n) for n in archive.namelist() if not n.startswith("xl/embeddings/")}
     rels = "xl/worksheets/_rels/sheet3.xml.rels"
     parts[rels] = re.sub(rb'Type="[^"]*/package" Target="[^"]*"',
                          b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" '
@@ -200,6 +200,12 @@ def test_linked_objects_are_reported(tmp_path):
         for name, content in parts.items():
             archive.writestr(name, content)
     model = export_model(source)
+    assert model["manifest"]["warnings"] == []
     form = next(s for s in model["sheets"] if s["name"] == "Form")
-    assert "oleObjects" not in form and "formControls" in form
-    assert any(w.startswith("embedded objects (OLE)") for w in model["manifest"]["warnings"])
+    assert {"type": "oleObject", "target": "file:///C:/minutes.docx", "external": True} in form["oleObjects"]["rels"].values()
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        restored_rels = archive.read(rels).decode()
+    assert 'Target="file:///C:/minutes.docx" TargetMode="External"' in restored_rels
+    assert diff_models(model, export_model(restored)) == []

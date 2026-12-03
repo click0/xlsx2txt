@@ -186,13 +186,19 @@ def read_ole(sheet_xml: str, rels: dict[str, Any], read_part, vml: str | None,
     mapping = {}
     for number, rel_id in enumerate(rel_ids(fragment), start=1):
         rel = rels.get(rel_id)
-        if rel is None or rel.Type not in kinds or rel.TargetMode == "External":
+        if rel is None or rel.Type not in kinds:
             return None
+        mapping[rel_id] = f"rId{number}"
+        if rel.TargetMode == "External":
+            if kinds[rel.Type] != "oleObject":
+                return None
+            # A linked object: the path of the file it shows.
+            rels_out[mapping[rel_id]] = {"type": "oleObject", "target": rel.Target, "external": True}
+            continue
         try:
             content = read_part(rel.target)
         except KeyError:
             return None
-        mapping[rel_id] = f"rId{number}"
         rels_out[mapping[rel_id]] = {"type": kinds[rel.Type]}
         files[mapping[rel_id]] = (content, rel.target.rsplit(".", 1)[-1] if "." in rel.target else "bin")
     fragment = rewrite_rel_ids(fragment, mapping)
@@ -213,7 +219,7 @@ def read_ole(sheet_xml: str, rels: dict[str, Any], read_part, vml: str | None,
         target = vml_rels[rel_id].target
         vml_files[new_id] = (content, target.rsplit(".", 1)[-1] if "." in target else "png")
     data = {"xml": self_contained(fragment, root), "rels": rels_out, "vml": shapes,
-            "sourceIds": {old: rels[old].target for old in mapping}}
+            "sourceIds": {old: rels[old].target for old in mapping if rels[old].TargetMode != "External"}}
     return data, {"sheet": files, "vml": vml_files}
 
 
@@ -282,7 +288,8 @@ def objects(data: dict[str, Any]) -> list[tuple[str, str | None]]:
         prog_id = re.search(r"\bprogId=\"([^\"]*)\"", tag)
         rel_id = _REL_ID.search(tag)
         rel = (data.get("rels") or {}).get(rel_id.group(1)) if rel_id else None
-        entry = (prog_id.group(1) if prog_id else "?", rel.get("file") if rel else None)
+        entry = (prog_id.group(1) if prog_id else "?",
+                 (f"linked to {rel['target']}" if rel.get("external") else rel.get("file")) if rel else None)
         if entry not in result:  # Excel repeats each object in mc:Fallback
             result.append(entry)
     return result
