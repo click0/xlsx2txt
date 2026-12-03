@@ -185,10 +185,11 @@ def test_connections_query_tables_and_custom_xml(tmp_path):
     source = Path(__file__).resolve().parent.parent / "examples" / "06-workbook-features.xlsx"
     with zipfile.ZipFile(source) as archive:
         original = {n: archive.read(n) for n in archive.namelist()
-                    if n.startswith(("customXml/", "xl/connections", "xl/queryTables/")) and not n.endswith(".rels")}
+                    if n.startswith(("customXml/", "xl/connections", "xl/queryTables/", "xl/webextensions/"))
+                    and not n.endswith(".rels")}
     model = export_model(source)
     assert model["manifest"]["warnings"] == []
-    assert set(model["workbook"]["parts"]) == {"workbook", "table:Rates"}
+    assert set(model["workbook"]["parts"]) == {"package", "workbook", "table:Rates"}
     restored, again = _roundtrip(model, tmp_path)
     with zipfile.ZipFile(restored) as archive:
         assert {n: archive.read(n) for n in original} == original  # byte for byte, same names
@@ -235,4 +236,49 @@ def test_thumbnail_and_sheet_custom_properties(tmp_path):
         assert "<customPr name=\"Owner\"" in archive.read("xl/worksheets/sheet1.xml").decode()
         assert 'Extension="jpeg"' in archive.read("[Content_Types].xml").decode() or \
             "thumbnail.jpeg" in archive.read("[Content_Types].xml").decode()
+    assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_shared_workbook_revision_log(tmp_path):
+    """Revision headers name each log by its relationship id: the ids are kept."""
+    source = tmp_path / "shared.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.save(source)
+    rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    headers = (f'<headers xmlns="{main}" xmlns:r="{rels}" guid="{{11111111-2222-3333-4444-555555555555}}" '
+               'diskRevisions="1" revisionId="2" version="2"><header guid="{11111111-2222-3333-4444-555555555555}" '
+               'dateTime="2026-01-01T10:00:00" maxSheetId="2" userName="A" r:id="rId7" minRId="1" maxRId="2">'
+               '<sheetIdMap count="1"><sheetId val="1"/></sheetIdMap></header></headers>')
+    log = f'<revisions xmlns="{main}" xmlns:r="{rels}"><rcc rId="1" sId="1"><nc r="A1" t="n"><v>2</v></nc></rcc></revisions>'
+    users = f'<users xmlns="{main}" count="1"><userInfo guid="{{11111111-2222-3333-4444-555555555555}}" name="A" ' \
+            'id="1" dateTime="2026-01-01T10:00:00"/></users>'
+    revisions = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+    _rewrite(source, {
+        "xl/revisions/revisionHeaders.xml": lambda _: headers,
+        "xl/revisions/revisionLog1.xml": lambda _: log,
+        "xl/revisions/userNames.xml": lambda _: users,
+        "xl/revisions/_rels/revisionHeaders.xml.rels": lambda _: (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship '
+            f'Id="rId7" Type="{rels}/revisionLog" Target="revisionLog1.xml"/></Relationships>'),
+        "xl/_rels/workbook.xml.rels": lambda xml: xml.replace("</Relationships>", (
+            f'<Relationship Id="rId20" Type="{rels}/revisionHeaders" Target="revisions/revisionHeaders.xml"/>'
+            f'<Relationship Id="rId21" Type="{rels}/usernames" Target="revisions/userNames.xml"/></Relationships>')),
+        "[Content_Types].xml": lambda xml: xml.replace("</Types>", (
+            f'<Override PartName="/xl/revisions/revisionHeaders.xml" ContentType="{revisions}revisionHeaders+xml"/>'
+            f'<Override PartName="/xl/revisions/revisionLog1.xml" ContentType="{revisions}revisionLog+xml"/>'
+            f'<Override PartName="/xl/revisions/userNames.xml" ContentType="{revisions}userNames+xml"/></Types>')),
+    })
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    assert [entry["part"] for entry in model["workbook"]["parts"]["workbook"]] == [
+        "xl/revisions/revisionHeaders.xml", "xl/revisions/userNames.xml"]
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert archive.read("xl/revisions/revisionHeaders.xml").decode() == headers
+        assert archive.read("xl/revisions/revisionLog1.xml").decode() == log
+        assert archive.read("xl/revisions/userNames.xml").decode() == users
+        assert 'Id="rId7"' in archive.read("xl/revisions/_rels/revisionHeaders.xml.rels").decode()
+        assert "revisionLog+xml" in archive.read("[Content_Types].xml").decode()
     assert diff_models(model, again, ignore_cached=True) == []

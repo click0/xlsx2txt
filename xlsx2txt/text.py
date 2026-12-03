@@ -137,11 +137,15 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             if shape.get("text"):
                 line += f": {shape['text']!r}"
             rels = (shape.get("rels") or {}).values()
-            if any(rel.get("type") in DIAGRAM_KINDS for rel in rels):
+            add_in = any(rel.get("type") == "webextension" for rel in rels)
+            if add_in:
+                line += "  [Office add-in]"
+            elif any(rel.get("type") in DIAGRAM_KINDS for rel in rels):
                 line += "  [SmartArt]"
             for rel in rels:
                 if rel.get("type") not in DIAGRAM_KINDS:
-                    line += f"  <link {rel['target']}>" if rel.get("external") else f"  [fill {rel.get('file')}]"
+                    picture = "picture" if add_in else "fill"  # an add-in's picture for applications without it
+                    line += f"  <link {rel['target']}>" if rel.get("external") else f"  [{picture} {rel.get('file')}]"
             lines.append(line)
         for fragment in sheet.get("xmlElements", []):
             lines.append(f"element <{local_name(fragment)}>")

@@ -40,6 +40,7 @@ _CONTROL = re.compile(r"<(?:\w+:)?compatExt\b[^>]*\bspid=\"_x0000_s(\d+)\"")
 # the parts of a SmartArt diagram).
 _REL_ATTR = re.compile(r"\br:(embed|link|id|dm|lo|qs|cs)=\"([^\"]*)\"")
 DIAGRAM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+WEBEXTENSION_URI = "http://schemas.microsoft.com/office/webextensions/webextension/2010/11"
 _SLICER_FRAME = re.compile(r'uri="http://schemas\.microsoft\.com/office/drawing/(2010/slicer|2012/timeslicer)"')
 # SmartArt parts: relationship type -> (short name, part name, content type).
 DIAGRAM_PARTS = {
@@ -53,6 +54,9 @@ DIAGRAM_PARTS = {
                                 "application/vnd.openxmlformats-officedocument.drawingml.diagramColors+xml"),
     "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing": (
         "diagramDrawing", "drawing", "application/vnd.ms-office.drawingml.diagramDrawing+xml"),
+    # Content add-ins: the frame names the add-in's part (kept with the diagrams).
+    "http://schemas.microsoft.com/office/2011/relationships/webextension": (
+        "webextension", "webextension", "application/vnd.ms-office.webextension+xml"),
 }
 DIAGRAM_KINDS = {short: (full, part, content_type) for full, (short, part, content_type) in DIAGRAM_PARTS.items()}
 # The data part names the cached drawing by a relationship of the sheet's drawing.
@@ -67,13 +71,13 @@ def _local(name: str) -> str:
 
 def classify(fragment: str) -> str | None:
     """Return "shape", "control shape" (a form control's copy), "unsupported
-    shape" or None."""
+    shape", "diagram" (SmartArt or a content add-in) or None."""
     match = re.match(r"<([\w.:-]+)", fragment)
     if not match or _local(match.group(1)) not in _ANCHORS:
         return None
     obj = _OBJECT.search(fragment)
-    if obj and obj.group(1) == "graphicFrame" and DIAGRAM_URI in fragment:
-        return "diagram"
+    if obj and obj.group(1) == "graphicFrame" and (DIAGRAM_URI in fragment or f'uri="{WEBEXTENSION_URI}"' in fragment):
+        return "diagram"  # SmartArt or a content add-in: parts kept with the diagrams
     if obj and obj.group(1) == "graphicFrame" and _SLICER_FRAME.search(fragment):
         return "shape"  # a slicer or timeline: the frame names it, the parts are kept with the sheet's extensions
     if not obj or obj.group(1) not in _SHAPE_KINDS:
@@ -195,6 +199,9 @@ def _numbered(fragment: str, rels: dict[str, dict], parts: dict[str, bytes]) -> 
     new_rels, new_parts = {}, {}
     for old, rel in rels.items():
         rel = dict(rel)
+        if rel.get("type") not in DIAGRAM_KINDS:  # a picture (an add-in's fallback) or an external link
+            new_rels[mapping[old]] = rel
+            continue
         content = parts[rel["file"]]
         if rel["type"] == "diagramData":
             content = re.sub(rb'(<(?:\w+:)?dataModelExt\b[^>]*\brelId=")([^"]*)"',
