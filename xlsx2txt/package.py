@@ -768,6 +768,13 @@ def _add_ole_objects(parts, sheet_paths, ole_objects: dict[str, dict], embedding
             raise ValueError(f"no sheet named {sheet_name!r} for embedded objects")
         mapping = {}
         for old_id, rel in sorted((data.get("rels") or {}).items()):
+            if rel.get("external"):
+                rels_path = get_rels_path(sheet_path)
+                rels_xml = parts[rels_path].decode("utf-8") if rels_path in parts else _RELATIONSHIPS_EMPTY
+                rels_xml, mapping[old_id] = _add_relationship(rels_xml, controls.OLE_RELS["oleObject"], rel["target"],
+                                                              external=True)
+                parts[rels_path] = rels_xml.encode("utf-8")
+                continue
             kind, name = rel["type"], rel["file"]
             store = media if kind == "image" else embeddings
             if name not in store:
