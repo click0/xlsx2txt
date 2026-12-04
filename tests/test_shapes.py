@@ -359,6 +359,40 @@ def test_drawing_openpyxl_cannot_read(tmp_path):
     assert diff_models(model, export_model(restored)) == []
 
 
+def test_picture_in_a_group(tmp_path):
+    """openpyxl reads the picture of a group as a picture of its own: it is
+    kept with the group only, not written twice."""
+    from xlsx2txt.importer import import_model
+
+    source = tmp_path / "group.xlsx"
+    _excel_like(source)
+    with zipfile.ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    group = ('<xdr:twoCellAnchor><xdr:from><xdr:col>12</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row>'
+             '<xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>14</xdr:col><xdr:colOff>0</xdr:colOff>'
+             '<xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="50" '
+             'name="Logo group"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr/><xdr:pic><xdr:nvPicPr>'
+             '<xdr:cNvPr id="51" name="Logo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId10"/>'
+             '<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/>'
+             '</a:prstGeom></xdr:spPr></xdr:pic></xdr:grpSp><xdr:clientData/></xdr:twoCellAnchor>')
+    parts["xl/drawings/drawing1.xml"] = parts["xl/drawings/drawing1.xml"].replace(b"</xdr:wsDr>",
+                                                                                group.encode() + b"</xdr:wsDr>")
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    sheet = model["sheets"][0]
+    assert len(sheet["images"]) == 1  # the picture outside the group
+    group = next(s for s in sheet["shapes"] if s.get("name") == "Logo group")
+    assert [rel["type"] for rel in group["rels"].values()] == ["image"]
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        drawing = archive.read("xl/drawings/drawing1.xml").decode()
+    assert len(re.findall(r"<(?:\w+:)?pic>", drawing)) == 2  # the picture and the one in the group
+    assert diff_models(model, export_model(restored)) == []
+
+
 def test_chart_openpyxl_cannot_read(tmp_path):
     """openpyxl drops a chart it cannot read: it is kept with the shapes,
     the chart XML byte for byte."""

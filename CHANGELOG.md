@@ -7,6 +7,19 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 ## [Unreleased]
 
 ### Fixed
+- A picture in a group of shapes was written twice on import: openpyxl
+  also read it as a picture of its own. It is now kept with the group only.
+- An empty formula (`<f/>`, as LibreOffice writes in spilled ranges) was
+  imported as the text "=".
+- The text of a threaded comment written with `xml:space="preserve"` was not
+  read (it stayed in the comment's `xml` only).
+- A date written as text (`t="d"`, as in Strict Open XML files) changed from
+  `1990-01-01` to `1990-01-01T00:00:00` after import; it is now exported as
+  the date and time it is, like any other date.
+- A JPEG picture stored under a `.png` name changed its name after import:
+  its file in `data/media/` now has the extension of its format.
+
+### Fixed
 - A chart with its own theme colors (a theme override,
   `xl/theme/themeOverrideN.xml`) was exported as openpyxl reads it, with a
   warning, and lost what openpyxl does not know. The chart is now kept as

@@ -89,6 +89,17 @@ def anchor_from_json(data: dict[str, Any]) -> Any:
 _EXTENSIONS = {"jpg": "jpeg", "tif": "tiff"}
 
 
+_SIGNATURES = ((b"\xff\xd8\xff", "jpeg"), (b"\x89PNG", "png"), (b"GIF8", "gif"), (b"BM", "bmp"),
+               (b"II*\0", "tiff"), (b"MM\0*", "tiff"))
+
+
+def image_format(content: bytes) -> str | None:
+    """The format of a picture by its content: openpyxl writes pictures
+    under the extension of their format, whatever the name they had (a JPEG
+    picture named image1.png)."""
+    return next((name for signature, name in _SIGNATURES if content.startswith(signature)), None)
+
+
 def media_name(content: bytes, extension: str) -> str:
     """Content-addressed file name, stable across exports."""
     extension = extension.lower()
@@ -138,14 +149,17 @@ def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[
                     continue
                 deps = get_dependents(archive, drawing_rels_path)
                 for blip in drawing._blip_rels:
+                    if blip.anchor.pic is None:
+                        continue  # a picture in a group: kept with the group (see xlsx2txt.shapes)
                     dep = deps.get(blip.embed)
                     if dep is None or dep.Type != IMAGE_NS or dep.target not in names:
                         continue
                     extension = posixpath.splitext(dep.target)[1].lstrip(".") or "png"
                     if extension.lower() in ("wmf", "emf", "webp"):
                         continue  # kept with the shapes (see xlsx2txt.shapes)
+                    content = archive.read(dep.target)
                     result.setdefault(sheet.name, []).append(
-                        (archive.read(dep.target), extension, blip.anchor)
+                        (content, image_format(content) or extension, blip.anchor)
                     )
     return result, warnings
 

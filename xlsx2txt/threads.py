@@ -45,10 +45,11 @@ def read_threads(xml: str) -> list[dict[str, Any]]:
         _, parts = split_children(child) if not child.endswith("/>") else ("", [])
         extra = []
         for part in parts:
-            text = re.fullmatch(r"<(?:\w+:)?text>(.*)</(?:\w+:)?text>", part, re.S)
+            # xml:space="preserve" is not needed: the text is written as is.
+            text = re.fullmatch(r"<(?:\w+:)?text(?:\s[^>]*)?>(.*)</(?:\w+:)?text>", part, re.S)
             if text:
                 record["text"] = html.unescape(text.group(1))
-            elif part.startswith("<") and not re.match(r"<(?:\w+:)?text\s*/>", part):
+            elif part.startswith("<") and not re.match(r"<(?:\w+:)?text(?:\s[^>]*)?/>", part):
                 extra.append(self_contained(part, root + _start_tag(child)))
             else:
                 record["text"] = ""
