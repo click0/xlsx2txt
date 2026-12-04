@@ -37,6 +37,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   were dropped with a warning; openpyxl also rewrote the others. They are
   now read from the file and written back as they are, empty parts included
   (9 test files).
+- Drawings openpyxl cannot read (a shape setting it does not know) lost
+  their pictures; they are now kept with the shapes. The warning that the
+  drawing's pictures and charts were lost, and openpyxl's own about
+  DrawingML, no longer appear when nothing is lost: in the four test files
+  concerned all shapes were kept already. Charts in such a drawing are still
+  reported.
 
 ## [0.9.5] - 2026-12-03
 

@@ -26,7 +26,7 @@ from openpyxl.packaging.relationship import get_dependents, get_rels_path
 from openpyxl.reader.workbook import WorkbookParser
 
 from xlsx2txt import controls, elements, extensions, threads
-from xlsx2txt.drawings import CHART_RELS, media_name
+from xlsx2txt.drawings import CHART_RELS, drawing_readable, media_name
 from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
 from xlsx2txt.shapes import (
     DIAGRAM_KINDS,
@@ -1166,8 +1166,9 @@ def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, con
                     diagrams: dict[str, bytes] | None = None):
     rels_path = get_rels_path(drawing)
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)} if rels_path in names else {}
-    return shapes_from_drawing(archive.read(drawing).decode("utf-8", errors="replace"), rels, archive.read,
-                               control_ids, diagrams)
+    xml = archive.read(drawing)
+    return shapes_from_drawing(xml.decode("utf-8", errors="replace"), rels, archive.read,
+                               control_ids, diagrams, readable=drawing_readable(xml))
 
 
 def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[str, bytes]]:

@@ -545,6 +545,9 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         if "extension is not supported and will be removed" not in str(w.message)
         # Headers and footers are read from the file by xlsx2txt.
         and "Cannot parse header or footer" not in str(w.message)
+        # Drawings openpyxl cannot read: xlsx2txt keeps their shapes and
+        # pictures and reports what it loses.
+        and "DrawingML support is incomplete" not in str(w.message)
         and not re.match(r"(wmf|emf) image format is not supported|The image \S+\.(wmf|emf) will be removed",
                          str(w.message))
     ))
