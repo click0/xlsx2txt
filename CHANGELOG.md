@@ -6,6 +6,18 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- Custom views with their own printer settings (`<customSheetViews>` with
+  `<pageSetup r:id>`) and data consolidated from other workbooks
+  (`<dataConsolidate>` with `<dataRef r:id>`) were dropped with a warning.
+  They are kept in the sheet's `linkedElements` with the printer settings
+  (`data/extensions/`) or the paths of the workbooks. `cat` shows those
+  paths. Example 06 has both; checked on the test files with them
+  (ClosedXML, Open-XML-SDK).
+- A sheet whose custom view had its own printer settings could be exported
+  with the view's settings as its own: the sheet's settings are now the ones
+  its `<pageSetup>` refers to.
+
 ## [0.9.6] - 2026-12-04
 
 ### Added

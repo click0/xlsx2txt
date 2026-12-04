@@ -172,7 +172,8 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
         for ext in sheet.get("extensions", []):
             lines.append(f"extension: {ext.get('type')}")
         for entry in sheet.get("linkedElements", []):
-            lines.append(f"element <{local_name(entry['xml'])}>")
+            targets = sorted({rel["target"] for rel in (entry.get("parts") or {}).values() if "target" in rel})
+            lines.append(f"element <{local_name(entry['xml'])}>" + "".join(f"  <link {t}>" for t in targets))
             if sheet.get("type") == "dialogsheet":  # the dialog: its frame and controls
                 for rel in (entry.get("parts") or {}).values():
                     vml = (model.get("extensionParts") or {}).get(rel.get("file"), b"").decode("utf-8", "replace")
