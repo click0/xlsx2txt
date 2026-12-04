@@ -259,6 +259,30 @@ def _extension_keeper(archive: zipfile.ZipFile, names: set[str], owner: str, sto
     return keep
 
 
+_HEADER_FOOTER_FLAGS = ("differentOddEven", "differentFirst", "scaleWithDoc", "alignWithMargins")
+
+
+def read_header_footer(sheet_xml: str) -> dict | None:
+    """The page headers and footers as written (openpyxl drops the ones its
+    parser does not understand, such as text before "&L", and rewrites the
+    others): flags and the text of each part; None without <headerFooter>."""
+    root, children = split_children(sheet_xml)
+    fragment = next((child for child in children if local_name(child) == "headerFooter"), None)
+    if fragment is None:
+        return None
+    try:
+        element = ElementTree.fromstring(self_contained(fragment, root))
+    except ElementTree.ParseError:
+        return None
+    result: dict = {}
+    for name in _HEADER_FOOTER_FLAGS:
+        if element.get(name) is not None:
+            result[name] = element.get(name) in ("1", "true")
+    for child in element:  # empty parts too: they are written back
+        result[child.tag.rsplit("}", 1)[-1]] = child.text or ""
+    return result
+
+
 # Worksheet elements that refer to parts and are kept with them.
 LINKED_ELEMENTS = {"customProperties"}
 
@@ -1208,6 +1232,7 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
                 "threadedComments": records,
                 "xmlElements": elements.read(sheet_xml, elements.SHEET_KEPT)[0],
                 "cellMetadata": extensions.read_cell_metadata(sheet_xml),
+                "headerFooter": read_header_footer(sheet_xml),
             }
         workbook_rels = "xl/_rels/workbook.xml.rels"
         if workbook_rels in names:

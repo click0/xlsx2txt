@@ -27,7 +27,6 @@ from openpyxl.workbook.protection import WorkbookProtection
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
-from openpyxl.worksheet.header_footer import HeaderFooter
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.properties import PageSetupProperties
@@ -197,8 +196,6 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     _set_attrs(ws.print_options, printing.get("options", {}))
     if printing.get("fitToPage"):
         ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
-    if printing.get("headerFooter"):
-        ws.HeaderFooter = _header_footer(printing["headerFooter"])
     for kind in ("row", "col"):
         for data in printing.get("pageBreaks", {}).get(f"{kind}s", []):
             getattr(ws, f"{kind}_breaks").append(Break(**data))
@@ -380,21 +377,19 @@ def _table_ids(model: dict[str, Any]) -> dict[str, str]:
 _HEADER_FOOTER_FLAGS = ("differentOddEven", "differentFirst", "scaleWithDoc", "alignWithMargins")
 
 
-def _flags_only_header_footer(sheet: dict[str, Any]) -> list[str]:
-    """openpyxl writes no <headerFooter> without text; its flags are added after saving."""
+def _header_footer(sheet: dict[str, Any]) -> list[str]:
+    """The <headerFooter> element, written after saving: openpyxl rewrites
+    the texts (and drops the ones it cannot parse) and writes no element
+    with flags only."""
     data = sheet.get("print", {}).get("headerFooter") or {}
-    if not data or any(name not in _HEADER_FOOTER_FLAGS for name in data):
+    if not data:
         return []
-    flags = "".join(f' {name}="{int(data[name])}"' for name in _HEADER_FOOTER_FLAGS if name in data)
-    return [f'<headerFooter xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"{flags}/>']
-
-
-def _header_footer(data: dict[str, Any]) -> HeaderFooter:
     flags = "".join(f' {name}="{int(data[name])}"' for name in _HEADER_FOOTER_FLAGS if name in data)
     parts = "".join(f"<{name}>{escape(data[name])}</{name}>" for name in
                     ("oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter")
-                    if data.get(name))
-    return HeaderFooter.from_tree(fromstring(f"<headerFooter{flags}>{parts}</headerFooter>"))
+                    if name in data)
+    return [f'<headerFooter xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"{flags}>{parts}'
+            "</headerFooter>"]
 
 
 # openpyxl looks up the content type of pictures in its own (strict)
@@ -461,7 +456,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         cf_ids=cf_ids,
         sheet_threads={sheet["name"]: sheet.get("threadedComments", []) for sheet in model["sheets"]},
         persons=model["workbook"].get("persons") or [],
-        sheet_elements={s["name"]: s.get("xmlElements", []) + _flags_only_header_footer(s) for s in model["sheets"]},
+        sheet_elements={s["name"]: s.get("xmlElements", []) + _header_footer(s) for s in model["sheets"]},
         cell_metadata={
             s["name"]: {coord: {k: r[k] for k in ("cm", "vm") if k in r}
                         for coord, r in s.get("cells", {}).items() if "cm" in r or "vm" in r}

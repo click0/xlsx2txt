@@ -434,3 +434,27 @@ def test_dialog_sheets(tmp_path):
     assert "<sheetData" not in sheet and "<dimension" not in sheet and "<legacyDrawing " in sheet
     assert "spreadsheetml.dialogsheet+xml" in types
     assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_headers_openpyxl_cannot_parse(tmp_path):
+    """openpyxl drops a header or footer whose text does not start with a
+    section code (&L, &C, &R) or has an empty section; they are read from
+    the file and written back as they are."""
+    source = tmp_path / "headers.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.save(source)
+    texts = {"oddHeader": "&C", "oddFooter": "&A&RPage &P", "firstFooter": "Page &P of &N"}
+    element = ('<headerFooter differentFirst="1">'
+               + "".join(f"<{name}>{text.replace('&', '&amp;')}</{name}>" for name, text in texts.items())
+               + "</headerFooter>")
+    _rewrite(source, {"xl/worksheets/sheet1.xml": lambda xml: re.sub(
+        r"(<pageMargins\b[^>]*/>)", lambda m: m.group(1) + element, xml, count=1)})
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    assert model["sheets"][0]["print"]["headerFooter"] == {"differentFirst": True, **texts}
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+    assert "<firstFooter>Page &amp;P of &amp;N</firstFooter>" in sheet and "<oddHeader>&amp;C</oddHeader>" in sheet
+    assert again["sheets"][0]["print"]["headerFooter"] == model["sheets"][0]["print"]["headerFooter"]

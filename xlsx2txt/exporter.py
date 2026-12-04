@@ -279,7 +279,9 @@ def _export_header_footer(ws) -> dict[str, Any]:
     return result
 
 
-def _export_sheet(ws, ws_values, styles: StyleTable) -> dict[str, Any]:
+def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``header_footer``: the sheet's headers and footers as written in the
+    file (None: as openpyxl read them)."""
     sheet: dict[str, Any] = {"name": ws.title}
     if ws.sheet_state != "visible":
         sheet["state"] = ws.sheet_state
@@ -335,7 +337,8 @@ def _export_sheet(ws, ws_values, styles: StyleTable) -> dict[str, Any]:
         printing["options"] = options
     if ws.sheet_properties.pageSetUpPr is not None and ws.sheet_properties.pageSetUpPr.fitToPage:
         printing["fitToPage"] = True
-    header_footer = _export_header_footer(ws)
+    if header_footer is None:
+        header_footer = _export_header_footer(ws)
     if header_footer:
         printing["headerFooter"] = header_footer
     breaks = {kind: [pick_attrs(b, BREAK_ATTRS, BREAK_DEFAULTS) for b in getattr(ws, f"{kind}_breaks").brk]
@@ -540,6 +543,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     openpyxl_warnings = list(dict.fromkeys(
         f"openpyxl: {w.message}" for w in caught
         if "extension is not supported and will be removed" not in str(w.message)
+        # Headers and footers are read from the file by xlsx2txt.
+        and "Cannot parse header or footer" not in str(w.message)
         and not re.match(r"(wmf|emf) image format is not supported|The image \S+\.(wmf|emf) will be removed",
                          str(w.message))
     ))
@@ -574,7 +579,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     kinds = sheet_kinds(path)
     for ws in wb.worksheets:
         ws_values = wb_values[ws.title] if wb_values is not None else None
-        sheet = _export_sheet(ws, ws_values, styles)
+        sheet = _export_sheet(ws, ws_values, styles, sheet_extras.get(ws.title, {}).get("headerFooter"))
         if ws.title in kinds:  # a macro or dialog sheet, read as a worksheet
             sheet = {"name": sheet.pop("name"), "type": kinds[ws.title], **sheet}
         sheet_images = []
