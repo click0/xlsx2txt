@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-04
+
 ### Додано
 - Діалогові аркуші Excel 5 зберігаються: openpyxl читав їх як звичайні
   аркуші, відкидав діалог (VML-малюнок) і записував назад звичайний аркуш.
@@ -372,7 +374,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.6...HEAD
+[0.9.6]: https://github.com/click0/xlsx2txt/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/click0/xlsx2txt/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/click0/xlsx2txt/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/click0/xlsx2txt/compare/v0.9.2...v0.9.3

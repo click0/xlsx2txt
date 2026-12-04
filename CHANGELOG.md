@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-04
+
 ### Added
 - Excel 5 dialog sheets are kept: openpyxl read them as worksheets, dropped
   the dialog (a VML drawing) and wrote an ordinary worksheet back. The sheet
@@ -357,7 +359,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.6...HEAD
+[0.9.6]: https://github.com/click0/xlsx2txt/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/click0/xlsx2txt/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/click0/xlsx2txt/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/click0/xlsx2txt/compare/v0.9.2...v0.9.3
