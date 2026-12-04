@@ -159,7 +159,11 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             elif any(rel.get("type") in DIAGRAM_KINDS for rel in rels):
                 line += "  [SmartArt]"
             for rel in rels:
-                if rel.get("type") not in DIAGRAM_KINDS:
+                if rel.get("type") == "chart":  # a chart openpyxl cannot read, kept with the shapes
+                    xml = (model.get("chartParts") or {}).get(rel.get("file"), b"").decode("utf-8", "replace")
+                    title = chart_title({"xml": xml}) if xml else None
+                    line += f"  [chart {title!r}]" if title else "  [chart]"
+                elif rel.get("type") not in DIAGRAM_KINDS:
                     picture = "picture" if add_in else "fill"  # an add-in's picture for applications without it
                     line += f"  <link {rel['target']}>" if "target" in rel else f"  [{picture} {rel.get('file')}]"
             lines.append(line)

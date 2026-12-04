@@ -357,3 +357,45 @@ def test_drawing_openpyxl_cannot_read(tmp_path):
     restored = tmp_path / "restored.xlsx"
     import_model(model, restored)
     assert diff_models(model, export_model(restored)) == []
+
+
+def test_chart_openpyxl_cannot_read(tmp_path):
+    """openpyxl drops a chart it cannot read: it is kept with the shapes,
+    the chart XML byte for byte."""
+    from openpyxl.chart import BarChart, Reference
+
+    from xlsx2txt.compare import validate_model
+    from xlsx2txt.importer import import_model
+
+    source = tmp_path / "chart.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    for row in range(1, 5):
+        ws.append([row, row * 2])
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=4))
+    ws.add_chart(chart, "D2")
+    wb.save(source)
+    with zipfile.ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["xl/charts/chart1.xml"] = parts["xl/charts/chart1.xml"].replace(b'<idx val="0"', b'<idx val="zero"')
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    sheet = model["sheets"][0]
+    assert "charts" not in sheet
+    rel = sheet["shapes"][0]["rels"]["rId1"]
+    assert rel["type"] == "chart" and model["chartParts"][rel["file"]] == parts["xl/charts/chart1.xml"]
+    assert "[chart]" in render_text(model)
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        assert archive.read("xl/charts/chart1.xml") == parts["xl/charts/chart1.xml"]
+        assert "drawingml.chart+xml" in archive.read("[Content_Types].xml").decode()
+    assert diff_models(model, export_model(restored)) == []
+
+    del model["chartParts"][rel["file"]]
+    assert validate_model(model) == [f"[Sheet] shape 1: file not found: charts/{rel['file']}"]

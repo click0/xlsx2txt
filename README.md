@@ -36,7 +36,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Rich text (formatted runs inside a cell) | ✅ |
 | Images | ✅ (stored in `data/media/`) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |
-| Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, shapes and embedded data in `data/charts/`) |
+| Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
 | Chart sheets | ✅ |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
 | SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |

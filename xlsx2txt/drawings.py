@@ -1,7 +1,6 @@
 """Images and charts: extraction from the archive and (de)serialization."""
 
 import hashlib
-import re
 import posixpath
 import zipfile
 from io import BytesIO
@@ -96,9 +95,6 @@ def media_name(content: bytes, extension: str) -> str:
     return f"image_{hashlib.sha256(content).hexdigest()[:16]}.{_EXTENSIONS.get(extension, extension)}"
 
 
-_CHART_FRAME = re.compile(r'<(?:\w+:)?graphicData\b[^>]*uri="http://schemas\.openxmlformats\.org/drawingml/2006/chart"')
-
-
 def drawing_readable(xml: str | bytes) -> bool:
     """openpyxl can read the drawing (otherwise it keeps none of its pictures
     and charts)."""
@@ -134,12 +130,8 @@ def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[
                 try:
                     drawing = SpreadsheetDrawing.from_tree(fromstring(archive.read(drawing_path)))
                 except TypeError:
-                    # openpyxl reads neither its pictures nor its charts: the
-                    # pictures are kept with the shapes (see xlsx2txt.shapes).
-                    if _CHART_FRAME.search(archive.read(drawing_path).decode("utf-8", errors="replace")):
-                        warnings.append(
-                            f"Sheet '{sheet.name}': {drawing_path} could not be read, its charts are not exported"
-                        )
+                    # openpyxl reads neither its pictures nor its charts: they
+                    # are kept with the shapes (see xlsx2txt.shapes).
                     continue
                 drawing_rels_path = get_rels_path(drawing_path)
                 if drawing_rels_path not in names:
@@ -244,12 +236,22 @@ def _sheet_charts(archive: zipfile.ZipFile):
             for chart_rel in drawing._chart_rels:
                 try:
                     space = get_rel(archive, deps, chart_rel.id, ChartSpace)
+                    read_chart(space)
                 except TypeError:
-                    continue  # openpyxl skips such charts too
+                    continue  # openpyxl skips such charts too (they are kept with the shapes)
                 yield sheet.name, deps.get(chart_rel.id).target, space
 
 
-def _chart_source(archive: zipfile.ZipFile, names: set[str], part: str,
+def chart_readable(content: bytes) -> bool:
+    """openpyxl reads the chart (it drops the ones it cannot read)."""
+    try:
+        read_chart(ChartSpace.from_tree(fromstring(content)))
+    except TypeError:
+        return False
+    return True
+
+
+def chart_source(archive: zipfile.ZipFile, names: set[str], part: str,
                   parts: dict[str, bytes], media: dict[str, bytes]) -> tuple[dict | None, str | None]:
     """The chart XML as stored and the parts it uses: ``({"xml", "rels"},
     None)``, or ``(None, reason)`` when it cannot be kept as it is."""
@@ -300,7 +302,7 @@ def extract_charts(path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, byt
         names = set(archive.namelist())
         for sheet_name, part, space in _sheet_charts(archive):
             charts = result.setdefault(sheet_name, [])
-            source, reason = _chart_source(archive, names, part, parts, media)
+            source, reason = chart_source(archive, names, part, parts, media)
             if source is None:
                 warnings.append(f"Sheet '{sheet_name}': chart {len(charts) + 1} is exported as openpyxl reads it "
                                 f"({reason}); features openpyxl does not know are lost")

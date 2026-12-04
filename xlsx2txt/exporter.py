@@ -548,6 +548,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         # Drawings openpyxl cannot read: xlsx2txt keeps their shapes and
         # pictures and reports what it loses.
         and "DrawingML support is incomplete" not in str(w.message)
+        and not str(w.message).startswith("Unable to read chart")  # kept with the shapes
         and not re.match(r"(wmf|emf) image format is not supported|The image \S+\.(wmf|emf) will be removed",
                          str(w.message))
     ))
@@ -566,7 +567,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     warnings.extend(unsupported_warnings(path, keep_vba=is_macro, kept_parts=chart_kept))
     warnings.extend(openpyxl_warnings)
     printer = extract_printer_settings(path)
-    shapes, shape_media, diagrams = extract_shapes(path)
+    shapes, shape_media, diagrams, shape_charts = extract_shapes(path)
+    chart_parts.update(shape_charts)
     extension_parts: dict[str, bytes] = {}
     sheet_extras, persons = extract_sheet_extras(path, extension_parts)
     metadata = extract_metadata(path, values=bool(rich_data))
