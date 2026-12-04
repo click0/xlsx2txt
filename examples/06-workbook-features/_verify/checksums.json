@@ -1,6 +1,7 @@
 {
   "algorithm": "sha256",
   "files": {
+    "data/extensions/printerSettings_4093ffecf6bef709.bin": "4093ffecf6bef7099316755b1c5c14a41157619e8a82b412a79e6cf6305ed151",
     "data/media/image_876a396b3176fb74.png": "876a396b3176fb7499061f4ac51c8d6d6903085b5f8b2f0aafef144212ead30a",
     "data/media/image_a1036494dcb5d1b8.png": "a1036494dcb5d1b886ebf19475af19e47b29b7500fc5d29a9b2c57917ecbbaba",
     "data/parts/connections_5d81b544c7620349.xml": "5d81b544c76203498705f59bee66d3526870315c51406ed09e163af172fe3b49",
@@ -13,7 +14,7 @@
     "data/sheets/Contacts.json": "0f4097464caebaca02701ff318d79bee399fa6a6d1ce4de4b378e18ccfb6d35f",
     "data/sheets/Internal.json": "9aa809434ec1ed3860244417baec1dcdc5f223567b3f1895fe9ac5ca3b548767",
     "data/sheets/Rates.json": "43317695ac4fceb9199c9dd30c295690db1f4d5af3095f203770a649d55ded1c",
-    "data/sheets/Report.json": "a1e4d1aa6da4f0de8e73750fae0df3fc343193cd13a0fcd247a3640782b91eb2",
+    "data/sheets/Report.json": "de499b66294d3fcb2fbe1dbb02e870d4aa9c98f73e51b35dd02ccaf6f02d1b33",
     "data/sheets/_index.json": "134232ac28b7db2fce7c380303273e410c1491c5190ee24225b6a4cbce7e6ccc",
     "data/styles/alignments.json": "501de836b88be0a82b9af264bee8fa768a66abb5ac670b802bf7f696171b0e96",
     "data/styles/borders.json": "501de836b88be0a82b9af264bee8fa768a66abb5ac670b802bf7f696171b0e96",

@@ -11,6 +11,7 @@ from openpyxl.worksheet.table import Table
 from xlsx2txt import diff_models, export_model
 from xlsx2txt.converter import roundtrip_diff
 from xlsx2txt.importer import import_model
+from xlsx2txt.text import render_text
 
 
 def _rewrite(path, changes):
@@ -236,6 +237,49 @@ def test_thumbnail_and_sheet_custom_properties(tmp_path):
         assert "<customPr name=\"Owner\"" in archive.read("xl/worksheets/sheet1.xml").decode()
         assert 'Extension="jpeg"' in archive.read("[Content_Types].xml").decode() or \
             "thumbnail.jpeg" in archive.read("[Content_Types].xml").decode()
+    assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_custom_view_printer_settings_and_consolidation(tmp_path):
+    """A custom view prints with its own settings, data is consolidated from
+    another workbook: both refer to other parts and are kept with them."""
+    source = tmp_path / "views.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.active.page_setup.orientation = "landscape"
+    wb.save(source)
+    rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    view = ('<dataConsolidate topLabels="1"><dataRefs count="1"><dataRef ref="A1:B5" sheet="Data" r:id="rId3"/>'
+            '</dataRefs></dataConsolidate><customSheetViews><customSheetView guid="{11111111-2222-3333-4444-'
+            '555555555555}"><pageSetup orientation="portrait" r:id="rId2"/></customSheetView></customSheetViews>')
+    _rewrite(source, {
+        "xl/printerSettings/printerSettings1.bin": lambda _: "SHEET",
+        "xl/printerSettings/printerSettings2.bin": lambda _: "VIEW",
+        "[Content_Types].xml": lambda xml: xml.replace("<Default ", '<Default Extension="bin" ContentType="'
+                                                       'application/vnd.openxmlformats-officedocument.spreadsheetml.'
+                                                       'printerSettings"/><Default ', 1),
+        "xl/worksheets/_rels/sheet1.xml.rels": lambda _: (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f'<Relationship Id="rId1" Type="{rels}/printerSettings" Target="../printerSettings/printerSettings1.bin"/>'
+            f'<Relationship Id="rId2" Type="{rels}/printerSettings" Target="../printerSettings/printerSettings2.bin"/>'
+            f'<Relationship Id="rId3" Type="{rels}/externalLinkPath" Target="file:///C:/data/sales.xlsx" '
+            'TargetMode="External"/></Relationships>'),
+        "xl/worksheets/sheet1.xml": lambda xml: xml.replace("<worksheet ", f'<worksheet xmlns:r="{rels}" ', 1)
+        .replace("<pageSetup ", '<pageSetup r:id="rId1" ').replace("</sheetData>", "</sheetData>" + view),
+    })
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    sheet = model["sheets"][0]
+    assert model["printerSettings"][sheet["printerSettings"]] == b"SHEET"
+    linked = {re.match(r"<(\w+)", e["xml"]).group(1): e for e in sheet["linkedElements"]}
+    assert list(linked["dataConsolidate"]["parts"].values())[0]["target"] == "file:///C:/data/sales.xlsx"
+    assert "<link file:///C:/data/sales.xlsx>" in render_text(model)
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        contents = sorted(archive.read(n) for n in archive.namelist() if n.startswith("xl/printerSettings/"))
+        assert contents == [b"SHEET", b"VIEW"]
+        assert 'Target="file:///C:/data/sales.xlsx" TargetMode="External"' in \
+            archive.read("xl/worksheets/_rels/sheet1.xml.rels").decode()
     assert diff_models(model, again, ignore_cached=True) == []
 
 

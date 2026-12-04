@@ -11,6 +11,7 @@ running the script again produces the same content.
 import datetime
 import io
 import re
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -114,6 +115,14 @@ def _header(ws, values) -> None:
         cell.font = HEADER_FONT
         cell.fill = HEADER_FILL
         cell.alignment = Alignment(horizontal="center")
+
+
+def _devmode(printer: str, landscape: bool = False) -> bytes:
+    """Printer settings as Windows stores them (a DEVMODEW structure): the
+    printer name, A4 paper and the orientation; the rest left at defaults."""
+    fields = 0x1 | 0x2  # DM_ORIENTATION | DM_PAPERSIZE
+    head = struct.pack("<64sHHHHI", printer.encode("utf-16-le"), 0x0401, 0, 220, 0, fields)
+    return (head + struct.pack("<hh", 2 if landscape else 1, 9)).ljust(220, b"\0")
 
 
 def _png(color, size) -> bytes:
@@ -715,6 +724,7 @@ style="position:absolute;margin-left:0;margin-top:0;width:18pt;height:18pt;z-ind
 
 _SML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _OFFICE_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_SHEET_MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 WEB_QUERY_FILES = {
     "connections.xml": (
         f'{_XML_DECL}<connections xmlns="{_SML}"><connection id="1" name="Exchange rates" type="4" '
@@ -782,7 +792,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     sheet and workbook protection, printing (area, titles, headers/footers,
     page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
     very hidden sheets, a sheet-scoped name, an editable range with its own
-    password, a custom view, a sheet background picture, a logo in the page
+    password, a custom view with its own printer settings, data consolidated
+    from another workbook, a sheet background picture, a logo in the page
     header, "open as read-only" recommended, a web query (data
     connection, query table, custom XML part) and an Office add-in in a task
     pane."""
@@ -877,10 +888,24 @@ def workbook_features() -> tuple[Workbook, dict]:
             '<protectedRanges><protectedRange sqref="B3" name="Input" algorithmName="SHA-512" '
             'hashValue="Dg5gGu0VbAqKeUzRz6dHo9nJ0mkPzqtNUnvWIBNExmuYrfgjeRUvePjPH8zhL2CrYhhlymzCP9Pyo6EZAwN7Vw==" '
             'saltValue="yMNjgUq6n7Hs2cRldfQ+Bg==" spinCount="100000"/></protectedRanges>',
-            '<customSheetViews><customSheetView guid="{3F2504E0-4F89-11D3-9A0C-0305E82C3301}" scale="120" '
-            'showGridLines="0"><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" '
-            'footer="0.3"/></customSheetView></customSheetViews>',
         ]},
+        # The custom view prints with its own printer settings; the
+        # consolidated data comes from the workbook linked above.
+        "linked_elements": {"Report": [
+            {"xml": f'<customSheetViews {_SHEET_MAIN} xmlns:r="{_OFFICE_RELS}"><customSheetView '
+                    'guid="{3F2504E0-4F89-11D3-9A0C-0305E82C3301}" scale="120" showGridLines="0"><pageMargins '
+                    'left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup '
+                    'paperSize="9" orientation="landscape" r:id="rId1"/></customSheetView></customSheetViews>',
+             "parts": {"rId1": {"type": f"{_OFFICE_RELS}/printerSettings", "file": "printerSettings.bin",
+                                "part": "xl/printerSettings/printerSettings1.bin",
+                                "contentType": "application/vnd.openxmlformats-officedocument."
+                                               "spreadsheetml.printerSettings"}}},
+            {"xml": f'<dataConsolidate {_SHEET_MAIN} xmlns:r="{_OFFICE_RELS}" function="sum" topLabels="1">'
+                    '<dataRefs count="1"><dataRef ref="A1:B5" sheet="Budget" r:id="rId1"/></dataRefs>'
+                    '</dataConsolidate>',
+             "parts": {"rId1": {"type": f"{_OFFICE_RELS}/externalLinkPath", "target": "budget-2026.xlsx"}}},
+        ]},
+        "extension_parts": {"printerSettings.bin": _devmode("Microsoft Print to PDF", landscape=True)},
         "workbook_elements": ['<fileSharing readOnlyRecommended="1"/>'],
         "kept_parts": WEB_QUERY_PARTS,
         "part_files": WEB_QUERY_FILES,

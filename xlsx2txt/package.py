@@ -243,7 +243,10 @@ def _extension_keeper(archive: zipfile.ZipFile, names: set[str], owner: str, sto
         result = {}
         for rel_id in extensions.rel_ids(ext):
             rel = rels.get(rel_id)
-            if rel is None or rel.TargetMode == "External" or rel.target not in names:
+            if rel is not None and rel.TargetMode == "External":  # e.g. a workbook consolidated from
+                result[rel_id] = {"type": rel.Type, "target": rel.Target}
+                continue
+            if rel is None or rel.target not in names:
                 return None
             part_rels = get_rels_path(rel.target)
             if part_rels in names and len(get_dependents(archive, part_rels)):
@@ -252,9 +255,10 @@ def _extension_keeper(archive: zipfile.ZipFile, names: set[str], owner: str, sto
             stem = re.sub(r"\d*$", "", posixpath.splitext(posixpath.basename(rel.target))[0]) or "part"
             name = f"{stem}_{hashlib.sha256(content).hexdigest()[:16]}{posixpath.splitext(rel.target)[1]}"
             store[name] = content
-            result[rel_id] = {"type": rel.Type, "file": name, "part": rel.target,
-                              "contentType": types.get(rel.target, "application/xml")}
-        kept.update(entry["part"] for entry in result.values())
+            extension = posixpath.splitext(rel.target)[1].lower()
+            content_type = types.get(rel.target) or types.get(f"*{extension}") or "application/xml"
+            result[rel_id] = {"type": rel.Type, "file": name, "part": rel.target, "contentType": content_type}
+        kept.update(entry["part"] for entry in result.values() if "part" in entry)
         return result
     return keep
 
@@ -283,8 +287,10 @@ def read_header_footer(sheet_xml: str) -> dict | None:
     return result
 
 
-# Worksheet elements that refer to parts and are kept with them.
-LINKED_ELEMENTS = {"customProperties"}
+# Worksheet elements that refer to parts and are kept with them: custom
+# properties, custom views with their own printer settings, and data
+# consolidated from other workbooks.
+LINKED_ELEMENTS = {"customProperties", "customSheetViews", "dataConsolidate"}
 
 
 # A dialog sheet's dialog is its legacy drawing (VML shapes: the frame and
@@ -298,7 +304,8 @@ def _linked_elements(sheet_xml: str, keep, names: set[str] = LINKED_ELEMENTS) ->
     root, children = split_children(sheet_xml)
     result = []
     for child in children:
-        if local_name(child) in names:
+        # The others are kept with the sheet's xmlElements (elements.read).
+        if local_name(child) in names and re.search(r"\sr:\w+=", child):
             linked = keep(child)
             if linked is not None:
                 result.append({"xml": self_contained(child, root), "parts": linked})
@@ -316,6 +323,9 @@ def _add_linked_parts(parts, owner: str, entries: list[dict], store: dict[str, b
             continue
         mapping = {}
         for rel_id, rel in sorted(linked.items()):
+            if "target" in rel:
+                mapping[rel_id] = _add_sheet_relationship(parts, owner, rel["type"], rel["target"], external=True)
+                continue
             if rel["file"] not in store:
                 raise ValueError(f"missing file extensions/{rel['file']} of an extension")
             pattern = re.sub(r"\d*(\.\w+)$", r"{}\1", rel.get("part") or f"xl/{rel['file']}")
@@ -350,7 +360,13 @@ def extract_printer_settings(path) -> dict[str, bytes]:
             rels_path = get_rels_path(sheet_path)
             if rels_path not in names or not sheet_path.startswith("xl/worksheets/"):
                 continue
+            sheet_xml = archive.read(sheet_path).decode("utf-8", errors="replace") if sheet_path in names else ""
+            setup = next((c for c in split_children(sheet_xml)[1] if local_name(c) == "pageSetup"), "")
+            wanted = re.search(r'\sr:id="([^"]*)"', setup)
             for rel in get_dependents(archive, rels_path).find(PRINTER_SETTINGS_REL):
+                # The sheet's own settings; a custom view's are kept with the view.
+                if (rel.Id != wanted.group(1)) if wanted else f'"{rel.Id}"' in sheet_xml:
+                    continue
                 if rel.target in names:
                     result[sheet_name] = archive.read(rel.target)
                     break
@@ -433,11 +449,13 @@ def _add_override(parts: dict[str, bytes], part: str, content_type: str) -> None
     parts["[Content_Types].xml"] = types.replace("</Types>", override + "</Types>", 1).encode("utf-8")
 
 
-def _add_sheet_relationship(parts: dict[str, bytes], sheet_path: str, rel_type: str, part: str) -> str:
+def _add_sheet_relationship(parts: dict[str, bytes], sheet_path: str, rel_type: str, part: str,
+                            external: bool = False) -> str:
+    """``part``: the part linked, or the target itself when ``external``."""
     rels_path = get_rels_path(sheet_path)
     rels_xml = parts[rels_path].decode("utf-8") if rels_path in parts else _RELATIONSHIPS_EMPTY
-    target = posixpath.relpath(part, posixpath.dirname(sheet_path))
-    rels_xml, rel_id = _add_relationship(rels_xml, rel_type, target)
+    target = part if external else posixpath.relpath(part, posixpath.dirname(sheet_path))
+    rels_xml, rel_id = _add_relationship(rels_xml, rel_type, target, external)
     parts[rels_path] = rels_xml.encode("utf-8")
     return rel_id
 
@@ -1664,18 +1682,17 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             for description in sorted(set(extensions.read_sheet(xml, keep)[2])):
                 warnings.append(f"Sheet '{sheet_name}': {description} are not exported")
             kept = set()
-            if is_worksheet and _linked_elements(xml, _extension_keeper(archive, set(names), sheet_path, {}, set())):
-                kept.add("customProperties")
-            if sheet_path.startswith("xl/dialogsheets/"):
+            if is_worksheet or sheet_path.startswith("xl/dialogsheets/"):
                 kept.update(local_name(e["xml"]) for e in _linked_elements(
-                    xml, _extension_keeper(archive, set(names), sheet_path, {}, set()), DIALOG_LINKED_ELEMENTS))
+                    xml, _extension_keeper(archive, set(names), sheet_path, {}, set()),
+                    LINKED_ELEMENTS if is_worksheet else DIALOG_LINKED_ELEMENTS))
             if is_worksheet and _background(archive, set(names), sheet_path, xml):
                 kept.add("picture")
             if is_worksheet and _header_footer_pictures(archive, set(names), sheet_path, xml):
                 kept.add("legacyDrawingHF")
             for description in elements.linked(xml, kept):
                 warnings.append(f"Sheet '{sheet_name}': {description} are not exported")
-            for name in elements.read(xml, elements.SHEET_KEPT)[1]:
+            for name in [n for n in elements.read(xml, elements.SHEET_KEPT)[1] if n not in kept]:
                 warnings.append(f"Sheet '{sheet_name}': <{name}> refers to other parts and is not exported")
             shapes = 0
             smart_art = add_ins = False

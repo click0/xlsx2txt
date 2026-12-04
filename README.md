@@ -192,7 +192,10 @@ A formula cell with `"cm": 1` is a dynamic array formula: it spills over
 elements openpyxl has no model for — e.g. `<ignoredErrors>` (switched-off
 error checks), `<protectedRanges>`, `<customSheetViews>`, `<sortState>`,
 `<fileSharing>` — and `extensions` in `workbook.json` the workbook's own
-Excel extensions.
+Excel extensions. Elements that refer to other parts are in `linkedElements`
+with what they refer to: a custom view with its own printer settings (the
+file in `data/extensions/`), data consolidated from other workbooks (the
+paths of those workbooks).
 
 `autoFilter` is the filtered range, or `{"ref", "xml"}` when the filter has
 criteria, colour filters or a sort. Formats that tables and the filter refer
