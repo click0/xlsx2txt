@@ -59,7 +59,10 @@ def export_pivots(worksheets) -> dict[str, Any]:
             files[entry["table"]] = pretty_xml(tree)
             cache = pivot.cache
             if cache is not None:
-                definition = pretty_xml(cache.to_tree())
+                tree = cache.to_tree()
+                # The relationship to the records: openpyxl sets it when it writes them.
+                tree.attrib.pop("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id", None)
+                definition = pretty_xml(tree)
                 records = pretty_xml(cache.records.to_tree()) if cache.records is not None else None
                 key = (definition, records)
                 if key not in cache_names:

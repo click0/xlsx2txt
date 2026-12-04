@@ -67,6 +67,21 @@ def test_pivot_roundtrip(pivot_xlsx, tmp_path):
     assert diff_models(model, export_model(restored), ignore_cached=True) == []
 
 
+def test_cache_without_records_id(pivot_xlsx):
+    """The id of a cache's records is left out (openpyxl sets it on import);
+    an export made with it still matches."""
+    model = export_model(pivot_xlsx)
+    cache = model["pivots"]["pivotCache1.xml"]
+    assert "r:id=" not in cache.split(">", 1)[0]
+    rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    model["pivots"]["pivotCache1.xml"] = cache.replace(
+        "<pivotCacheDefinition ", f'<pivotCacheDefinition xmlns:r="{rels}" ', 1).replace(">", ' r:id="rId1">', 1)
+    assert roundtrip_diff(model) == []
+    changed = dict(model, pivots=dict(model["pivots"]))
+    changed["pivots"]["pivotCache1.xml"] = cache.replace('recordCount="4"', 'recordCount="5"')
+    assert diff_models(model, changed) == ["pivots/pivotCache1.xml: changed"]
+
+
 def test_shared_cache_stored_once(two_pivots_xlsx, tmp_path):
     model = export_model(two_pivots_xlsx)
     assert [s["pivotTables"][0]["cache"] for s in model["sheets"]] == ["pivotCache1", "pivotCache1"]
