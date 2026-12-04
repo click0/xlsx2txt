@@ -7,6 +7,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 ## [Unreleased]
 
 ### Fixed
+- A chart with its own theme colors (a theme override,
+  `xl/theme/themeOverrideN.xml`) was exported as openpyxl reads it, with a
+  warning, and lost what openpyxl does not know. The chart is now kept as
+  stored, with its theme override in `data/charts/`. Example 04 has one;
+  checked on the test files with them (Apache POI, Open-XML-SDK).
+
+### Fixed
 - Custom views with their own printer settings (`<customSheetViews>` with
   `<pageSetup r:id>`) and data consolidated from other workbooks
   (`<dataConsolidate>` with `<dataRef r:id>`) were dropped with a warning.

@@ -36,7 +36,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Rich text (formatted runs inside a cell) | ✅ |
 | Images | ✅ (stored in `data/media/`) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |
-| Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
+| Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, theme overrides, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
 | Chart sheets | ✅ |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
 | SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |
@@ -140,7 +140,7 @@ report/
 │   │   └── namedStyles.json # Named styles other than the default (optional)
 │   ├── theme/theme1.xml    # Workbook theme (theme colors)
 │   ├── media/              # Images, named by content hash
-│   ├── charts/             # Chart styles, colors, shapes, embedded data
+│   ├── charts/             # Chart styles, colors, themes, shapes, embedded data
 │   ├── pivots/             # Pivot tables and their caches (XML)
 │   ├── printer/            # Printer driver settings of sheets (binary)
 │   ├── richData/           # Pictures in cells, rich data types (XML)
@@ -233,8 +233,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   would only add noise to diffs: the selected cell, window size and position,
   the Excel build (`fileVersion`), the file's local path and revision ids.
 - A chart is stored as openpyxl understands it (and `export` warns about it)
-  only when it refers to parts other than its style, colors, shapes,
-  embedded data and pictures; then features openpyxl does not know are lost.
+  only when it refers to parts other than its style, colors, theme override,
+  shapes, embedded data and pictures; then features openpyxl does not know are lost.
 - The drawing order of shapes relative to pictures and charts is kept; pictures
   and charts among themselves are restored charts first.
 - Formula results are not recalculated; Excel recalculates them when the

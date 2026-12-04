@@ -591,11 +591,13 @@ _CHART_PART_TYPES = {
     "chartStyle": "application/vnd.ms-office.chartstyle+xml",
     "chartColorStyle": "application/vnd.ms-office.chartcolorstyle+xml",
     "chartUserShapes": "application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml",
+    "themeOverride": "application/vnd.openxmlformats-officedocument.themeOverride+xml",
 }
 _CHART_PART_NAMES = {
     "chartStyle": "xl/charts/style{}.xml",
     "chartColorStyle": "xl/charts/colors{}.xml",
     "chartUserShapes": "xl/drawings/drawing{}.xml",
+    "themeOverride": "xl/theme/themeOverride{}.xml",
 }
 _CHART_REF = re.compile(r"<(?:\w+:)?chart\b[^>]*?\br:id=\"([^\"]+)\"")
 

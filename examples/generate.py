@@ -446,6 +446,19 @@ def formulas() -> Workbook:
     return wb
 
 
+def _chart_theme() -> str:
+    """A theme override (xl/theme/themeOverrideN.xml): the chart draws with
+    its own colors, here the workbook theme with green and orange accents."""
+    from openpyxl.writer.theme import theme_xml
+
+    schemes = re.search(r"<a:clrScheme.*</a:fmtScheme>", theme_xml, re.S).group(0)
+    schemes = schemes.replace('name="Office"', 'name="Chart"', 1)
+    schemes = schemes.replace('"4F81BD"', '"2E7D32"', 1).replace('"C0504D"', '"EF6C00"', 1)
+    return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+            '<a:themeOverride xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            + schemes + "</a:themeOverride>")
+
+
 # The default chart colors Excel stores next to a chart (xl/charts/colorsN.xml).
 CHART_COLORS = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -513,8 +526,9 @@ def images_and_charts() -> tuple[Workbook, dict]:
     """Images (PNG and JPEG, different anchors) and charts of many types:
     clustered and stacked bars, lines with markers, area, scatter, doughnut,
     a bar/line combination with a secondary axis; a chart sheet. The first
-    chart has what Excel stores and openpyxl does not read: a colors part, the
-    Excel 2010 style and an Excel 2016 extension. Sheet "In cells": pictures
+    chart has what Excel stores and openpyxl does not read: a colors part, its
+    own theme colors (a theme override), the Excel 2010 style and an Excel
+    2016 extension. Sheet "In cells": pictures
     placed in cells."""
     wb = _new_workbook("Images and charts")
     ws = wb.active
@@ -621,8 +635,9 @@ def images_and_charts() -> tuple[Workbook, dict]:
     xml = xml.replace('<roundedCorners val="0" />', '<roundedCorners val="0" />' + CHART_STYLE_2010, 1)
     xml = xml.replace("</chartSpace>", CHART_EXT_2016 + "</chartSpace>", 1)
     return wb, {
-        "charts": {"Data": [{"xml": xml, "rels": {"rId1": {"type": "chartColorStyle", "file": "colors.xml"}}}]},
-        "chart_parts": {"colors.xml": CHART_COLORS.encode()},
+        "charts": {"Data": [{"xml": xml, "rels": {"rId1": {"type": "chartColorStyle", "file": "colors.xml"},
+                                                  "rId2": {"type": "themeOverride", "file": "theme.xml"}}}]},
+        "chart_parts": {"colors.xml": CHART_COLORS.encode(), "theme.xml": _chart_theme().encode()},
         "metadata": CELL_PICTURES_METADATA,
         "cell_metadata": {"In cells": {"B2": {"vm": 1}, "B3": {"vm": 2}}},
         "rich_data": [{k: v for k, v in entry.items() if k != "xml"} for entry in CELL_PICTURES],

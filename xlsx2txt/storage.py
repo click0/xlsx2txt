@@ -11,7 +11,7 @@ Layout::
     data/theme/theme1.xml          (optional)
     data/media/image_<hash>.<ext>  (optional, images)
     data/pivots/*.xml              (optional, pivot tables and their caches)
-    data/charts/*                  (optional, chart styles, colors, shapes, embedded data)
+    data/charts/*                  (optional, chart styles, colors, themes, shapes, embedded data)
     data/richData/*.xml            (optional, pictures in cells and rich data types)
     data/embeddings/object_<hash>.<ext> (optional, embedded objects, OLE)
     data/diagrams/*.xml            (optional, SmartArt diagrams, content add-ins)
