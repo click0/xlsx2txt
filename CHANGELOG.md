@@ -6,6 +6,17 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Changed
+- Pivot cache files (`data/pivots/pivotCacheN.xml`) no longer carry the
+  relationship id of their records (`r:id`): openpyxl sets it on import, and
+  a cache saved without one changed after a round-trip. Exports made by
+  earlier versions still verify and import as before.
+
+### Fixed
+- `diff` and `verify` reported an extension referring to a part (such as
+  the Google Sheets workbook data) as changed after import: only the
+  relationship id had changed.
+
 ### Fixed
 - A picture in a group of shapes was written twice on import: openpyxl
   also read it as a picture of its own. It is now kept with the group only.

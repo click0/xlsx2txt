@@ -144,7 +144,7 @@ def _diff_extensions(prefix: str, exts_a: list, exts_b: list, out: list[str]) ->
             out.append(f"{label}: removed")
         elif a is None:
             out.append(f"{label}: added")
-        elif a != b:
+        elif _normalized_links(a) != _normalized_links(b):  # relationship ids change on import
             out.append(f"{label}: changed")
 
 
@@ -161,6 +161,20 @@ def _diff_elements(prefix: str, elements_a: list, elements_b: list, out: list[st
 
 
 _REL_ID_ATTR = re.compile(r'\br:id="([^"]*)"')
+_CACHE_ROOT = re.compile(r"<pivotCacheDefinition\b[^>]*>")
+
+
+def _without_records_id(xml: Any) -> Any:
+    """A pivot cache without the id of its records: openpyxl sets it on
+    import (exports before 0.9.7 have it)."""
+    root = _CACHE_ROOT.match(xml) if isinstance(xml, str) else None
+    if not root or ' r:id="' not in root.group(0):
+        return xml
+    start = re.sub(r' r:id="[^"]*"', "", root.group(0))
+    rest = xml[root.end():]
+    if "r:" not in rest:  # the namespace was declared for the id only
+        start = re.sub(r' xmlns:r="[^"]*"', "", start)
+    return start + rest
 
 
 def _normalized_links(value: Any) -> Any:
@@ -345,8 +359,8 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
             state = "added" if name not in rich_a else "removed" if name not in rich_b else "changed"
             out.append(f"richData/{name}: {state}")
 
-    pivots_a = a.get("pivots") or {}
-    pivots_b = b.get("pivots") or {}
+    pivots_a = {k: _without_records_id(v) for k, v in (a.get("pivots") or {}).items()}
+    pivots_b = {k: _without_records_id(v) for k, v in (b.get("pivots") or {}).items()}
     for name in sorted(set(pivots_a) | set(pivots_b)):
         if pivots_a.get(name) != pivots_b.get(name):
             state = "added" if name not in pivots_a else "removed" if name not in pivots_b else "changed"

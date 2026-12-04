@@ -291,3 +291,21 @@ def test_metadata_of_pictures_in_cells_is_not_kept(tmp_path):
     assert "cm" not in model["sheets"][0]["cells"]["B1"]
     assert "cell metadata of pictures in cells / rich data types: 1 part(s) are not exported" in (
         model["manifest"]["warnings"])
+
+
+def test_extension_relationship_ids_are_not_differences():
+    """Ids of the parts an extension refers to change on import (a Google
+    Sheets workbook extension); its parts and other attributes still count."""
+    from xlsx2txt.compare import _diff_extensions
+
+    def ext(rel_id, signature="A"):
+        return {"type": "extension GoogleSheetsCustomDataVersion1",
+                "xml": f'<ext uri="GoogleSheetsCustomDataVersion1"><go:sheetsCustomData r:id="{rel_id}" '
+                       f'roundtripDataSignature="{signature}"/></ext>',
+                "parts": {rel_id: {"type": "workbookmetadata", "file": "metadata_1", "part": "xl/metadata"}}}
+
+    out: list[str] = []
+    _diff_extensions("workbook", [ext("rId6")], [ext("rId5")], out)
+    assert out == []
+    _diff_extensions("workbook", [ext("rId6")], [ext("rId5", "B")], out)
+    assert out == ["workbook extension 'extension GoogleSheetsCustomDataVersion1': changed"]
