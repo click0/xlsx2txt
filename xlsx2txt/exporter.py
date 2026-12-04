@@ -119,7 +119,9 @@ def encode_value(value: Any) -> dict[str, Any]:
     if isinstance(value, datetime.datetime):
         return {"v": value.isoformat(), "t": "d"}
     if isinstance(value, datetime.date):
-        return {"v": value.isoformat(), "t": "d"}
+        # Only a date written as text (t="d") reads as a date: as a number it
+        # reads as midnight of that day, as it does after import.
+        return {"v": datetime.datetime.combine(value, datetime.time()).isoformat(), "t": "d"}
     if isinstance(value, datetime.time):
         return {"v": value.isoformat(), "t": "d"}
     if isinstance(value, datetime.timedelta):

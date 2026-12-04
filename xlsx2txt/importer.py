@@ -114,6 +114,7 @@ def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -
             cell.value = DataTableFormula(**record["fAttrs"])
         else:
             cell.value = record["f"]
+            cell.data_type = "f"  # an empty formula ("=") would become text
     else:
         cell.value = decode_value(record.get("v"), value_type)
         # Keep literal strings that look like formulas or errors as strings.

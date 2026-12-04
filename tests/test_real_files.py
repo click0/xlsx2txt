@@ -502,3 +502,57 @@ def test_headers_openpyxl_cannot_parse(tmp_path):
         sheet = archive.read("xl/worksheets/sheet1.xml").decode()
     assert "<firstFooter>Page &amp;P of &amp;N</firstFooter>" in sheet and "<oddHeader>&amp;C</oddHeader>" in sheet
     assert again["sheets"][0]["print"]["headerFooter"] == model["sheets"][0]["print"]["headerFooter"]
+
+
+def test_empty_formula_and_date_written_as_text(tmp_path):
+    """``<f/>`` stays a formula (openpyxl would write "=" as text); a date
+    written as text (t="d") reads as midnight of that day, as after import."""
+    source = tmp_path / "cells.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.active["A2"] = 2
+    wb.active["A2"].number_format = "yyyy-mm-dd"
+    wb.save(source)
+    _rewrite(source, {"xl/worksheets/sheet1.xml": lambda xml: re.sub(
+        r'<c r="A2"( s="\d+")?.*?</c>', r'<c r="A2"\1 t="d"><v>1990-01-01</v></c>', re.sub(
+            r'<c r="A1".*?</c>', '<c r="A1"><f ca="1"/><v>0</v></c>', xml))})
+    model = export_model(source)
+    cells = model["sheets"][0]["cells"]
+    assert cells["A1"]["t"] == "f" and cells["A1"]["f"] == "="
+    assert cells["A2"]["v"] == "1990-01-01T00:00:00"
+    assert roundtrip_diff(model) == []
+
+
+def test_threaded_comment_text_preserving_spaces():
+    from xlsx2txt.threads import read_threads
+
+    xml = ('<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">'
+           '<threadedComment ref="C2" id="{1}"><text xml:space="preserve">testing\n</text></threadedComment>'
+           '<threadedComment ref="C3" id="{2}"><text xml:space="preserve"/></threadedComment></ThreadedComments>')
+    assert read_threads(xml) == [{"ref": "C2", "id": "{1}", "text": "testing\n"},
+                                 {"ref": "C3", "id": "{2}", "text": ""}]
+
+
+def test_jpeg_picture_named_png(tmp_path):
+    """openpyxl writes a picture under the extension of its format."""
+    from io import BytesIO
+
+    from openpyxl.drawing.image import Image
+    from PIL import Image as PILImage
+
+    buffer = BytesIO()
+    PILImage.new("RGB", (4, 4), "green").save(buffer, format="JPEG")
+    source = tmp_path / "jpeg.xlsx"
+    wb = Workbook()
+    wb.active.add_image(Image(BytesIO(buffer.getvalue())), "B2")
+    wb.save(source)
+    with zipfile.ZipFile(source) as archive:
+        parts = {name.replace("image1.jpeg", "image1.png"): archive.read(name) for name in archive.namelist()}
+    rels = "xl/drawings/_rels/drawing1.xml.rels"
+    parts[rels] = parts[rels].replace(b"image1.jpeg", b"image1.png")
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert model["sheets"][0]["images"][0]["file"].endswith(".jpeg")
+    assert roundtrip_diff(model) == []
