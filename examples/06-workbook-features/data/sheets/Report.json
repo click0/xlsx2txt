@@ -13,7 +13,7 @@
     "margins": {"left": 0.5, "right": 0.5, "top": 0.8, "bottom": 0.8, "header": 0.3, "footer": 0.3},
     "options": {"horizontalCentered": true, "gridLines": true},
     "fitToPage": true,
-    "headerFooter": {"oddHeader": "&L&G&C&F — &A&R&D", "oddFooter": "&LConfidential&CPage &P of &N"},
+    "headerFooter": {"oddHeader": "&L&G&C&F — &A&R&D", "oddFooter": "&LConfidential&CPage &P of &N", "evenHeader": "", "evenFooter": "", "firstHeader": "", "firstFooter": ""},
     "pageBreaks": {"rows": [{"id": 24}], "cols": [{"id": 1}]}
   },
   "protection": {"sheet": true, "objects": false, "scenarios": false, "formatCells": true, "formatRows": true, "formatColumns": false, "insertColumns": true, "insertRows": true, "insertHyperlinks": true, "deleteColumns": true, "deleteRows": true, "selectLockedCells": false, "selectUnlockedCells": false, "sort": false, "autoFilter": true, "pivotTables": true},

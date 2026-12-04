@@ -178,6 +178,9 @@ def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
                 rel_ids.extend(_DATA_MODEL_EXT.findall(content.decode("utf-8", errors="replace")))
         elif rel.TargetMode == "External":
             result[rel_id] = {"type": rel_type, "target": rel.Target, "external": True}
+        elif rel_type == "hyperlink" and "#" in rel.Target:
+            # A place in the workbook ("#Sheet1!A1"; openpyxl resolved it against the drawing's folder).
+            result[rel_id] = {"type": rel_type, "target": "#" + rel.Target.split("#", 1)[1]}
         elif rel_type == "image":
             try:
                 content = read(rel.target)

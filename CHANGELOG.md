@@ -27,6 +27,17 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   in Excel's dialogs (`description`, `help`, `statusBar`, `customMenu`).
 - Sheet views keep "Show formulas" (`showFormulas`).
 
+### Fixed
+- Shapes with a hyperlink to a place in the workbook (`#Sheet1!A1`) were not
+  exported ("shape(s) with unsupported links"): the link is kept. Found in
+  three of the test files (POI, ClosedXML), one with such a button on each of
+  its 19 sheets. Example 08 has one.
+- Page headers and footers openpyxl cannot parse (text before the first
+  section code, such as `Page &P of &N`, or an empty section, such as `&C`)
+  were dropped with a warning; openpyxl also rewrote the others. They are
+  now read from the file and written back as they are, empty parts included
+  (9 test files).
+
 ## [0.9.5] - 2026-12-03
 
 ### Added
