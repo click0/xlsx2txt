@@ -22,7 +22,7 @@ import re
 from typing import Any, Callable
 from xml.etree import ElementTree
 
-from xlsx2txt.drawings import media_name
+from xlsx2txt.drawings import chart_readable, media_name
 from xlsx2txt.xmlfrag import self_contained as _self_contained
 from xlsx2txt.xmlfrag import split_children as drawing_children
 
@@ -145,9 +145,12 @@ def _part_pictures(part: str, read: Callable[[str], bytes], media: dict[str, byt
 
 
 def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
-                media: dict[str, bytes], parts: dict[str, bytes] | None = None) -> dict[str, dict] | None:
+                media: dict[str, bytes], parts: dict[str, bytes] | None = None,
+                keep_chart: Callable[[str], dict | None] | None = None) -> dict[str, dict] | None:
     """Describe the relationships a shape uses; None if one cannot be kept.
-    ``parts``: where SmartArt parts go (None: diagrams are not kept)."""
+    ``parts``: where SmartArt parts go (None: diagrams are not kept);
+    ``keep_chart``: keeps a chart part, returns its relationship entry (None:
+    charts are not kept)."""
     result: dict[str, dict] = {}
     rel_ids = [rel_id for _, rel_id in _REL_ATTR.findall(fragment)]
     while rel_ids:
@@ -181,6 +184,11 @@ def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
         elif rel_type == "hyperlink" and "#" in rel.Target:
             # A place in the workbook ("#Sheet1!A1"; openpyxl resolved it against the drawing's folder).
             result[rel_id] = {"type": rel_type, "target": "#" + rel.Target.split("#", 1)[1]}
+        elif rel_type == "chart":
+            entry = keep_chart(rel.target) if keep_chart else None
+            if entry is None:
+                return None
+            result[rel_id] = entry
         elif rel_type == "image":
             try:
                 content = read(rel.target)
@@ -240,7 +248,9 @@ def _text(fragment: str) -> str:
 def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str], bytes] | None = None,
                         control_ids: set[str] = frozenset(),
                         parts: dict[str, bytes] | None = None,
-                        readable: bool = True) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
+                        readable: bool = True,
+                        keep_chart: Callable[[str], dict | None] | None = None,
+                        ) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
     """Return the exportable shapes of a drawing, the number of shapes that
     cannot be exported and the pictures the shapes use.
 
@@ -250,8 +260,8 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
     ``parts``: receives the SmartArt parts (diagrams are kept only with it,
     and the ones that cannot be kept are not counted: they are reported as
     SmartArt); ``readable``: openpyxl reads the drawing's pictures and charts
-    (otherwise the pictures are kept here, and charts are reported by
-    :func:`xlsx2txt.drawings.extract_images`).
+    (otherwise they are kept here); ``keep_chart``: keeps the charts openpyxl
+    cannot read (see :func:`_shape_rels`), their frames are kept as shapes.
     """
     root, children = drawing_children(xml)
     shapes = []
@@ -262,6 +272,9 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
         obj = _OBJECT.search(child)
         if _vector_picture(child, rels or {}) or (not readable and obj and obj.group(1) == "pic"):
             kind = "shape"
+        elif _is_graphic(child) and obj.group(1) == "graphicFrame" \
+                and not (readable and _chart_readable(child, rels or {}, read)):
+            kind = "chart"  # a chart openpyxl drops: its frame is kept as a shape
         elif _is_graphic(child):
             graphics += 1
             continue
@@ -273,12 +286,13 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
             unsupported += 1
         elif kind == "diagram" and parts is None:
             continue
-        elif kind in ("shape", "diagram"):
+        elif kind in ("shape", "diagram", "chart"):
             shape_media: dict[str, bytes] = {}
             shape_parts: dict[str, bytes] = {}
-            shape_rels = _shape_rels(child, rels or {}, read, shape_media, shape_parts if kind == "diagram" else None)
+            shape_rels = _shape_rels(child, rels or {}, read, shape_media, shape_parts if kind == "diagram" else None,
+                                     keep_chart if kind == "chart" else None)
             if shape_rels is None:
-                unsupported += kind == "shape"
+                unsupported += kind in ("shape", "chart")
                 continue
             if kind == "diagram":
                 child, shape_rels, shape_parts = _numbered(child, shape_rels, shape_parts)
@@ -302,6 +316,18 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
         if shape["layer"] >= graphics:
             del shape["layer"]
     return shapes, unsupported, media
+
+
+def _chart_readable(fragment: str, rels: dict, read: Callable[[str], bytes] | None) -> bool:
+    """openpyxl reads the chart of a chart frame (it drops the others)."""
+    rel_id = next((rel_id for _, rel_id in _REL_ATTR.findall(fragment)), None)
+    rel = rels.get(rel_id)
+    if rel is None or read is None:
+        return True  # nothing to keep: as before
+    try:
+        return chart_readable(read(rel.target))
+    except KeyError:
+        return True
 
 
 def shape_cell(shape: dict[str, Any]) -> str | None:

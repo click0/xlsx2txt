@@ -448,6 +448,13 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                         if picture not in media:
                             errors.append(f"[{sheet.get('name')}] shape {number}: file not found: "
                                           f"data/media/{picture}")
+                elif rel.get("type") == "chart":  # a chart openpyxl cannot read
+                    chart_parts = model.get("chartParts") or {}
+                    for kind, name in [("chart", rel.get("file"))] + [
+                            (r.get("type"), r.get("file")) for r in (rel.get("rels") or {}).values()]:
+                        folder, store = ("media", media) if kind == "image" else ("charts", chart_parts)
+                        if name not in store:
+                            errors.append(f"[{sheet.get('name')}] shape {number}: file not found: {folder}/{name}")
                 elif "target" not in rel and rel.get("file") not in media:  # links have a target
                     errors.append(f"[{sheet.get('name')}] shape {number}: file not found: data/media/{rel.get('file')}")
         if sheet.get("background") and sheet["background"] not in media:

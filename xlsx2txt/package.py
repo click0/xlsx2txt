@@ -26,7 +26,7 @@ from openpyxl.packaging.relationship import get_dependents, get_rels_path
 from openpyxl.reader.workbook import WorkbookParser
 
 from xlsx2txt import controls, elements, extensions, threads
-from xlsx2txt.drawings import CHART_RELS, drawing_readable, media_name
+from xlsx2txt.drawings import CHART_RELS, chart_source, drawing_readable, media_name
 from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
 from xlsx2txt.shapes import (
     DIAGRAM_KINDS,
@@ -498,8 +498,12 @@ def _add_diagram_part(parts, rel: dict, diagrams: dict[str, bytes], media: dict[
     return part
 
 
+CHART_TYPE = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
+
+
 def _add_shapes(parts, sheet_paths, drawings, shapes: dict[str, list[dict]],
-                media: dict[str, bytes], diagrams: dict[str, bytes] | None = None) -> None:
+                media: dict[str, bytes], diagrams: dict[str, bytes] | None = None,
+                chart_parts: dict[str, bytes] | None = None) -> None:
     media_parts: dict[str, str] = {}
     for sheet_name, sheet_shapes in sorted(shapes.items()):
         if not sheet_shapes:
@@ -527,6 +531,14 @@ def _add_shapes(parts, sheet_paths, drawings, shapes: dict[str, list[dict]],
                     target, external = rel["target"], True
                 elif "target" in rel:  # a link to a place in the workbook
                     target, external = rel["target"], False
+                elif rel.get("type") == "chart":  # a chart openpyxl cannot read, as it was
+                    if rel["file"] not in (chart_parts or {}):
+                        raise ValueError(f"Sheet '{sheet_name}': missing file charts/{rel['file']} of a chart")
+                    chart_part = _free_part(parts, "xl/charts/chart{}.xml")
+                    parts[chart_part] = chart_parts[rel["file"]]
+                    _add_override(parts, chart_part, CHART_TYPE)
+                    _write_chart_rels(parts, chart_part, rel.get("rels") or {}, chart_parts, media, sheet_name)
+                    target, external = posixpath.relpath(chart_part, posixpath.dirname(part)), False
                 elif rel.get("type") in DIAGRAM_KINDS:
                     diagram_part = _add_diagram_part(parts, rel, diagrams, media, sheet_name)
                     if rel["type"] == "diagramData":
@@ -594,33 +606,39 @@ def _add_chart_sources(parts, sheet_paths, drawings, charts: dict[str, list[dict
             if part not in parts or not chart.get("xml"):
                 continue
             parts[part] = chart["xml"].encode("utf-8")
-            rels = chart.get("rels") or {}
-            if not rels:
-                continue
-            entries = []
-            for rel_id, rel in sorted(rels.items()):
-                kind, name = rel["type"], rel["file"]
-                store = media if kind == "image" else chart_parts
-                if name not in store:
-                    folder = "media" if kind == "image" else "charts"
-                    raise ValueError(f"Sheet '{sheet_name}': missing file {folder}/{name} of a chart")
-                extension = posixpath.splitext(name)[1].lstrip(".") or "xml"
-                if kind == "image":
-                    target_part = _free_part(parts, "xl/media/image{}." + extension)
-                elif kind == "package":
-                    target_part = _free_part(parts, "xl/embeddings/Microsoft_Excel_Worksheet{}." + extension)
-                else:
-                    target_part = _free_part(parts, _CHART_PART_NAMES[kind])
-                parts[target_part] = store[name]
-                if kind in _CHART_PART_TYPES:
-                    _add_override(parts, target_part, _CHART_PART_TYPES[kind])
-                else:
-                    _ensure_default(parts, extension)
-                target = posixpath.relpath(target_part, posixpath.dirname(part))
-                entries.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{CHART_RELS[kind]}" '
-                               f'Target="{html.escape(target)}"/>')
-            parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
-                "</Relationships>", "".join(entries) + "</Relationships>").encode("utf-8")
+            _write_chart_rels(parts, part, chart.get("rels") or {}, chart_parts, media, sheet_name)
+
+
+def _write_chart_rels(parts, part: str, rels: dict[str, dict], chart_parts: dict[str, bytes],
+                      media: dict[str, bytes], sheet_name: str) -> None:
+    """Write the parts a chart uses (style, colors, shapes, embedded data,
+    pictures) and its relationships."""
+    if not rels:
+        return
+    entries = []
+    for rel_id, rel in sorted(rels.items()):
+        kind, name = rel["type"], rel["file"]
+        store = media if kind == "image" else chart_parts
+        if name not in store:
+            folder = "media" if kind == "image" else "charts"
+            raise ValueError(f"Sheet '{sheet_name}': missing file {folder}/{name} of a chart")
+        extension = posixpath.splitext(name)[1].lstrip(".") or "xml"
+        if kind == "image":
+            target_part = _free_part(parts, "xl/media/image{}." + extension)
+        elif kind == "package":
+            target_part = _free_part(parts, "xl/embeddings/Microsoft_Excel_Worksheet{}." + extension)
+        else:
+            target_part = _free_part(parts, _CHART_PART_NAMES[kind])
+        parts[target_part] = store[name]
+        if kind in _CHART_PART_TYPES:
+            _add_override(parts, target_part, _CHART_PART_TYPES[kind])
+        else:
+            _ensure_default(parts, extension)
+        target = posixpath.relpath(target_part, posixpath.dirname(part))
+        entries.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{CHART_RELS[kind]}" '
+                       f'Target="{html.escape(target)}"/>')
+    parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
+        "</Relationships>", "".join(entries) + "</Relationships>").encode("utf-8")
 
 
 def _add_extensions(parts, sheet_paths, sheet_extensions: dict[str, list[dict]],
@@ -1121,7 +1139,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
 
     _add_printer_settings(parts, sheet_paths, printer_settings or {})
     _add_chart_sources(parts, sheet_paths, drawings, charts or {}, chart_parts or {}, media or {})
-    _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {}, diagrams or {})
+    _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {}, diagrams or {}, chart_parts or {})
     _add_extensions(parts, sheet_paths, sheet_extensions or {}, cf_ids or {}, extension_parts or {})
     _add_threads(parts, sheet_paths, sheet_threads or {}, persons or [])
     _add_sheet_xml(parts, sheet_paths, sheet_elements or {}, cell_metadata or {}, metadata)
@@ -1162,21 +1180,46 @@ def inject_printer_settings(path, settings: dict[str, bytes]) -> None:
     patch_package(path, printer_settings=settings)
 
 
+def chart_name(content: bytes) -> str:
+    """Content-addressed file name of a chart kept with the shapes."""
+    return f"chart_{hashlib.sha256(content).hexdigest()[:16]}.xml"
+
+
 def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, control_ids: set[str] = frozenset(),
-                    diagrams: dict[str, bytes] | None = None):
+                    diagrams: dict[str, bytes] | None = None, chart_parts: dict[str, bytes] | None = None,
+                    chart_media: dict[str, bytes] | None = None):
+    """Shapes of a drawing (see shapes_from_drawing); ``chart_parts`` /
+    ``chart_media`` receive the charts openpyxl cannot read, kept with the
+    shapes, and the parts they use."""
     rels_path = get_rels_path(drawing)
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)} if rels_path in names else {}
     xml = archive.read(drawing)
+    chart_parts = {} if chart_parts is None else chart_parts
+    chart_media = {} if chart_media is None else chart_media
+
+    def keep_chart(part: str) -> dict | None:
+        source, _ = chart_source(archive, names, part, chart_parts, chart_media)
+        if source is None:
+            return None
+        content = source["xml"].encode("utf-8")
+        chart_parts[chart_name(content)] = content
+        entry = {"type": "chart", "file": chart_name(content)}
+        if source["rels"]:
+            entry["rels"] = source["rels"]
+        return entry
+
     return shapes_from_drawing(xml.decode("utf-8", errors="replace"), rels, archive.read,
-                               control_ids, diagrams, readable=drawing_readable(xml))
+                               control_ids, diagrams, readable=drawing_readable(xml), keep_chart=keep_chart)
 
 
-def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[str, bytes]]:
+def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[str, bytes], dict[str, bytes]]:
     """Return ``({worksheet name: [shape, ...]}, {media name: bytes},
-    {SmartArt part name: bytes})``."""
+    {SmartArt part name: bytes}, {chart part name: bytes})``: charts
+    openpyxl cannot read are kept with the shapes."""
     result: dict[str, list[dict]] = {}
     media: dict[str, bytes] = {}
     diagrams: dict[str, bytes] = {}
+    chart_parts: dict[str, bytes] = {}
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         sheet_paths = _sheet_paths(archive)
@@ -1187,10 +1230,11 @@ def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[
             control_ids = _control_ids(_form_controls(archive, names, sheet_paths[sheet_name], sheet_xml)[0],
                                        _ole_objects(archive, names, sheet_paths[sheet_name], sheet_xml)[0])
             for drawing in drawings:
-                shapes, _, shape_media = _drawing_shapes(archive, names, drawing, control_ids, diagrams)
+                shapes, _, shape_media = _drawing_shapes(archive, names, drawing, control_ids, diagrams,
+                                                         chart_parts, media)
                 result.setdefault(sheet_name, []).extend(shapes)
                 media.update(shape_media)
-    return result, media, diagrams
+    return result, media, diagrams, chart_parts
 
 
 def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[dict[str, dict], list[dict]]:

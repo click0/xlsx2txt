@@ -41,8 +41,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   their pictures; they are now kept with the shapes. The warning that the
   drawing's pictures and charts were lost, and openpyxl's own about
   DrawingML, no longer appear when nothing is lost: in the four test files
-  concerned all shapes were kept already. Charts in such a drawing are still
-  reported.
+  concerned all shapes were kept already.
+- Charts openpyxl cannot read (it drops them with "Unable to read chart")
+  are kept: the chart's frame is a shape whose relationship names the chart,
+  kept byte for byte in `data/charts/` with the parts it uses; so are the
+  charts of a drawing openpyxl cannot read. `cat` marks them. Two test files
+  had such charts. The other charts of the sheet are no longer matched with
+  the wrong chart XML when openpyxl skips one.
 
 ## [0.9.5] - 2026-12-03
 
