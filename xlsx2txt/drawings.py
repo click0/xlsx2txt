@@ -202,11 +202,12 @@ CHART_RELS = {
     "chartColorStyle": "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle",
     "chartUserShapes": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartUserShapes",
     "package": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
+    "themeOverride": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/themeOverride",
     "image": IMAGE_NS,
 }
 # File name prefixes in data/charts/ (images go to data/media/).
 _CHART_PART_PREFIX = {"chartStyle": "style", "chartColorStyle": "colors", "chartUserShapes": "shapes",
-                      "package": "package"}
+                      "package": "package", "themeOverride": "theme"}
 
 
 def chart_part_name(kind: str, content: bytes, extension: str) -> str:
@@ -288,7 +289,7 @@ def extract_charts(path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, byt
     Returns ``({sheet name: [chart info, ...]}, chart parts, media, parts
     kept, warnings)`` with one entry per chart, in the order openpyxl reads
     them: ``{"xml", "rels"}`` (the chart XML byte for byte and the style,
-    colors, shapes, embedded data and pictures it uses), or ``{"style",
+    colors, theme override, shapes, embedded data and pictures it uses), or ``{"style",
     "roundedCorners"}`` for a chart that is exported as openpyxl reads it
     (its reader drops both settings; without roundedCorners="0" Excel draws
     rounded corners).
