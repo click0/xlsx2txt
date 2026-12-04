@@ -239,7 +239,8 @@ def _text(fragment: str) -> str:
 
 def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str], bytes] | None = None,
                         control_ids: set[str] = frozenset(),
-                        parts: dict[str, bytes] | None = None) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
+                        parts: dict[str, bytes] | None = None,
+                        readable: bool = True) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
     """Return the exportable shapes of a drawing, the number of shapes that
     cannot be exported and the pictures the shapes use.
 
@@ -248,7 +249,9 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
     ids of the form controls that are kept (their copies here are kept too);
     ``parts``: receives the SmartArt parts (diagrams are kept only with it,
     and the ones that cannot be kept are not counted: they are reported as
-    SmartArt).
+    SmartArt); ``readable``: openpyxl reads the drawing's pictures and charts
+    (otherwise the pictures are kept here, and charts are reported by
+    :func:`xlsx2txt.drawings.extract_images`).
     """
     root, children = drawing_children(xml)
     shapes = []
@@ -256,7 +259,8 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
     media: dict[str, bytes] = {}
     graphics = 0
     for child in children:
-        if _vector_picture(child, rels or {}):
+        obj = _OBJECT.search(child)
+        if _vector_picture(child, rels or {}) or (not readable and obj and obj.group(1) == "pic"):
             kind = "shape"
         elif _is_graphic(child):
             graphics += 1

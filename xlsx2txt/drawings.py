@@ -1,6 +1,7 @@
 """Images and charts: extraction from the archive and (de)serialization."""
 
 import hashlib
+import re
 import posixpath
 import zipfile
 from io import BytesIO
@@ -95,6 +96,19 @@ def media_name(content: bytes, extension: str) -> str:
     return f"image_{hashlib.sha256(content).hexdigest()[:16]}.{_EXTENSIONS.get(extension, extension)}"
 
 
+_CHART_FRAME = re.compile(r'<(?:\w+:)?graphicData\b[^>]*uri="http://schemas\.openxmlformats\.org/drawingml/2006/chart"')
+
+
+def drawing_readable(xml: str | bytes) -> bool:
+    """openpyxl can read the drawing (otherwise it keeps none of its pictures
+    and charts)."""
+    try:
+        SpreadsheetDrawing.from_tree(fromstring(xml))
+    except TypeError:
+        return False
+    return True
+
+
 def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[str]]:
     """Read images straight from the archive.
 
@@ -120,10 +134,12 @@ def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[
                 try:
                     drawing = SpreadsheetDrawing.from_tree(fromstring(archive.read(drawing_path)))
                 except TypeError:
-                    warnings.append(
-                        f"Sheet '{sheet.name}': {drawing_path} could not be read, "
-                        "its images and charts are not exported"
-                    )
+                    # openpyxl reads neither its pictures nor its charts: the
+                    # pictures are kept with the shapes (see xlsx2txt.shapes).
+                    if _CHART_FRAME.search(archive.read(drawing_path).decode("utf-8", errors="replace")):
+                        warnings.append(
+                            f"Sheet '{sheet.name}': {drawing_path} could not be read, its charts are not exported"
+                        )
                     continue
                 drawing_rels_path = get_rels_path(drawing_path)
                 if drawing_rels_path not in names:

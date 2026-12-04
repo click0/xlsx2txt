@@ -323,3 +323,37 @@ def test_shape_linking_to_a_place_in_the_workbook(tmp_path):
     link = re.search(r'<Relationship [^>]*Target="#Diagram!A1"[^>]*/>', rels).group(0)
     assert "TargetMode" not in link and "relationships/hyperlink" in link
     assert diff_models(model, export_model(restored)) == []
+
+
+def test_drawing_openpyxl_cannot_read(tmp_path):
+    """openpyxl drops every picture and chart of a drawing it cannot read
+    (here a group lock it does not know): the pictures are kept with the
+    shapes, nothing is reported lost."""
+    from xlsx2txt.importer import import_model
+
+    source = tmp_path / "unreadable.xlsx"
+    _excel_like(source)
+    before = export_model(source)["manifest"]["warnings"]  # the fixture's control copy
+    with zipfile.ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    group = (f'<xdr:twoCellAnchor><xdr:from><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row>'
+             '<xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>10</xdr:col><xdr:colOff>0</xdr:colOff>'
+             '<xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="40" '
+             'name="Locked group"/><xdr:cNvGrpSpPr><a:grpSpLocks noTextEdit="1"/></xdr:cNvGrpSpPr></xdr:nvGrpSpPr>'
+             '<xdr:grpSpPr/>' + SHAPES[0][SHAPES[0].index("<xdr:sp "):SHAPES[0].index("</xdr:sp>") + 9]
+             + "</xdr:grpSp><xdr:clientData/></xdr:twoCellAnchor>")
+    parts["xl/drawings/drawing1.xml"] = parts["xl/drawings/drawing1.xml"].replace(b"</xdr:wsDr>",
+                                                                                group.encode() + b"</xdr:wsDr>")
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == before
+    sheet = model["sheets"][0]
+    assert "images" not in sheet
+    picture = next(s for s in sheet["shapes"] if "<xdr:pic>" in s["xml"])
+    assert [rel["type"] for rel in picture["rels"].values()] == ["image"]
+    assert sheet["shapes"][-1]["name"] == "Locked group"
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    assert diff_models(model, export_model(restored)) == []
