@@ -161,7 +161,7 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             for rel in rels:
                 if rel.get("type") not in DIAGRAM_KINDS:
                     picture = "picture" if add_in else "fill"  # an add-in's picture for applications without it
-                    line += f"  <link {rel['target']}>" if rel.get("external") else f"  [{picture} {rel.get('file')}]"
+                    line += f"  <link {rel['target']}>" if "target" in rel else f"  [{picture} {rel.get('file')}]"
             lines.append(line)
         for fragment in sheet.get("xmlElements", []):
             lines.append(f"element <{local_name(fragment)}>")

@@ -304,3 +304,22 @@ def test_content_add_in(tmp_path):
     model = export_model(broken)
     assert [s["name"] for s in next(s for s in model["sheets"] if s["name"] == "Process")["shapes"]] == ["Diagram 1"]
     assert "Sheet 'Process': Office add-ins are not exported" in model["manifest"]["warnings"]
+
+
+def test_shape_linking_to_a_place_in_the_workbook(tmp_path):
+    """A shape's hyperlink to "#Sheet!A1" is a relationship without
+    TargetMode="External" (and openpyxl resolves it as a part)."""
+    from xlsx2txt.importer import import_model
+
+    source = Path(__file__).resolve().parent.parent / "examples" / "08-shapes.xlsx"
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    shape = next(s for s in model["sheets"] if s["name"] == "Notes")["shapes"][1]
+    assert shape["rels"] == {"rId1": {"type": "hyperlink", "target": "#Diagram!A1"}}
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    with zipfile.ZipFile(restored) as archive:
+        rels = "".join(archive.read(n).decode() for n in archive.namelist() if n.startswith("xl/drawings/_rels/"))
+    link = re.search(r'<Relationship [^>]*Target="#Diagram!A1"[^>]*/>', rels).group(0)
+    assert "TargetMode" not in link and "relationships/hyperlink" in link
+    assert diff_models(model, export_model(restored)) == []

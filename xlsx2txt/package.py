@@ -501,6 +501,8 @@ def _add_shapes(parts, sheet_paths, drawings, shapes: dict[str, list[dict]],
             for old_id, rel in (shape.get("rels") or {}).items():
                 if rel.get("external"):
                     target, external = rel["target"], True
+                elif "target" in rel:  # a link to a place in the workbook
+                    target, external = rel["target"], False
                 elif rel.get("type") in DIAGRAM_KINDS:
                     diagram_part = _add_diagram_part(parts, rel, diagrams, media, sheet_name)
                     if rel["type"] == "diagramData":

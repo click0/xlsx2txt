@@ -27,6 +27,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   in Excel's dialogs (`description`, `help`, `statusBar`, `customMenu`).
 - Sheet views keep "Show formulas" (`showFormulas`).
 
+### Fixed
+- Shapes with a hyperlink to a place in the workbook (`#Sheet1!A1`) were not
+  exported ("shape(s) with unsupported links"): the link is kept. Found in
+  three of the test files (POI, ClosedXML), one with such a button on each of
+  its 19 sheets. Example 08 has one.
+
 ## [0.9.5] - 2026-12-03
 
 ### Added

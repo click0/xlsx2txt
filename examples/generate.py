@@ -1119,6 +1119,8 @@ _SHAPES_XML = {
     "Notes": [
         _anchor((1, 1), (6, 5), _shape(2, "TextBox 1", "rect", "FFF2CC", text_box=True, text=(
             "A sheet with shapes only:", "the drawing is created on import."))),
+        _anchor((1, 6), (4, 8), _shape(3, "Back 2", "roundRect", "DDEBF7", text=("Back to the diagram",),
+                                       link="rId1")),
     ],
 }
 
@@ -1130,6 +1132,7 @@ _SHAPE_EXTRAS = {
     ("Diagram", 6): {"rels": {"rId1": {"type": "hyperlink", "target": "https://github.com/click0/xlsx2txt",
                                        "external": True}}},
     ("Diagram", 7): {"rels": {"rId1": {"type": "image", "file": "fill.png"}}},
+    ("Notes", 1): {"rels": {"rId1": {"type": "hyperlink", "target": "#Diagram!A1"}}},  # a place in the workbook
 }
 SHAPES = {
     sheet: [{"xml": xml, **_SHAPE_EXTRAS.get((sheet, number), {})} for number, xml in enumerate(fragments)]
@@ -1379,8 +1382,9 @@ def _ole_object() -> dict:
 
 def shapes() -> tuple[Workbook, dict]:
     """Text box, shapes with text, a connector arrow, a group, a shape behind a
-    picture, a shape with a hyperlink, one filled with a picture, a rotated
-    shape with a shadow and a callout layered between a chart and a picture.
+    picture, shapes with hyperlinks (a web page, a place in the workbook), one
+    filled with a picture, a rotated shape with a shadow and a callout layered
+    between a chart and a picture.
     Sheet "Form": form controls (check box, drop-down list, button), an
     ActiveX check box and an embedded Word document next to a comment, which
     shares their VML drawing. Sheet "Process": a SmartArt diagram and an

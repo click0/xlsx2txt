@@ -448,7 +448,7 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                         if picture not in media:
                             errors.append(f"[{sheet.get('name')}] shape {number}: file not found: "
                                           f"data/media/{picture}")
-                elif not rel.get("external") and rel.get("file") not in media:
+                elif "target" not in rel and rel.get("file") not in media:  # links have a target
                     errors.append(f"[{sheet.get('name')}] shape {number}: file not found: data/media/{rel.get('file')}")
         if sheet.get("background") and sheet["background"] not in media:
             errors.append(f"[{sheet.get('name')}] background picture not found: data/media/{sheet['background']}")
