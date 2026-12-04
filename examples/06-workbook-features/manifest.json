@@ -1,7 +1,7 @@
 {
   "format": "xlsx2txt",
   "formatVersion": 1,
-  "generator": "xlsx2txt 0.9.5",
+  "generator": "xlsx2txt 0.9.6",
   "source": {"name": "06-workbook-features.xlsx", "type": "xlsx"},
   "sheetCount": 5,
   "cellCount": 99,
