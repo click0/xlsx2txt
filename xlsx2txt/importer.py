@@ -35,7 +35,7 @@ from openpyxl.xml.functions import fromstring
 
 from xlsx2txt.drawings import build_image, chart_from_json
 from xlsx2txt.extensions import cf_key
-from xlsx2txt.package import patch_package
+from xlsx2txt.package import patch_package, ribbon_relationships
 from xlsx2txt.pivots import PivotBuilder
 from xlsx2txt.styles import (
     StyleApplier,
@@ -500,5 +500,6 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         rich_data_files=model.get("richData") or {},
         sheet_kinds={s["name"]: s["type"] for s in model["sheets"] if s.get("type")},
         macro_enabled_workbook=bool(model["workbook"].get("macroEnabled")),
+        root_relationships=ribbon_relationships((model.get("vba") or {}).get("_rels/.rels")),
     )
     return output

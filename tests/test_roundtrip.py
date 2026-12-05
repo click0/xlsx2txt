@@ -132,6 +132,47 @@ def test_vba_roundtrip(tmp_path):
     assert export_model(restored)["vba"] == model["vba"]
 
 
+def test_vba_with_ribbon_customisation(tmp_path):
+    """openpyxl keeps the relationship of customUI.xml only; Office 2010's
+    customUI14.xml lost it (and the ribbon with it)."""
+    import zipfile
+
+    root = ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship '
+            'Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+            'Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/'
+            'relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="'
+            'http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" '
+            'Target="docProps/app.xml"/><Relationship Id="rId5" Type="http://schemas.microsoft.com/office/2006/'
+            'relationships/ui/extensibility" Target="customUI/customUI.xml"/><Relationship Id="rId6" Type="http://'
+            'schemas.microsoft.com/office/2007/relationships/ui/extensibility" Target="customUI/customUI14.xml"/>'
+            '</Relationships>')
+    source = tmp_path / "ribbon.xlsm"
+    wb = Workbook()
+    wb.vba_archive = _vba_archive({
+        "xl/vbaProject.bin": b"\x00dummy-vba\xff",
+        "_rels/.rels": root.encode(),
+        "customUI/customUI.xml": b'<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui"/>',
+        "customUI/customUI14.xml": b'<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"/>',
+    })
+    wb.save(source)  # with openpyxl's relationships: the package's are written as Excel has them
+    with zipfile.ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["_rels/.rels"] = root.encode()
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert sorted(model["vba"]) == ["_rels/.rels", "customUI/customUI.xml", "customUI/customUI14.xml",
+                                    "xl/vbaProject.bin"]
+    assert roundtrip_diff(model) == []  # the package's other relationships are openpyxl's
+    from xlsx2txt.importer import import_model
+
+    import_model(model, tmp_path / "restored.xlsm")
+    with zipfile.ZipFile(tmp_path / "restored.xlsm") as archive:
+        rels = archive.read("_rels/.rels").decode()
+    assert 'Target="customUI/customUI.xml"' in rels and 'Target="customUI/customUI14.xml"' in rels
+
+
 def test_load_model_accepts_file_and_dir(tmp_path):
     out_dir = tmp_path / "simple"
     export_xlsx(FIXTURES_DIR / "simple.xlsx", out_dir)

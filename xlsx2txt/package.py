@@ -1107,7 +1107,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   part_files: dict[str, bytes] | None = None,
                   linked_elements: dict[str, list[dict]] | None = None,
                   sheet_kinds: dict[str, str] | None = None,
-                  macro_enabled_workbook: bool = False) -> None:
+                  macro_enabled_workbook: bool = False,
+                  root_relationships: list[dict] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1147,14 +1148,17 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     Excel 4.0 macro sheets and Excel 5 dialog sheets (written as worksheets
     by openpyxl);
     ``macro_enabled_workbook``: store the workbook as macro-enabled without a
-    VBA project.
+    VBA project;
+    ``root_relationships``: ``[{"id", "type", "target"}]`` the package must
+    have (openpyxl keeps only the first kind of ribbon customisation of a
+    macro-enabled workbook).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
-             sheet_kinds, macro_enabled_workbook]
+             sheet_kinds, macro_enabled_workbook, root_relationships]
     path = Path(path)
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m) and not _has_placeholders(path):
         return
@@ -1188,6 +1192,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _table_ids(parts, table_ids or {})
     _set_sheet_ids(parts, sheet_ids or {})
     _add_kept_parts(parts, kept_parts or {}, part_files or {})
+    _add_root_relationships(parts, root_relationships or [])
     _add_linked_elements(parts, sheet_paths, linked_elements or {}, extension_parts or {})
     if pivot_caches:
         _pivot_records(parts)
@@ -1824,7 +1829,8 @@ def _sheet_kinds(parts, sheet_paths: dict[str, str], kinds: dict[str, str], enab
 # ---------------------------------------------------------------------------
 # Parts kept as they are: data connections, query tables, Power Query
 # (customXml), XML maps, the data model, the thumbnail, task pane add-ins,
-# shared-workbook revision logs
+# shared-workbook revision logs, ribbon customisation of workbooks without
+# macros (customUI)
 # ---------------------------------------------------------------------------
 
 # Relationship types (last segment) kept with everything they link, per owner.
@@ -1891,7 +1897,10 @@ def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[di
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         types = _content_types(archive)
-        owners = [("package", "_rels/.rels", "", PACKAGE_KEPT),
+        # Ribbon customisation goes with the VBA project when there is one
+        # (exporter._extract_vba).
+        package_kept = PACKAGE_KEPT if "xl/vbaProject.bin" in names else PACKAGE_KEPT | {"extensibility"}
+        owners = [("package", "_rels/.rels", "", package_kept),
                   ("workbook", "xl/_rels/workbook.xml.rels", "xl/workbook.xml", WORKBOOK_KEPT)]
         for table in sorted(n for n in names if re.fullmatch(r"xl/tables/table\d+\.xml", n)):
             root = re.search(r"<(?:\w+:)?table\b[^>]*>", archive.read(table).decode("utf-8", errors="replace"))
@@ -1937,6 +1946,25 @@ def _write_tree(parts, owner_rels: str, owner_base: str, entry: dict, store: dic
     rels_xml = parts[owner_rels].decode("utf-8") if owner_rels in parts else _RELATIONSHIPS_EMPTY
     rels_xml, _ = _add_relationship(rels_xml, entry["type"], target, rel_id=rel_id)
     parts[owner_rels] = rels_xml.encode("utf-8")
+
+
+def ribbon_relationships(rels_xml: bytes | None) -> list[dict]:
+    """The ribbon customisations (customUI) a package's relationships link."""
+    if not rels_xml:
+        return []
+    return [{"id": rel.get("Id"), "type": rel.get("Type"), "target": rel.get("Target", "")}
+            for rel in ElementTree.fromstring(rels_xml) if rel.get("Type", "").endswith("/ui/extensibility")]
+
+
+def _add_root_relationships(parts, rels: list[dict]) -> None:
+    if not rels:
+        return
+    xml = parts["_rels/.rels"].decode("utf-8") if "_rels/.rels" in parts else _RELATIONSHIPS_EMPTY
+    linked = {target.lstrip("/") for target in re.findall(r'\bTarget="([^"]*)"', xml)}
+    for rel in rels:
+        if rel["target"].lstrip("/") not in linked and rel["target"].lstrip("/") in parts:
+            xml, _ = _add_relationship(xml, rel["type"], rel["target"], rel_id=rel["id"])
+    parts["_rels/.rels"] = xml.encode("utf-8")
 
 
 def _add_kept_parts(parts, kept: dict[str, list[dict]], store: dict[str, bytes]) -> None:

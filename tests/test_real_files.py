@@ -581,3 +581,36 @@ def test_bmp_picture_kept_as_bmp(tmp_path):
     import_model(model, tmp_path / "out.xlsx")
     with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
         assert archive.read("xl/media/image1.bmp") == bmp
+
+
+def test_ribbon_customisation_without_macros(tmp_path):
+    """A custom ribbon tab (customUI) of a workbook without macros, with its
+    picture; with macros it goes with the VBA project."""
+    source = tmp_path / "ribbon.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.save(source)
+    ui = ('<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab id="t" '
+          'label="Tools"><group id="g" label="Print"><button id="b" image="logo" label="Preview" '
+          'onAction="Preview"/></group></tab></tabs></ribbon></customUI>')
+    _rewrite(source, {
+        "customUI/customUI14.xml": lambda _: ui,
+        "customUI/_rels/customUI14.xml.rels": lambda _: (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship '
+            'Id="logo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+            'Target="images/logo.png"/></Relationships>'),
+        "customUI/images/logo.png": lambda _: "PNG",
+        "_rels/.rels": lambda xml: xml.replace("</Relationships>", '<Relationship Id="rId9" Type="http://schemas.'
+                                              'microsoft.com/office/2007/relationships/ui/extensibility" '
+                                              'Target="customUI/customUI14.xml"/></Relationships>'),
+    })
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == []
+    assert model["workbook"]["parts"]["package"][0]["part"] == "customUI/customUI14.xml"
+    restored, again = _roundtrip(model, tmp_path)
+    with zipfile.ZipFile(restored) as archive:
+        assert archive.read("customUI/customUI14.xml").decode() == ui
+        assert archive.read("customUI/images/logo.png") == b"PNG"
+        assert 'Id="logo"' in archive.read("customUI/_rels/customUI14.xml.rels").decode()
+        assert "ui/extensibility" in archive.read("_rels/.rels").decode()
+    assert diff_models(model, again, ignore_cached=True) == []
