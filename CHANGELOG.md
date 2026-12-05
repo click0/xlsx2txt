@@ -6,7 +6,44 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-05
+
+### Changed
+- Pivot cache files (`data/pivots/pivotCacheN.xml`) no longer carry the
+  relationship id of their records (`r:id`): openpyxl sets it on import, and
+  a cache saved without one changed after a round-trip. Exports made by
+  earlier versions still verify and import as before.
+
 ### Fixed
+- Custom views with their own printer settings (`<customSheetViews>` with
+  `<pageSetup r:id>`) and data consolidated from other workbooks
+  (`<dataConsolidate>` with `<dataRef r:id>`) were dropped with a warning.
+  They are kept in the sheet's `linkedElements` with the printer settings
+  (`data/extensions/`) or the paths of the workbooks. `cat` shows those
+  paths. Example 06 has both; checked on the test files with them
+  (ClosedXML, Open-XML-SDK).
+- A sheet whose custom view had its own printer settings could be exported
+  with the view's settings as its own: the sheet's settings are now the ones
+  its `<pageSetup>` refers to.
+- A chart with its own theme colors (a theme override,
+  `xl/theme/themeOverrideN.xml`) was exported as openpyxl reads it, with a
+  warning, and lost what openpyxl does not know. The chart is now kept as
+  stored, with its theme override in `data/charts/`. Example 04 has one;
+  checked on the test files with them (Apache POI, Open-XML-SDK).
+- A picture in a group of shapes was written twice on import: openpyxl
+  also read it as a picture of its own. It is now kept with the group only.
+- An empty formula (`<f/>`, as LibreOffice writes in spilled ranges) was
+  imported as the text "=".
+- The text of a threaded comment written with `xml:space="preserve"` was not
+  read (it stayed in the comment's `xml` only).
+- A date written as text (`t="d"`, as in Strict Open XML files) changed from
+  `1990-01-01` to `1990-01-01T00:00:00` after import; it is now exported as
+  the date and time it is, like any other date.
+- A JPEG picture stored under a `.png` name changed its name after import:
+  its file in `data/media/` now has the extension of its format.
+- `diff` and `verify` reported an extension referring to a part (such as
+  the Google Sheets workbook data) as changed after import: only the
+  relationship id had changed.
 - Workbooks openpyxl could not open at all are exported (9 of the 24
   unreadable test files):
   - pivot caches with items grouped by hand (`<fieldGroup><discretePr>`)
@@ -20,49 +57,6 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
     built-in style ("Normal" and so on);
   - alternative content in the styles (`mc:AlternateContent`, Hancom
     Office): its fallback is exported, with a warning.
-
-### Changed
-- Pivot cache files (`data/pivots/pivotCacheN.xml`) no longer carry the
-  relationship id of their records (`r:id`): openpyxl sets it on import, and
-  a cache saved without one changed after a round-trip. Exports made by
-  earlier versions still verify and import as before.
-
-### Fixed
-- `diff` and `verify` reported an extension referring to a part (such as
-  the Google Sheets workbook data) as changed after import: only the
-  relationship id had changed.
-
-### Fixed
-- A picture in a group of shapes was written twice on import: openpyxl
-  also read it as a picture of its own. It is now kept with the group only.
-- An empty formula (`<f/>`, as LibreOffice writes in spilled ranges) was
-  imported as the text "=".
-- The text of a threaded comment written with `xml:space="preserve"` was not
-  read (it stayed in the comment's `xml` only).
-- A date written as text (`t="d"`, as in Strict Open XML files) changed from
-  `1990-01-01` to `1990-01-01T00:00:00` after import; it is now exported as
-  the date and time it is, like any other date.
-- A JPEG picture stored under a `.png` name changed its name after import:
-  its file in `data/media/` now has the extension of its format.
-
-### Fixed
-- A chart with its own theme colors (a theme override,
-  `xl/theme/themeOverrideN.xml`) was exported as openpyxl reads it, with a
-  warning, and lost what openpyxl does not know. The chart is now kept as
-  stored, with its theme override in `data/charts/`. Example 04 has one;
-  checked on the test files with them (Apache POI, Open-XML-SDK).
-
-### Fixed
-- Custom views with their own printer settings (`<customSheetViews>` with
-  `<pageSetup r:id>`) and data consolidated from other workbooks
-  (`<dataConsolidate>` with `<dataRef r:id>`) were dropped with a warning.
-  They are kept in the sheet's `linkedElements` with the printer settings
-  (`data/extensions/`) or the paths of the workbooks. `cat` shows those
-  paths. Example 06 has both; checked on the test files with them
-  (ClosedXML, Open-XML-SDK).
-- A sheet whose custom view had its own printer settings could be exported
-  with the view's settings as its own: the sheet's settings are now the ones
-  its `<pageSetup>` refers to.
 
 ## [0.9.6] - 2026-12-04
 
@@ -417,7 +411,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.6...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.7...HEAD
+[0.9.7]: https://github.com/click0/xlsx2txt/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/click0/xlsx2txt/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/click0/xlsx2txt/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/click0/xlsx2txt/compare/v0.9.3...v0.9.4
