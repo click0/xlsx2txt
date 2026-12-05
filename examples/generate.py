@@ -30,6 +30,7 @@ from openpyxl.chart import (
     Series,
 )
 from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.chartsheet.properties import ChartsheetProperties
 from openpyxl.comments import Comment
 from openpyxl.drawing.image import Image
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
@@ -80,7 +81,7 @@ from openpyxl.workbook.external_link.external import (
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import ColorFilter, FilterColumn, Filters, SortCondition, SortState
 from openpyxl.worksheet.formula import ArrayFormula
-from openpyxl.worksheet.page import PageMargins
+from openpyxl.worksheet.page import PageMargins, PrintPageSetup
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
@@ -535,7 +536,8 @@ CELL_PICTURES = [
 def images_and_charts() -> tuple[Workbook, dict]:
     """Images (PNG and JPEG, different anchors) and charts of many types:
     clustered and stacked bars, lines with markers, area, scatter, doughnut,
-    a bar/line combination with a secondary axis; a chart sheet. The first
+    a bar/line combination with a secondary axis; a chart sheet with its own
+    tab color, zoom, page setup and footer. The first
     chart has what Excel stores and openpyxl does not read: a colors part, its
     own theme colors (a theme override), the Excel 2010 style and an Excel
     2016 extension. Sheet "In cells": pictures
@@ -623,7 +625,14 @@ def images_and_charts() -> tuple[Workbook, dict]:
     pie.title = "Revenue share"
     pie.add_data(Reference(ws, min_col=2, min_row=1, max_row=last), titles_from_data=True)
     pie.set_categories(categories)
-    wb.create_chartsheet("Pie chart").add_chart(pie)
+    pie_sheet = wb.create_chartsheet("Pie chart")
+    pie_sheet.add_chart(pie)
+    # The chart sheet's own settings: tab color, zoom, page setup and footer.
+    pie_sheet.sheetPr = ChartsheetProperties(tabColor=Color("FF2E7D32"))
+    pie_sheet.sheetViews.sheetView[0].zoomScale = 90
+    pie_sheet.pageMargins = PageMargins(left=0.4, right=0.4, top=0.6, bottom=0.6, header=0.3, footer=0.3)
+    pie_sheet.pageSetup = PrintPageSetup(orientation="landscape", paperSize=9)
+    pie_sheet.headerFooter.oddFooter.center.text = "&A, page &P"
 
     doughnut = DoughnutChart()
     doughnut.title = "Costs share"

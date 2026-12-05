@@ -435,9 +435,10 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
     # openpyxl does not write printer settings, shapes, worksheet extensions
     # and threaded comments; add them to the saved package.
     files = model.get("printerSettings") or {}
+    chartsheets = model["workbook"].get("chartsheets", [])
     settings = {
         sheet["name"]: files[sheet["printerSettings"]]
-        for sheet in model["sheets"]
+        for sheet in model["sheets"] + chartsheets
         if sheet.get("printerSettings") in files
     }
     shapes = {sheet["name"]: sheet.get("shapes", []) for sheet in model["sheets"]}
@@ -472,9 +473,10 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
                         if data.get("width") == 0]
             for s in model["sheets"]
         },
-        backgrounds={s["name"]: s["background"] for s in model["sheets"] if s.get("background")},
-        header_footer_pictures={s["name"]: s["headerFooterPictures"] for s in model["sheets"]
+        backgrounds={s["name"]: s["background"] for s in model["sheets"] + chartsheets if s.get("background")},
+        header_footer_pictures={s["name"]: s["headerFooterPictures"] for s in model["sheets"] + chartsheets
                                 if s.get("headerFooterPictures")},
+        chartsheet_elements={s["name"]: s["xmlElements"] for s in chartsheets if s.get("xmlElements")},
         charts={s["name"]: s.get("charts", []) for s in model["sheets"] + model["workbook"].get("chartsheets", [])},
         chart_parts=model.get("chartParts") or {},
         form_controls={s["name"]: s["formControls"] for s in model["sheets"] if s.get("formControls")},

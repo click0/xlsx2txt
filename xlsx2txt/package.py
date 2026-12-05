@@ -353,13 +353,14 @@ def printer_settings_name(content: bytes) -> str:
 
 
 def extract_printer_settings(path) -> dict[str, bytes]:
-    """Return ``{sheet name: printer settings bytes}`` for worksheets that have them."""
+    """Return ``{sheet name: printer settings bytes}`` for worksheets and chart
+    sheets that have them."""
     result: dict[str, bytes] = {}
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         for sheet_name, sheet_path in _sheet_paths(archive).items():
             rels_path = get_rels_path(sheet_path)
-            if rels_path not in names or not sheet_path.startswith("xl/worksheets/"):
+            if rels_path not in names or not sheet_path.startswith(("xl/worksheets/", "xl/chartsheets/")):
                 continue
             sheet_xml = archive.read(sheet_path).decode("utf-8", errors="replace") if sheet_path in names else ""
             setup = next((c for c in split_children(sheet_xml)[1] if local_name(c) == "pageSetup"), "")
@@ -1108,7 +1109,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   linked_elements: dict[str, list[dict]] | None = None,
                   sheet_kinds: dict[str, str] | None = None,
                   macro_enabled_workbook: bool = False,
-                  root_relationships: list[dict] | None = None) -> None:
+                  root_relationships: list[dict] | None = None,
+                  chartsheet_elements: dict[str, list[str]] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1151,14 +1153,16 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     VBA project;
     ``root_relationships``: ``[{"id", "type", "target"}]`` the package must
     have (openpyxl keeps only the first kind of ribbon customisation of a
-    macro-enabled workbook).
+    macro-enabled workbook);
+    ``chartsheet_elements``: ``{chart sheet name: [XML fragment, ...]}``, put in
+    place of what openpyxl writes.
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
-             sheet_kinds, macro_enabled_workbook, root_relationships]
+             sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements]
     path = Path(path)
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m) and not _has_placeholders(path):
         return
@@ -1169,6 +1173,11 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
 
     if "xl/styles.xml" in parts:  # kept extensions of cell formats (openpyxl_fixes)
         parts["xl/styles.xml"] = restore_extensions(parts["xl/styles.xml"].decode("utf-8")).encode("utf-8")
+    # First: the printer settings are linked from a chart sheet's <pageSetup>.
+    for sheet_name, fragments in sorted((chartsheet_elements or {}).items()):
+        if fragments and sheet_paths.get(sheet_name) in parts:
+            xml = parts[sheet_paths[sheet_name]].decode("utf-8")
+            parts[sheet_paths[sheet_name]] = elements.replace(xml, fragments, elements.CHARTSHEET_ORDER).encode("utf-8")
     _add_printer_settings(parts, sheet_paths, printer_settings or {})
     _add_chart_sources(parts, sheet_paths, drawings, charts or {}, chart_parts or {}, media or {})
     _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {}, diagrams or {}, chart_parts or {})
@@ -1277,7 +1286,8 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
     "threadedComments": [...], "xmlElements": [...], "cellMetadata": {...},
     "background": (bytes, extension) | None, "headerFooterPictures": ({...},
     media) | None}},
-    persons)``. ``store``: receives the parts extensions refer to (slicers,
+    persons)``; for a chart sheet ``{"xmlElements", "background",
+    "headerFooterPictures"}``. ``store``: receives the parts extensions refer to (slicers,
     timelines).
     """
     result: dict[str, dict] = {}
@@ -1286,6 +1296,14 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         for sheet_name, sheet_path in _sheet_paths(archive).items():
+            if sheet_path in names and sheet_path.startswith("xl/chartsheets/"):
+                sheet_xml = archive.read(sheet_path).decode("utf-8")
+                result[sheet_name] = {
+                    "xmlElements": elements.read_chartsheet(sheet_xml)[0],
+                    "background": _background(archive, names, sheet_path, sheet_xml),
+                    "headerFooterPictures": _header_footer_pictures(archive, names, sheet_path, sheet_xml),
+                }
+                continue
             if sheet_path not in names or not sheet_path.startswith(("xl/worksheets/", "xl/dialogsheets/")):
                 continue
             sheet_xml = archive.read(sheet_path).decode("utf-8")
@@ -1701,13 +1719,16 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                 kept.update(local_name(e["xml"]) for e in _linked_elements(
                     xml, _extension_keeper(archive, set(names), sheet_path, {}, set()),
                     LINKED_ELEMENTS if is_worksheet else DIALOG_LINKED_ELEMENTS))
-            if is_worksheet and _background(archive, set(names), sheet_path, xml):
+            is_chartsheet = sheet_path.startswith("xl/chartsheets/")
+            if (is_worksheet or is_chartsheet) and _background(archive, set(names), sheet_path, xml):
                 kept.add("picture")
-            if is_worksheet and _header_footer_pictures(archive, set(names), sheet_path, xml):
+            if (is_worksheet or is_chartsheet) and _header_footer_pictures(archive, set(names), sheet_path, xml):
                 kept.add("legacyDrawingHF")
             for description in elements.linked(xml, kept):
                 warnings.append(f"Sheet '{sheet_name}': {description} are not exported")
-            for name in [n for n in elements.read(xml, elements.SHEET_KEPT)[1] if n not in kept]:
+            lost_elements = elements.read_chartsheet(xml)[1] if is_chartsheet else \
+                elements.read(xml, elements.SHEET_KEPT)[1]
+            for name in [n for n in lost_elements if n not in kept]:
                 warnings.append(f"Sheet '{sheet_name}': <{name}> refers to other parts and is not exported")
             shapes = 0
             smart_art = add_ins = False

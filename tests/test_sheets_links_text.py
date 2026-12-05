@@ -148,3 +148,72 @@ def test_git_textconv(tmp_path):
 
     diff = run("git", "--no-pager", "diff")
     assert "-B3: 100\n+B3: 150" in diff
+
+
+def test_chartsheet_settings(tmp_path):
+    """openpyxl writes a chart sheet with its chart only: its page setup (with
+    printer settings), header/footer (with a picture), protection, zoom and
+    tab color were dropped."""
+    import re
+    import zipfile
+
+    path = tmp_path / "chartsheet.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append([1])
+    ws.append([2])
+    pie = PieChart()
+    pie.add_data(Reference(ws, min_col=1, min_row=1, max_row=2))
+    wb.create_chartsheet("Pie").add_chart(pie)
+    wb.save(path)
+
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    vml = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">'
+           '<v:shape id="CH" o:spid="_x0000_s1025" type="#_x0000_t75" style="position:absolute;width:20pt;'
+           'height:20pt"><v:imagedata o:relid="rId1" o:title="logo"/></v:shape></xml>')
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    sheet = parts["xl/chartsheets/sheet1.xml"].decode()
+    settings = ('<sheetPr><tabColor rgb="FFC00000"/></sheetPr><sheetViews><sheetView zoomScale="80" '
+                'workbookViewId="0"/></sheetViews><sheetProtection content="1" objects="1"/><pageMargins left="0.5" '
+                'right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" '
+                'orientation="landscape" r:id="rId8"/><headerFooter><oddHeader>&amp;C&amp;G</oddHeader>'
+                '<oddFooter>&amp;CPage &amp;P</oddFooter></headerFooter>')
+    sheet = re.sub(r"<sheetViews>.*?</sheetViews>", settings, sheet)
+    parts["xl/chartsheets/sheet1.xml"] = sheet.replace("</chartsheet>", '<legacyDrawingHF r:id="rId9"/></chartsheet>')
+    rels = parts["xl/chartsheets/_rels/sheet1.xml.rels"].decode()
+    parts["xl/chartsheets/_rels/sheet1.xml.rels"] = rels.replace("</Relationships>", (
+        f'<Relationship Id="rId8" Type="{rel}/printerSettings" Target="../printerSettings/printerSettings1.bin"/>'
+        f'<Relationship Id="rId9" Type="{rel}/vmlDrawing" Target="../drawings/vmlDrawingHF1.vml"/>'
+        "</Relationships>"))
+    parts["xl/printerSettings/printerSettings1.bin"] = b"DEVMODE"
+    parts["xl/drawings/vmlDrawingHF1.vml"] = vml.encode()
+    parts["xl/drawings/_rels/vmlDrawingHF1.vml.rels"] = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" '
+        f'Type="{rel}/image" Target="../media/logo.png"/></Relationships>').encode()
+    parts["xl/media/logo.png"] = b"\x89PNG logo"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+    model = export_model(path)
+    assert model["manifest"]["warnings"] == []
+    (chartsheet,) = model["workbook"]["chartsheets"]
+    assert [fragment.split(" ")[0].split(">")[0] for fragment in chartsheet["xmlElements"]] == [
+        "<sheetPr", "<sheetViews", "<sheetProtection", "<pageMargins", "<pageSetup", "<headerFooter"]
+    assert 'r:id' not in chartsheet["xmlElements"][4]  # the printer settings are kept on their own
+    assert model["printerSettings"][chartsheet["printerSettings"]] == b"DEVMODE"
+    assert chartsheet["headerFooterPictures"]["xml"] == vml
+    assert roundtrip_diff(model) == []
+
+    from xlsx2txt.importer import import_model
+
+    import_model(model, tmp_path / "out.xlsx")
+    with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
+        written = re.sub(r' xmlns="[^"]*"', "", archive.read("xl/chartsheets/sheet1.xml").decode())
+        assert '<sheetView zoomScale="80" workbookViewId="0"/>' in written and "zoomToFit" not in written
+        assert '<sheetProtection content="1" objects="1"/>' in written
+        assert re.search(r'<pageSetup paperSize="9" orientation="landscape" r:id="rId\d+"/><headerFooter>', written)
+        assert re.search(r'<drawing r:id="rId\d+" ?/><legacyDrawingHF r:id="rId\d+"/></chartsheet>', written)
+        assert b"DEVMODE" in [archive.read(n) for n in archive.namelist() if n.startswith("xl/printerSettings/")]
+        assert load_workbook(tmp_path / "out.xlsx")["Pie"].sheetViews.sheetView[0].zoomScale == 80

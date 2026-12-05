@@ -42,6 +42,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   round-trip the package relationships kept with the VBA project
   (`vba/_rels/.rels`) were reported as changed; only the ribbon
   relationships in it are compared now.
+- Chart sheets kept only their chart: their page setup and margins,
+  printer settings, header/footer (and the pictures in it, with a warning),
+  protection, zoom, tab color and background were dropped, and the import
+  added "zoom to fit". They are now kept as XML fragments (`xmlElements` of
+  the chart sheet in `workbook.json`) and written back in place of what
+  openpyxl writes; the printer settings, background and header/footer
+  pictures as for worksheets. Example 04's chart sheet has its own tab
+  color, zoom, page setup and footer; found on XlsxWriter's test files.
 
 ## [0.9.7] - 2026-12-05
 
