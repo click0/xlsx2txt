@@ -831,8 +831,8 @@ WEB_QUERY_PARTS = {
 
 def workbook_features() -> tuple[Workbook, dict]:
     """Link to another workbook, document and custom properties of every type,
-    sheet and workbook protection, printing (area, titles, headers/footers,
-    page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
+    sheet and workbook protection, printing (area of whole columns, titles,
+    headers/footers, page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
     very hidden sheets, a sheet-scoped name, an editable range with its own
     password, a custom view with its own printer settings, data consolidated
     from another workbook, a sheet background picture, a logo in the page
@@ -873,7 +873,7 @@ def workbook_features() -> tuple[Workbook, dict]:
     for row in range(5, 45):
         ws.cell(row, 1, f"Line {row - 4}")
         ws.cell(row, 2, (row * 37) % 101)
-    ws.print_area = "A1:B44"
+    ws.print_area = "A:B"  # whole columns
     ws.row_breaks.append(Break(id=24))
     ws.col_breaks.append(Break(id=1))
     ws.page_margins = PageMargins(left=0.5, right=0.5, top=0.8, bottom=0.8, header=0.3, footer=0.3)
