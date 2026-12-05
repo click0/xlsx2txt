@@ -556,3 +556,28 @@ def test_jpeg_picture_named_png(tmp_path):
     model = export_model(source)
     assert model["sheets"][0]["images"][0]["file"].endswith(".jpeg")
     assert roundtrip_diff(model) == []
+
+
+def test_bmp_picture_kept_as_bmp(tmp_path):
+    """openpyxl writes BMP and TIFF pictures as PNG data under their own
+    extension: the picture is written as it was."""
+    from io import BytesIO
+
+    from openpyxl.drawing.image import Image
+    from PIL import Image as PILImage
+
+    buffer = BytesIO()
+    PILImage.new("RGB", (4, 4), "green").save(buffer, format="BMP")
+    bmp = buffer.getvalue()
+    source = tmp_path / "bmp.xlsx"
+    wb = Workbook()
+    image = Image(BytesIO(bmp))
+    image._data = lambda: bmp  # as Excel stores it
+    wb.active.add_image(image, "B2")
+    wb.save(source)
+    model = export_model(source)
+    assert model["sheets"][0]["images"][0]["file"].endswith(".bmp")
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "out.xlsx")
+    with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
+        assert archive.read("xl/media/image1.bmp") == bmp
