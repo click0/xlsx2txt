@@ -203,3 +203,23 @@ def test_checkboxes_in_cells(tmp_path):
         assert written.count("<xfpb:xfComplement i=\"0\"/>") == 1  # one format, byte for byte
         assert "<xfpb:DXFComplement i=\"0\"/>" in written
         assert archive.read("xl/featurePropertyBag/featurePropertyBag.xml").decode() == bag
+
+
+def test_print_area_of_whole_rows_and_columns(tmp_path):
+    """openpyxl reads print areas of cells only and dropped these."""
+    from openpyxl.reader.excel import load_workbook
+
+    from xlsx2txt.importer import import_model
+
+    path = _workbook(tmp_path)
+    _rewrite(path, "xl/workbook.xml", lambda xml: re.sub(r"<definedNames\s*/>", (
+        '<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'
+        "Sheet!$A$1:$B$2,Sheet!$4:$6,Sheet!$D:$E</definedName></definedNames>"), xml))
+    model = export_model(path)
+    assert model["manifest"]["warnings"] == []
+    assert model["sheets"][0]["print"]["area"] == "'Sheet'!$A$1:$B$2,'Sheet'!$4:$6,'Sheet'!$D:$E"
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "out.xlsx")
+    with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
+        assert "'Sheet'!$4:$6,'Sheet'!$D:$E</definedName>" in archive.read("xl/workbook.xml").decode()
+    assert load_workbook(tmp_path / "out.xlsx").active.print_area == "'Sheet'!$A$1:$B$2,'Sheet'!$4:$6,'Sheet'!$D:$E"

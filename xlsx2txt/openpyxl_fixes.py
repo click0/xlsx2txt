@@ -15,6 +15,10 @@ a workbook as a whole when one of these is in it:
   matters for "cell value" rules; it is dropped with a warning.
 - Cell styles without a name (the name is optional; Excel knows a built-in
   style by its number): named after the built-in style.
+- Print areas of whole rows or columns (``Sheet1!$1:$3``, ``Sheet1!$A:$C``):
+  openpyxl reads ranges of cells only and dropped the print area with a
+  warning. They are read as ranges over all columns or rows and written back
+  as whole rows or columns, as Excel writes them.
 - Cells, rows and columns referring to a cell format the workbook does not
   have (``s="384"`` with 100 formats, seen in files from LibreOffice): they get
   the default format, with a warning.
@@ -43,6 +47,9 @@ from openpyxl.styles.fills import Fill, PatternFill
 from openpyxl.styles.named_styles import _NamedCellStyle
 from openpyxl.styles.styleable import StyleableObject
 from openpyxl.styles.stylesheet import Stylesheet
+from openpyxl.utils.cell import absolute_coordinate, get_column_letter, quote_sheetname, range_boundaries
+from openpyxl.worksheet.cell_range import CellRange
+from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.xml.functions import Element, SubElement
 
@@ -106,6 +113,32 @@ class _CellFormats(IndexedList):
 
 
 _cell_formats = CellStyleList._to_array
+
+
+# The last column and row of a sheet (XFD, 1048576).
+MAX_COLUMN, MAX_ROW = 16384, 1048576
+
+
+def _print_area_from_string(cls, value):
+    ranges = []
+    for match in PRINT_AREA_RE.finditer(value):
+        if match.group("cells"):
+            min_col, min_row, max_col, max_row = range_boundaries(match.group("cells"))
+            ranges.append(CellRange(min_col=min_col or 1, min_row=min_row or 1, max_col=max_col or MAX_COLUMN,
+                                    max_row=max_row or MAX_ROW))
+    return cls(ranges)
+
+
+def _print_range(cells: CellRange) -> str:
+    if (cells.min_col, cells.max_col) == (1, MAX_COLUMN):
+        return f"${cells.min_row}:${cells.max_row}"  # whole rows
+    if (cells.min_row, cells.max_row) == (1, MAX_ROW):
+        return f"${get_column_letter(cells.min_col)}:${get_column_letter(cells.max_col)}"  # whole columns
+    return absolute_coordinate(cells.coord)
+
+
+def _print_area_text(self) -> str:
+    return ",".join(f"{quote_sheetname(self.title)}!{_print_range(cells)}" for cells in self.sorted())
 
 
 # ECMA-376 Part 1, 18.8.7 (cellStyle): the names of the built-in styles
@@ -294,6 +327,8 @@ _replace(Consolidation, "pages", NestedSequence(expected_type=Page, count=True))
 _replace(Rule, "operator", _KnownOperator(values=Rule.operator.values))
 _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
 _NamedCellStyle.__init__ = _named_style
+PrintArea.from_string = classmethod(_print_area_from_string)
+PrintArea.__str__ = _print_area_text
 CellStyleList._to_array = lambda self: _CellFormats(_cell_formats(self))
 _excel_reader.apply_stylesheet = _apply_stylesheet_with_extensions
 CellStyle.from_array = classmethod(_from_array)

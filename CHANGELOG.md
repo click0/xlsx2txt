@@ -27,6 +27,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   (`image1.bmp`): openpyxl converts every format but GIF, JPEG and PNG. They
   are now written as they were. Found on XlsxWriter's test files, which
   Excel saved.
+- A print area of whole rows or columns (`Sheet1!$1:$3`, `Sheet1!$A:$C`) was
+  dropped with an openpyxl warning: openpyxl reads ranges of cells only. It
+  is now exported and written back as whole rows or columns, as Excel writes
+  it. Example 06 prints whole columns; found on XlsxWriter's test files.
 
 ## [0.9.7] - 2026-12-05
 

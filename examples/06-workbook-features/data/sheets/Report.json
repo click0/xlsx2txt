@@ -7,7 +7,7 @@
   "dimensions": {"columns": {"A": {"width": 60.0}}, "rows": {}},
   "mergedCells": [],
   "print": {
-    "area": "'Report'!$A$1:$B$44",
+    "area": "'Report'!$A:$B",
     "titleRows": "$1:$1",
     "pageSetup": {"orientation": "landscape", "fitToWidth": 1},
     "margins": {"left": 0.5, "right": 0.5, "top": 0.8, "bottom": 0.8, "header": 0.3, "footer": 0.3},
