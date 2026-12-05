@@ -15,6 +15,9 @@ the fixes are applied once, when xlsx2txt is imported:
   matters for "cell value" rules; it is dropped with a warning.
 - Cell styles without a name (the name is optional; Excel knows a built-in
   style by its number): named after the built-in style.
+- Cells, rows and columns referring to a cell format the workbook does not
+  have (``s="384"`` with 100 formats, seen in files from LibreOffice): they get
+  the default format, with a warning.
 """
 
 import warnings
@@ -24,9 +27,11 @@ from openpyxl.descriptors.sequence import NestedSequence, Sequence
 from openpyxl.descriptors.serialisable import Serialisable
 from openpyxl.formatting.rule import Rule
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
+from openpyxl.styles.cell_style import CellStyleList
 from openpyxl.styles.fills import Fill, PatternFill
 from openpyxl.styles.named_styles import _NamedCellStyle
 from openpyxl.styles.stylesheet import Stylesheet
+from openpyxl.utils.indexed_list import IndexedList
 
 
 class DiscreteItem(Serialisable):
@@ -73,6 +78,21 @@ class _Fills(NestedSequence):
         return [Fill.from_tree(el) or PatternFill() for el in node]
 
 
+class _CellFormats(IndexedList):
+    """The cell formats of a workbook being read: a number past the end is
+    the default format (the first one) instead of an IndexError."""
+
+    def __getitem__(self, index):
+        if isinstance(index, int) and index >= len(self):
+            warnings.warn(f"Cells refer to cell formats the workbook does not have (it has {len(self)}): "
+                          "they get the default format")
+            index = 0
+        return super().__getitem__(index)
+
+
+_cell_formats = CellStyleList._to_array
+
+
 # ECMA-376 Part 1, 18.8.7 (cellStyle): the names of the built-in styles
 # most often stored without one.
 BUILTIN_STYLE_NAMES = {0: "Normal", 3: "Comma", 4: "Currency", 5: "Percent", 6: "Comma [0]", 7: "Currency [0]",
@@ -98,3 +118,4 @@ _replace(Consolidation, "pages", NestedSequence(expected_type=Page, count=True))
 _replace(Rule, "operator", _KnownOperator(values=Rule.operator.values))
 _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
 _NamedCellStyle.__init__ = _named_style
+CellStyleList._to_array = lambda self: _CellFormats(_cell_formats(self))
