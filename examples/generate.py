@@ -209,10 +209,13 @@ def basic_data() -> tuple[Workbook, dict]:
     return wb, {"zero_width_columns": {"Sales": [9]}}  # openpyxl cannot write width 0
 
 
-def styles() -> Workbook:
+def styles() -> tuple[Workbook, dict]:
     """Fonts, fills (solid, pattern, gradient), borders of every style,
     alignment, protection, number formats, a named style, merged cells,
-    conditional formatting and data validation of many kinds."""
+    conditional formatting, data validation of many kinds and checkboxes in
+    cells."""
+    from xlsx2txt.openpyxl_fixes import ExtStyleArray
+
     wb = _new_workbook("Styles")
     ws = wb.active
     ws.title = "Styles"
@@ -322,11 +325,18 @@ def styles() -> Workbook:
     custom.add("F5")
     ws.add_data_validation(custom)
 
-    for column, width in zip("ABCDEF", (24, 16, 16, 14, 12, 14)):
+    ws["G2"] = "Done"
+    ws["G2"].font = Font(bold=True)
+    for row, done in zip(range(3, 7), (True, True, False, False)):
+        cell = ws.cell(row, 7, done)
+        cell.protection = Protection(locked=False)  # can be ticked on the protected sheet
+        cell._style = ExtStyleArray(cell._style, CHECKBOX_FORMAT)  # openpyxl has no checkboxes
+
+    for column, width in zip("ABCDEFG", (24, 16, 16, 14, 12, 14, 8)):
         ws.column_dimensions[column].width = width
     ws.protection.sheet = True
     ws.protection.formatCells = False  # formatting stays allowed
-    return wb
+    return wb, {"kept_parts": CHECKBOX_PARTS, "part_files": CHECKBOX_FILES}
 
 
 def formulas() -> Workbook:
@@ -740,6 +750,23 @@ style="position:absolute;margin-left:0;margin-top:0;width:18pt;height:18pt;z-ind
 _SML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _OFFICE_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _SHEET_MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+
+# Checkboxes in cells (Excel 2024): a cell format whose extension points to
+# the cell control in xl/featurePropertyBag, as Excel writes it.
+_FPB = "http://schemas.microsoft.com/office/spreadsheetml/2022/featurepropertybag"
+CHECKBOX_FORMAT = (f'<extLst {_SHEET_MAIN}><ext uri="{{C7286773-470A-42A8-94C5-96B5CB345126}}" xmlns:xfpb="{_FPB}">'
+                   '<xfpb:xfComplement i="0"/></ext></extLst>')
+CHECKBOX_PARTS = {"workbook": [
+    {"type": "http://schemas.microsoft.com/office/2022/11/relationships/FeaturePropertyBag",
+     "file": "featurePropertyBag.xml", "part": "xl/featurePropertyBag/featurePropertyBag.xml",
+     "contentType": "application/vnd.ms-excel.featurepropertybag+xml"},
+]}
+CHECKBOX_FILES = {"featurePropertyBag.xml": (
+    f'{_XML_DECL}<FeaturePropertyBags xmlns="{_FPB}"><bag type="Checkbox"/><bag type="XFControls"><bagId '
+    'k="CellControl">0</bagId></bag><bag type="XFComplement"><bagId k="XFControls">1</bagId></bag><bag '
+    'type="XFComplements" extRef="XFComplementsMapperExtRef"><a k="MappedFeaturePropertyBags"><bagId>2</bagId>'
+    '</a></bag></FeaturePropertyBags>').encode()}
+
 WEB_QUERY_FILES = {
     "connections.xml": (
         f'{_XML_DECL}<connections xmlns="{_SML}"><connection id="1" name="Exchange rates" type="4" '

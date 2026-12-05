@@ -10,6 +10,8 @@ from openpyxl.styles.colors import Color
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.fills import Stop
 
+from xlsx2txt.openpyxl_fixes import ExtDifferentialStyle, ExtStyleArray, RawExtensions
+
 # ---------------------------------------------------------------------------
 # Colors
 # ---------------------------------------------------------------------------
@@ -221,6 +223,8 @@ def dxf_to_json(dxf: DifferentialStyle | None) -> dict[str, Any] | None:
         result["numFmt"] = {"id": dxf.numFmt.numFmtId, "code": dxf.numFmt.formatCode}
     if dxf.protection is not None:
         result["protection"] = protection_to_json(dxf.protection)
+    if isinstance(getattr(dxf, "extLst", None), RawExtensions):
+        result["extLst"] = dxf.extLst.xml  # e.g. a checkbox (xl/featurePropertyBag)
     return result
 
 
@@ -262,6 +266,10 @@ def dxf_from_json(data: dict[str, Any] | None) -> DifferentialStyle | None:
         kwargs["numFmt"] = NumberFormat(numFmtId=data["numFmt"]["id"], formatCode=data["numFmt"]["code"])
     if "protection" in data:
         kwargs["protection"] = protection_from_json(data["protection"])
+    if "extLst" in data:
+        dxf = ExtDifferentialStyle(**kwargs)
+        dxf.extLst = RawExtensions(data["extLst"])
+        return dxf
     return DifferentialStyle(**kwargs)
 
 
@@ -303,7 +311,7 @@ class StyleTable:
         self._default_name = "Normal"
 
     def _parts(self, obj) -> dict[str, Any]:
-        return {
+        parts = {
             "font": self._pools["fonts"].add(font_to_json(obj.font)),
             "fill": self._pools["fills"].add(fill_to_json(obj.fill)),
             "border": self._pools["borders"].add(border_to_json(obj.border)),
@@ -311,6 +319,10 @@ class StyleTable:
             "protection": self._pools["protections"].add(protection_to_json(obj.protection)),
             "numFmt": obj.number_format or "General",
         }
+        ext = getattr(getattr(obj, "_style", None), "extLst", None)
+        if ext:  # the format's extensions, e.g. a checkbox in the cell
+            parts["extLst"] = ext
+        return parts
 
     def add(self, obj) -> int:
         """Register the style of a cell (or row/column dimension)."""
@@ -420,6 +432,9 @@ class StyleApplier:
         obj.alignment = alignment
         obj.protection = protection
         obj.number_format = num_fmt
+        ext = self._styles["cellStyles"][index].get("extLst")
+        if ext:
+            obj._style = ExtStyleArray(obj._style, ext)
         self._arrays[index] = copy(obj._style)
 
 

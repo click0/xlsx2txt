@@ -130,3 +130,76 @@ def test_cell_format_the_workbook_does_not_have(tmp_path):
         "openpyxl: Cells refer to cell formats the workbook does not have (it has 1): they get the default format"]
     assert model["sheets"][0]["cells"]["A2"]["v"] == "text"
     assert roundtrip_diff(model) == []
+
+
+FPB = "http://schemas.microsoft.com/office/spreadsheetml/2022/featurepropertybag"
+CHECKBOX = (f'<extLst><ext uri="{{C7286773-470A-42A8-94C5-96B5CB345126}}" xmlns:xfpb="{FPB}">'
+            '<xfpb:xfComplement i="0"/></ext></extLst>')
+TABLE_CHECKBOX = (f'<extLst><ext uri="{{0417FA29-78FA-4A13-93AC-8FF0FAFDF519}}" xmlns:xfpb="{FPB}">'
+                  '<xfpb:DXFComplement i="0"/></ext></extLst>')
+
+
+def test_checkboxes_in_cells(tmp_path):
+    """A checkbox is a cell format with an extension (and a feature property
+    bag part); a table column of checkboxes has one on its differential
+    format. openpyxl drops both: a format that differs only by it is merged
+    with the default one."""
+    from openpyxl.worksheet.table import Table
+
+    from xlsx2txt.importer import import_model
+    from xlsx2txt.text import render_text
+
+    path = tmp_path / "book.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Task", "Done"])
+    ws.append(["Plan", True])
+    ws.append(["Build", False])
+    ws.row_dimensions[5].height = 20
+    ws.add_table(Table(displayName="Tasks", ref="A1:B3"))
+    wb.save(path)
+
+    bag = (f'<FeaturePropertyBags xmlns="{FPB}"><bag type="Checkbox"/><bag type="XFControls"><bagId '
+           'k="CellControl">0</bagId></bag><bag type="XFComplement"><bagId k="XFControls">1</bagId></bag><bag '
+           'type="XFComplements" extRef="XFComplementsMapperExtRef"><a k="MappedFeaturePropertyBags"><bagId>2'
+           '</bagId></a></bag></FeaturePropertyBags>')
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name).decode() for name in archive.namelist()}
+    styles = re.sub(r'<cellXfs count="1">(.*?)</cellXfs>', lambda m: (
+        f'<cellXfs count="2">{m.group(1)}<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0">'
+        f'{CHECKBOX}</xf></cellXfs>'), parts["xl/styles.xml"], flags=re.S)
+    parts["xl/styles.xml"] = re.sub(r'<dxfs count="0"\s*/>|(?=<tableStyles)',
+                                    f'<dxfs count="1"><dxf>{TABLE_CHECKBOX}</dxf></dxfs>', styles, count=1)
+    sheet = parts["xl/worksheets/sheet1.xml"]
+    sheet = re.sub(r'<c r="(B[23])"', r'<c r="\1" s="1"', sheet)
+    parts["xl/worksheets/sheet1.xml"] = sheet.replace('<row r="5"', '<row r="5" s="1" customFormat="1"')
+    table = next(name for name in parts if name.startswith("xl/tables/"))
+    parts[table] = parts[table].replace('name="Done"', 'name="Done" dataDxfId="0"')
+    parts["xl/featurePropertyBag/featurePropertyBag.xml"] = bag
+    parts["xl/_rels/workbook.xml.rels"] = parts["xl/_rels/workbook.xml.rels"].replace(
+        "</Relationships>", '<Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2022/11/'
+        'relationships/FeaturePropertyBag" Target="featurePropertyBag/featurePropertyBag.xml"/></Relationships>')
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        "</Types>", '<Override PartName="/xl/featurePropertyBag/featurePropertyBag.xml" '
+        'ContentType="application/vnd.ms-excel.featurepropertybag+xml"/></Types>')
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+    model = export_model(path)
+    assert model["manifest"]["warnings"] == []
+    sheet_model = model["sheets"][0]
+    checkbox = model["styles"]["cellStyles"][sheet_model["cells"]["B2"]["s"]]
+    assert checkbox["extLst"] == CHECKBOX.replace("<extLst>", f'<extLst xmlns="{MAIN}">')
+    assert sheet_model["cells"]["B3"]["s"] == sheet_model["cells"]["B2"]["s"]
+    assert sheet_model["dimensions"]["rows"]["5"]["s"] == sheet_model["cells"]["B2"]["s"]
+    assert "xfpb:DXFComplement" in next(iter(sheet_model["dxfs"].values()))["extLst"]
+    assert "B2: True  [checkbox]" in render_text(model)
+    assert roundtrip_diff(model) == []
+
+    import_model(model, tmp_path / "out.xlsx")
+    with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
+        written = archive.read("xl/styles.xml").decode()
+        assert written.count("<xfpb:xfComplement i=\"0\"/>") == 1  # one format, byte for byte
+        assert "<xfpb:DXFComplement i=\"0\"/>" in written
+        assert archive.read("xl/featurePropertyBag/featurePropertyBag.xml").decode() == bag

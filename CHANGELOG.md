@@ -6,6 +6,18 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Added
+- Checkboxes in cells (Excel 2024: Insert → Checkbox). A checkbox is a cell
+  format with an extension (`<xf><extLst>`) pointing to
+  `xl/featurePropertyBag`; a table column of checkboxes has one on its
+  differential format. openpyxl dropped both, and the part, silently: the
+  checkboxes became plain TRUE/FALSE cells. The extension is now kept on the
+  cell's style in `cellStyles.json` (`extLst`, written back byte for byte)
+  and on differential formats; the part is kept with the workbook's `parts`.
+  `cat` shows `[checkbox]` and `diff` reports a checkbox added or removed.
+  Example 02 has a column of checkboxes; checked on XlsxWriter's test files
+  with checkboxes, which Excel saved.
+
 ### Fixed
 - A workbook whose cells, rows or columns refer to a cell format it does not
   have (`s="384"` with 100 formats; seen in a file from LibreOffice) could not

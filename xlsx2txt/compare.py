@@ -31,6 +31,8 @@ def resolve_style(styles: dict[str, Any], index: int | None) -> dict[str, Any]:
     result["numFmt"] = style.get("numFmt", "General")
     if style.get("style"):
         result["namedStyle"] = style["style"]
+    if style.get("extLst"):  # e.g. a checkbox in the cell
+        result["extLst"] = style["extLst"]
     return result
 
 
