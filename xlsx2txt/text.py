@@ -77,6 +77,8 @@ def describe_style(style: dict[str, Any], default: dict[str, Any]) -> str:
     protection = style.get("protection", {})
     if protection != default.get("protection"):
         parts.append("protection " + " ".join(f"{k}={v}" for k, v in protection.items()))
+    if style.get("extLst"):  # a cell control (xl/featurePropertyBag) or another extension
+        parts.append("checkbox" if "xfComplement" in style["extLst"] else "extensions")
     return "; ".join(parts)
 
 

@@ -27,6 +27,7 @@ from openpyxl.reader.workbook import WorkbookParser
 
 from xlsx2txt import controls, elements, extensions, threads
 from xlsx2txt.drawings import CHART_RELS, chart_source, drawing_readable, media_name
+from xlsx2txt.openpyxl_fixes import PLACEHOLDER_URI, restore_extensions
 from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
 from xlsx2txt.shapes import (
     DIAGRAM_KINDS,
@@ -1066,6 +1067,11 @@ def _add_threads(parts, sheet_paths, sheet_threads: dict[str, list[dict]], perso
         _add_override(parts, part, threads.PERSON_TYPE)
 
 
+def _has_placeholders(path: Path) -> bool:
+    with zipfile.ZipFile(path) as archive:
+        return "xl/styles.xml" in archive.namelist() and PLACEHOLDER_URI.encode() in archive.read("xl/styles.xml")
+
+
 def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   shapes: dict[str, list[dict]] | None = None, media: dict[str, bytes] | None = None,
                   sheet_extensions: dict[str, list[dict]] | None = None,
@@ -1149,14 +1155,16 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
              sheet_kinds, macro_enabled_workbook]
-    if not any(whole) and not any(any(m.values()) for m in per_sheet if m):
-        return
     path = Path(path)
+    if not any(whole) and not any(any(m.values()) for m in per_sheet if m) and not _has_placeholders(path):
+        return
     with zipfile.ZipFile(path) as source:
         parts = {info.filename: source.read(info.filename) for info in source.infolist()}
         sheet_paths = _sheet_paths(source)
         drawings = _sheet_drawings(source, set(parts))
 
+    if "xl/styles.xml" in parts:  # kept extensions of cell formats (openpyxl_fixes)
+        parts["xl/styles.xml"] = restore_extensions(parts["xl/styles.xml"].decode("utf-8")).encode("utf-8")
     _add_printer_settings(parts, sheet_paths, printer_settings or {})
     _add_chart_sources(parts, sheet_paths, drawings, charts or {}, chart_parts or {}, media or {})
     _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {}, diagrams or {}, chart_parts or {})
@@ -1822,7 +1830,7 @@ def _sheet_kinds(parts, sheet_paths: dict[str, str], kinds: dict[str, str], enab
 # Relationship types (last segment) kept with everything they link, per owner.
 PACKAGE_KEPT = {"thumbnail", "customXml", "webextensiontaskpanes", "classificationlabels"}
 WORKBOOK_KEPT = {"connections", "customXml", "xmlMaps", "powerPivotData", "volatileDependencies",
-                 "revisionHeaders", "usernames"}
+                 "revisionHeaders", "usernames", "FeaturePropertyBag"}
 TABLE_KEPT = {"queryTable"}
 _PART_STEM = re.compile(r"\d*(\.\w+)$")
 

@@ -17,7 +17,7 @@ Git-friendly JSON directory layout, with full round-trip.
 - `xlsx2txt/elements.py` — other worksheet/workbook elements openpyxl drops (`xmlElements`, schema order)
 - `xlsx2txt/xmlfrag.py` — XML fragments kept byte for byte (split children, inherited namespaces)
 - `xlsx2txt/package.py` — direct zip work: printer settings, shapes, extensions, threaded comments, background and header/footer pictures, charts as stored, parts kept as they are (connections, queries, Power Query, data model), Excel 4.0 macro sheets and Excel 5 dialog sheets, warnings about parts that are not exported
-- `xlsx2txt/openpyxl_fixes.py` — fixes for parts openpyxl cannot read (applied when xlsx2txt is imported); `exporter.readable_package()` rewrites Strict files and alternative content in the styles before reading
+- `xlsx2txt/openpyxl_fixes.py` — fixes for parts openpyxl cannot read, and extensions of cell and differential formats it drops (checkboxes in cells; applied when xlsx2txt is imported); `exporter.readable_package()` rewrites Strict files and alternative content in the styles before reading
 - `xlsx2txt/compare.py` — semantic diff and validation
 - `xlsx2txt/text.py` — plain-text rendering for `cat` / git textconv
 - `xlsx2txt/cli.py` — `export`, `import`, `verify`, `diff`, `info`, `cat`

@@ -1,7 +1,7 @@
-"""Fixes for parts of Excel files that openpyxl (3.1) cannot read.
+"""Fixes for parts of Excel files that openpyxl (3.1) cannot read or drops.
 
-openpyxl fails to load a workbook as a whole when one of these is in it, so
-the fixes are applied once, when xlsx2txt is imported:
+The fixes are applied once, when xlsx2txt is imported. openpyxl fails to load
+a workbook as a whole when one of these is in it:
 
 - Pivot cache fields grouped by hand (``<fieldGroup><discretePr><x v=".."/>``):
   openpyxl declares the items as a sequence of a descriptor and cannot read
@@ -18,8 +18,17 @@ the fixes are applied once, when xlsx2txt is imported:
 - Cells, rows and columns referring to a cell format the workbook does not
   have (``s="384"`` with 100 formats, seen in files from LibreOffice): they get
   the default format, with a warning.
+
+And it drops the extensions of cell formats and differential formats
+(``<xf><extLst>``, ``<dxf><extLst>``): a checkbox in a cell (Excel 2024) is
+a cell format whose extension points into ``xl/featurePropertyBag``. They
+are kept as XML fragments (``ExtStyleArray``, ``ExtDifferentialStyle``) and
+written back byte for byte: openpyxl writes a placeholder that
+``package.patch_package`` replaces with the fragment.
 """
 
+import html
+import re
 import warnings
 
 from openpyxl.descriptors.base import Integer, NoneSet
@@ -27,11 +36,17 @@ from openpyxl.descriptors.sequence import NestedSequence, Sequence
 from openpyxl.descriptors.serialisable import Serialisable
 from openpyxl.formatting.rule import Rule
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
-from openpyxl.styles.cell_style import CellStyleList
+from openpyxl.reader import excel as _excel_reader
+from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
+from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.fills import Fill, PatternFill
 from openpyxl.styles.named_styles import _NamedCellStyle
+from openpyxl.styles.styleable import StyleableObject
 from openpyxl.styles.stylesheet import Stylesheet
 from openpyxl.utils.indexed_list import IndexedList
+from openpyxl.xml.functions import Element, SubElement
+
+from xlsx2txt.xmlfrag import local_name, self_contained, split_children
 
 
 class DiscreteItem(Serialisable):
@@ -108,6 +123,167 @@ def _named_style(self, name=None, xfId=None, builtinId=None, *args, **kwargs):
     _named_style_init(self, name, xfId, builtinId, *args, **kwargs)
 
 
+# ---------------------------------------------------------------------------
+# Extensions of cell formats and differential formats
+# ---------------------------------------------------------------------------
+
+PLACEHOLDER_URI = "urn:xlsx2txt:extLst"
+# What openpyxl writes for a kept <extLst> (see RawExtensions.to_tree).
+PLACEHOLDER = re.compile(r'<extLst>\s*<ext uri="' + re.escape(PLACEHOLDER_URI) + r'" xml="([^"]*)"\s*/>\s*</extLst>')
+
+
+def restore_extensions(xml: str) -> str:
+    """Put the kept ``<extLst>`` fragments in place of openpyxl's placeholders."""
+    if PLACEHOLDER_URI not in xml:
+        return xml
+    return PLACEHOLDER.sub(lambda match: html.unescape(match.group(1)), xml)
+
+
+class RawExtensions:
+    """An ``<extLst>`` kept as text. openpyxl writes it as a placeholder
+    (``<extLst><ext uri=PLACEHOLDER_URI xml="..."/></extLst>``): parsing the
+    fragment into openpyxl's tree would change its prefixes and namespace
+    declarations."""
+
+    def __init__(self, xml: str):
+        self.xml = xml
+
+    def to_tree(self, tagname=None, idx=None, namespace=None):
+        node = Element("extLst")
+        SubElement(node, "ext", {"uri": PLACEHOLDER_URI, "xml": self.xml})
+        return node
+
+    def __eq__(self, other):
+        return isinstance(other, RawExtensions) and other.xml == self.xml
+
+    def __hash__(self):
+        return hash(self.xml)
+
+
+class ExtStyleArray(StyleArray):
+    """A cell format (openpyxl's array of ids) with its ``<extLst>``: two
+    formats that differ only by it stay two formats."""
+
+    def __new__(cls, args, extLst: str):
+        self = super().__new__(cls, args)
+        self.extLst = extLst
+        return self
+
+    def __eq__(self, other):
+        return isinstance(other, StyleArray) and tuple(self) == tuple(other) \
+            and getattr(other, "extLst", None) == self.extLst
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __hash__(self):
+        return hash((tuple(self), self.extLst))
+
+    def __copy__(self):
+        return ExtStyleArray(self, self.extLst)
+
+    def __deepcopy__(self, memo):
+        return self.__copy__()
+
+
+class ExtCellStyle(CellStyle):
+    """``<xf>`` written with its kept ``<extLst>``."""
+
+    extLst = None  # a RawExtensions, not openpyxl's (empty) ExtensionList
+    # openpyxl's metaclass takes these from the class body only.
+    __attrs__ = CellStyle.__attrs__
+    __nested__ = CellStyle.__nested__
+    __elements__ = CellStyle.__elements__ + ("extLst",)
+
+
+class ExtDifferentialStyle(DifferentialStyle):
+    """``<dxf>`` with its kept ``<extLst>`` (a RawExtensions)."""
+
+    __attrs__ = DifferentialStyle.__attrs__
+    __nested__ = DifferentialStyle.__nested__
+    __elements__ = DifferentialStyle.__elements__ + ("extLst",)
+
+
+ExtCellStyle.__namespaced__ = CellStyle.__namespaced__
+ExtDifferentialStyle.__namespaced__ = DifferentialStyle.__namespaced__
+
+
+def with_extensions(dxf: DifferentialStyle, xml: str) -> ExtDifferentialStyle:
+    result = ExtDifferentialStyle(font=dxf.font, numFmt=dxf.numFmt, fill=dxf.fill, alignment=dxf.alignment,
+                                  border=dxf.border, protection=dxf.protection)
+    result.extLst = RawExtensions(xml)
+    return result
+
+
+def style_extensions(xml: str) -> tuple[dict[int, str], dict[int, str]]:
+    """The ``<extLst>`` of the cell formats and of the differential formats
+    of a styles part, by position, as self-contained fragments."""
+    root, children = split_children(xml)
+    found: dict[str, dict[int, str]] = {"cellXfs": {}, "dxfs": {}}
+    for child in children:
+        name = local_name(child)
+        if name not in found or "extLst" not in child:
+            continue
+        for index, item in enumerate(split_children(child)[1]):
+            ext = next((c for c in split_children(item)[1] if local_name(c) == "extLst"), None)
+            if ext is not None:
+                for owner in (item, child):  # namespaces declared on the format, the list, the root
+                    ext = self_contained(ext, re.match(r"<[^>]*>", owner).group(0))
+                found[name][index] = self_contained(ext, root)
+    return found["cellXfs"], found["dxfs"]
+
+
+_apply_stylesheet = _excel_reader.apply_stylesheet
+
+
+def _apply_stylesheet_with_extensions(archive, wb):
+    result = _apply_stylesheet(archive, wb)
+    try:
+        xml = archive.read("xl/styles.xml").decode("utf-8")  # the part openpyxl reads
+    except KeyError:
+        return result
+    if "extLst" not in xml:
+        return result
+    xfs, dxfs = style_extensions(xml)
+    if xfs:
+        formats = list(wb._cell_styles)
+        for index, ext in xfs.items():
+            if index < len(formats):
+                formats[index] = ExtStyleArray(formats[index], ext)
+        wb._cell_styles = _CellFormats(formats)
+    differential = wb._differential_styles.styles
+    for index, ext in dxfs.items():
+        if index < len(differential):
+            differential[index] = with_extensions(differential[index], ext)
+    return result
+
+
+_xf_from_array = CellStyle.from_array.__func__
+
+
+def _from_array(cls, style):
+    ext = getattr(style, "extLst", None)
+    if not ext:
+        return _xf_from_array(cls, style)
+    xf = _xf_from_array(ExtCellStyle, style)
+    xf.extLst = RawExtensions(ext)
+    return xf
+
+
+_styleable_init = StyleableObject.__init__
+
+
+def _styleable(self, sheet, style_array=None):
+    _styleable_init(self, sheet, style_array)
+    ext = getattr(style_array, "extLst", None)
+    if ext:  # openpyxl copies the format into a plain array
+        self._style = ExtStyleArray(self._style, ext)
+
+
+def _has_style(self) -> bool:
+    return self._style is not None and (any(self._style) or bool(getattr(self._style, "extLst", None)))
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -119,3 +295,7 @@ _replace(Rule, "operator", _KnownOperator(values=Rule.operator.values))
 _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
 _NamedCellStyle.__init__ = _named_style
 CellStyleList._to_array = lambda self: _CellFormats(_cell_formats(self))
+_excel_reader.apply_stylesheet = _apply_stylesheet_with_extensions
+CellStyle.from_array = classmethod(_from_array)
+StyleableObject.__init__ = _styleable
+StyleableObject.has_style = property(_has_style)
