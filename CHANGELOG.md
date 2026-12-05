@@ -11,6 +11,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   have (`s="384"` with 100 formats; seen in a file from LibreOffice) could not
   be exported: openpyxl failed with an IndexError. Those cells get the
   default format and `export` warns about it.
+- BMP and TIFF pictures were imported as PNG data under their own name
+  (`image1.bmp`): openpyxl converts every format but GIF, JPEG and PNG. They
+  are now written as they were. Found on XlsxWriter's test files, which
+  Excel saved.
 
 ## [0.9.7] - 2026-12-05
 

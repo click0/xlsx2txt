@@ -171,6 +171,9 @@ def build_image(content: bytes, anchor: dict[str, Any]):
         image = Image(BytesIO(content))
     except ImportError:
         raise RuntimeError("Pillow is required to import images: pip install pillow")
+    # openpyxl writes formats other than GIF, JPEG and PNG (BMP, TIFF) as PNG
+    # under their own extension: keep the picture as it was.
+    image._data = lambda: content
     image.anchor = anchor_from_json(anchor)
     # Keep the displayed size of one-cell anchors.
     if anchor.get("type") == "oneCell" and "size" in anchor:
