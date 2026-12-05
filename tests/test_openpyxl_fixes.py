@@ -112,3 +112,21 @@ def test_alternative_content_in_styles(tmp_path):
     style = model["styles"]["cellStyles"][model["sheets"][0]["cells"]["A2"]["s"]]
     assert model["styles"]["fonts"][style["font"]]["name"] == "Batang"
     assert roundtrip_diff(model) == []
+
+
+def test_cell_format_the_workbook_does_not_have(tmp_path):
+    """A cell, row or column referring to a format past the end of the list
+    gets the default format instead of failing."""
+    path = _workbook(tmp_path)
+
+    def change(xml):
+        xml = xml.replace('<c r="A2"', '<c r="A2" s="384"').replace('<row r="2"', '<row r="2" s="57" customFormat="1"')
+        return xml.replace("<sheetData>", '<cols><col min="2" max="2" width="12" style="71" customWidth="1"/></cols>'
+                           "<sheetData>")
+
+    _rewrite(path, "xl/worksheets/sheet1.xml", change)
+    model = export_model(path)
+    assert model["manifest"]["warnings"] == [
+        "openpyxl: Cells refer to cell formats the workbook does not have (it has 1): they get the default format"]
+    assert model["sheets"][0]["cells"]["A2"]["v"] == "text"
+    assert roundtrip_diff(model) == []

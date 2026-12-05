@@ -6,6 +6,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- A workbook whose cells, rows or columns refer to a cell format it does not
+  have (`s="384"` with 100 formats; seen in a file from LibreOffice) could not
+  be exported: openpyxl failed with an IndexError. Those cells get the
+  default format and `export` warns about it.
+
 ## [0.9.7] - 2026-12-05
 
 ### Changed

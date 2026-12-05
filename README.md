@@ -244,7 +244,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   grouped items or consolidated page fields, empty fills and conditional
   formatting operators the format does not have (LibreOffice), cell styles
   without a name, Hancom Office alternative content in the styles (its
-  fallback is exported; `export` says so). Workbooks openpyxl still cannot
+  fallback is exported; `export` says so), cells referring to a cell format
+  the workbook does not have (they get the default format, with a warning). Workbooks openpyxl still cannot
   read are reported as such.
 
 ## Releasing
