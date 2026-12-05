@@ -240,6 +240,12 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 - Formula results are not recalculated; Excel recalculates them when the
   restored file is opened.
 - Strict Open XML workbooks are restored as standard (transitional) ones.
+- Some files openpyxl alone cannot open are read anyway: pivot tables with
+  grouped items or consolidated page fields, empty fills and conditional
+  formatting operators the format does not have (LibreOffice), cell styles
+  without a name, Hancom Office alternative content in the styles (its
+  fallback is exported; `export` says so). Workbooks openpyxl still cannot
+  read are reported as such.
 
 ## Releasing
 

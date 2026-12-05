@@ -3,6 +3,7 @@
 __version__ = "0.9.6"
 __author__ = "Vladyslav V. Prodan"
 
+from xlsx2txt import openpyxl_fixes  # noqa: F401  (applied on import)
 from xlsx2txt.reader import read_cell, read_cell_style, read_sheet
 from xlsx2txt.models import Cell, CellStyle, Sheet
 from xlsx2txt.exporter import export_model

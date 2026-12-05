@@ -6,6 +6,21 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- Workbooks openpyxl could not open at all are exported (9 of the 24
+  unreadable test files):
+  - pivot caches with items grouped by hand (`<fieldGroup><discretePr>`)
+    or consolidating ranges with page fields (`<pages><page>`): openpyxl
+    3.1 failed on them; they are now read and written back as they were;
+  - empty fills (`<fill/>`, LibreOffice) are read as no fill;
+  - a conditional formatting rule with an operator the format does not
+    have (`operator="expression"`, LibreOffice): the operator is dropped
+    with a warning;
+  - a cell style without a name (the name is optional) is named after its
+    built-in style ("Normal" and so on);
+  - alternative content in the styles (`mc:AlternateContent`, Hancom
+    Office): its fallback is exported, with a warning.
+
 ### Changed
 - Pivot cache files (`data/pivots/pivotCacheN.xml`) no longer carry the
   relationship id of their records (`r:id`): openpyxl sets it on import, and
