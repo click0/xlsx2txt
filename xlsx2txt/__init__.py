@@ -1,6 +1,6 @@
 """xlsx2txt - Bidirectional Excel converter for Git version control."""
 
-__version__ = "0.9.6"
+__version__ = "0.9.7"
 __author__ = "Vladyslav V. Prodan"
 
 from xlsx2txt import openpyxl_fixes  # noqa: F401  (applied on import)
