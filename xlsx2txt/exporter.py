@@ -483,30 +483,49 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
     with tempfile.TemporaryDirectory() as tmp:
-        transitional = strict_to_transitional(path, Path(tmp) / f"transitional{path.suffix or '.xlsx'}")
-        model = _export_model(transitional or path, cached_values)
+        readable, notes = readable_package(path, Path(tmp) / f"readable{path.suffix or '.xlsx'}")
+        model = _export_model(readable or path, cached_values)
     model["manifest"]["source"]["name"] = path.name
-    if transitional:
-        model["manifest"]["warnings"].insert(0, "The file is in Strict Open XML format; it is exported (and will "
-                                                "be restored) as a standard Excel workbook")
+    model["manifest"]["warnings"][:0] = notes
     return model
 
 
-def strict_to_transitional(path: Path, target: Path) -> Path | None:
-    """Rewrite a Strict Open XML workbook (which openpyxl reads as empty) with
-    the namespaces of a standard one; None if it is not strict."""
+def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
+    """Rewrite what openpyxl cannot read into ``target``: a Strict Open XML
+    workbook (read as empty) gets the namespaces of a standard one, and
+    alternative content in the styles (Hancom Office extensions) is replaced
+    by its fallback. Returns ``(target or None when nothing was rewritten,
+    warnings)``."""
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
-        if "xl/workbook.xml" not in names or b"purl.oclc.org/ooxml/" not in archive.read("xl/workbook.xml"):
-            return None
+        strict = "xl/workbook.xml" in names and b"purl.oclc.org/ooxml/" in archive.read("xl/workbook.xml")
+        styles = archive.read("xl/styles.xml") if "xl/styles.xml" in names else b""
+        alternatives = bool(_ALTERNATE_CONTENT.search(styles))
+        if not strict and not alternatives:
+            return None, []
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
             for name in names:
                 content = archive.read(name)
-                if name.endswith((".xml", ".rels", ".vml")):
+                if strict and name.endswith((".xml", ".rels", ".vml")):
                     content = STRICT_NS.sub(rb"http://schemas.openxmlformats.org/\1/2006/", content)
                     content = content.replace(b' conformance="strict"', b"")
+                if alternatives and name == "xl/styles.xml":
+                    content = _ALTERNATE_CONTENT.sub(lambda m: m.group(2) or b"", content)
                 out.writestr(name, content)
-    return target
+    notes = []
+    if strict:
+        notes.append("The file is in Strict Open XML format; it is exported (and will be restored) as a standard "
+                     "Excel workbook")
+    if alternatives:
+        notes.append("Styles: alternative content for other applications (e.g. Hancom Office) is exported as its "
+                     "fallback for applications without it")
+    return target, notes
+
+
+# Markup compatibility (ECMA-376 Part 3): an application that does not know
+# the extensions a choice requires uses the fallback.
+_ALTERNATE_CONTENT = re.compile(rb"<(\w+):AlternateContent\b.*?(?:<\1:Fallback\s*>(.*?)</\1:Fallback>.*?)?"
+                                rb"</\1:AlternateContent>", re.S)
 
 
 # Strict namespaces: http://purl.oclc.org/ooxml/spreadsheetml/main is
