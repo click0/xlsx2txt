@@ -31,6 +31,17 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   dropped with an openpyxl warning: openpyxl reads ranges of cells only. It
   is now exported and written back as whole rows or columns, as Excel writes
   it. Example 06 prints whole columns; found on XlsxWriter's test files.
+- Ribbon customisation (`customUI/customUI.xml`, `customUI14.xml`, with
+  their pictures) of a workbook without macros was dropped with a warning:
+  only macro-enabled workbooks kept it, with the VBA project. It is now kept
+  with the workbook's `parts`. Example 06 has a ribbon tab with built-in
+  commands; found on XlsxWriter's test files.
+- In a macro-enabled workbook, the Office 2010 ribbon customisation
+  (`customUI14.xml`) lost its relationship on import, so Excel did not show
+  it: openpyxl keeps only the relationship of `customUI.xml`. And after a
+  round-trip the package relationships kept with the VBA project
+  (`vba/_rels/.rels`) were reported as changed; only the ribbon
+  relationships in it are compared now.
 
 ## [0.9.7] - 2026-12-05
 

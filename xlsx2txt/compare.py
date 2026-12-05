@@ -7,6 +7,7 @@ from typing import Any
 from xlsx2txt import controls
 from xlsx2txt.shapes import DIAGRAM_KINDS
 from xlsx2txt.shapes import normalized as normalized_shapes
+from xlsx2txt.package import ribbon_relationships
 from xlsx2txt.xmlfrag import local_name
 
 # Properties rewritten by Excel/openpyxl on every save.
@@ -378,6 +379,14 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
     vba_a = a.get("vba") or {}
     vba_b = b.get("vba") or {}
     for name in sorted(set(vba_a) | set(vba_b)):
+        if name == "_rels/.rels" and name in vba_a and name in vba_b:
+            # The package's relationships, kept for the ribbon customisation
+            # they link; openpyxl writes the others its own way.
+            ribbons = [sorted((rel["type"], rel["target"].lstrip("/")) for rel in ribbon_relationships(rels))
+                       for rels in (vba_a[name], vba_b[name])]
+            if ribbons[0] != ribbons[1]:
+                out.append(f"vba/{name}: changed")
+            continue
         if vba_a.get(name) != vba_b.get(name):
             state = "added" if name not in vba_a else "removed" if name not in vba_b else "changed"
             out.append(f"vba/{name}: {state}")

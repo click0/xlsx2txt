@@ -768,6 +768,10 @@ CHECKBOX_FILES = {"featurePropertyBag.xml": (
     '</a></bag></FeaturePropertyBags>').encode()}
 
 WEB_QUERY_FILES = {
+    "customUI14.xml": (
+        f'{_XML_DECL}<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab '
+        'id="reportTab" label="Report"><group id="printGroup" label="Print"><control idMso="FilePrintPreview" '
+        'size="large"/><control idMso="PageSetupPageDialog"/></group></tab></tabs></ribbon></customUI>').encode(),
     "connections.xml": (
         f'{_XML_DECL}<connections xmlns="{_SML}"><connection id="1" name="Exchange rates" type="4" '
         'refreshedVersion="6" background="1" saveData="1"><webPr sourceData="1" parsePre="1" consecutive="1" '
@@ -812,6 +816,9 @@ WEB_QUERY_PARTS = {
          "rels": {"rId1": {"type": f"{_WE_REL}/webextension", "file": "webextension.xml",
                            "part": "xl/webextensions/webextension1.xml",
                            "contentType": "application/vnd.ms-office.webextension+xml"}}},
+        # A ribbon tab with built-in commands (no macros needed).
+        {"type": "http://schemas.microsoft.com/office/2007/relationships/ui/extensibility",
+         "file": "customUI14.xml", "part": "customUI/customUI14.xml"},
     ],
     "workbook": [
         {"type": f"{_OFFICE_RELS}/connections", "file": "connections.xml", "part": "xl/connections.xml",
@@ -837,8 +844,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     password, a custom view with its own printer settings, data consolidated
     from another workbook, a sheet background picture, a logo in the page
     header, "open as read-only" recommended, a web query (data
-    connection, query table, custom XML part) and an Office add-in in a task
-    pane."""
+    connection, query table, custom XML part), an Office add-in in a task
+    pane and a ribbon tab."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"

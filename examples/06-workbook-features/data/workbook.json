@@ -14,7 +14,8 @@
         "rels": {
           "rId1": {"type": "http://schemas.microsoft.com/office/2011/relationships/webextension", "file": "webextension_28aa5de37d450e2d.xml", "part": "xl/webextensions/webextension1.xml", "contentType": "application/vnd.ms-office.webextension+xml"}
         }
-      }
+      },
+      {"type": "http://schemas.microsoft.com/office/2007/relationships/ui/extensibility", "file": "customUI_a1a4c29e6a71894f.xml", "part": "customUI/customUI14.xml", "contentType": "application/xml"}
     ],
     "workbook": [
       {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections", "file": "connections_5d81b544c7620349.xml", "part": "xl/connections.xml", "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"},
