@@ -7,6 +7,10 @@ more. Those elements are kept as self-contained XML fragments (``xmlElements``
 of a sheet or of the workbook) and inserted back in the order the schema
 requires.
 
+openpyxl writes a chart sheet with its chart only: its other elements (page
+setup, header/footer, protection, zoom, tab color...) are kept the same way
+and put in place of what openpyxl writes.
+
 Elements that refer to other parts through relationships cannot be kept this
 way. A worksheet's background picture and the pictures in its header/footer
 are exported by :mod:`xlsx2txt.package` (``background``,
@@ -15,7 +19,7 @@ are exported by :mod:`xlsx2txt.package` (``background``,
 
 import re
 
-from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
+from xlsx2txt.xmlfrag import child_spans, insert_child, local_name, self_contained, split_children
 
 # ECMA-376 CT_Worksheet, in schema order.
 SHEET_ORDER = [
@@ -38,6 +42,15 @@ SHEET_LINKED = {
     "drawingHF": "pictures in the header/footer",
     "customProperties": "custom sheet properties",
 }
+
+# ECMA-376 CT_Chartsheet, in schema order.
+CHARTSHEET_ORDER = [
+    "sheetPr", "sheetViews", "sheetProtection", "customSheetViews", "pageMargins", "pageSetup", "headerFooter",
+    "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "webPublishItems", "extLst",
+]
+# Chart sheet elements written another way: the chart (drawing), the
+# background picture and the pictures in the header/footer (see package.py).
+CHARTSHEET_LINKED = {"drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture"}
 
 # ECMA-376 CT_Workbook, in schema order.
 WORKBOOK_ORDER = [
@@ -68,6 +81,36 @@ def read(xml: str, kept: set[str]) -> tuple[list[str], list[str]]:
         else:
             fragments.append(self_contained(child, root))
     return fragments, lost
+
+
+def read_chartsheet(xml: str) -> tuple[list[str], list[str]]:
+    """The elements of a chart sheet but its chart, background and header/footer
+    pictures: ``(fragments to keep, names of elements that cannot be kept)``.
+    The printer settings of ``<pageSetup r:id>`` are kept on their own."""
+    root, children = split_children(xml)
+    fragments, lost = [], []
+    for child in children:
+        name = local_name(child)
+        if name in CHARTSHEET_LINKED:
+            continue
+        if name == "pageSetup":
+            child = re.sub(r'\s+r:id="[^"]*"', "", child, count=1)
+        if _REL_REF.search(child):
+            lost.append(name)
+        else:
+            fragments.append(self_contained(child, root))
+    return fragments, lost
+
+
+def replace(xml: str, fragments: list[str], order: list[str]) -> str:
+    """Put fragments in place of the elements of the same name (or where the
+    schema puts them)."""
+    names = {local_name(fragment) for fragment in fragments}
+    _, spans = child_spans(xml)
+    for start, end in reversed(spans):
+        if local_name(xml[start:end]) in names:
+            xml = xml[:start] + xml[end:]
+    return write(xml, fragments, order)
 
 
 def linked(xml: str, kept: set[str] = frozenset()) -> list[str]:

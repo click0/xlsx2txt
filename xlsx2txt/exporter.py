@@ -422,7 +422,12 @@ def _charts_to_json(sheet, sources: dict[str, list[dict[str, Any]]]) -> list[dic
     return [chart_to_json(chart, found[i] if i < len(found) else None) for i, chart in enumerate(sheet._charts)]
 
 
-def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]], extras: dict[str, dict],
+                        media: dict[str, bytes], printer: dict[str, bytes],
+                        printer_files: dict[str, bytes]) -> list[dict[str, Any]]:
+    """Chart sheets: their chart and, as XML fragments, their other elements
+    (page setup, header/footer, protection, views...: openpyxl writes the
+    chart only)."""
     result = []
     for position, sheet in enumerate(wb._sheets):
         if sheet not in wb.chartsheets:
@@ -431,6 +436,19 @@ def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]]) -> l
         if sheet.sheet_state != "visible":
             data["state"] = sheet.sheet_state
         data["charts"] = _charts_to_json(sheet, chart_sources)
+        found = extras.get(sheet.title, {})
+        if found.get("xmlElements"):
+            data["xmlElements"] = found["xmlElements"]
+        if found.get("background"):
+            content, extension = found["background"]
+            data["background"] = media_name(content, extension)
+            media[data["background"]] = content
+        if found.get("headerFooterPictures"):
+            data["headerFooterPictures"], hf_media = found["headerFooterPictures"]
+            media.update(hf_media)
+        if sheet.title in printer:
+            data["printerSettings"] = printer_settings_name(printer[sheet.title])
+            printer_files[data["printerSettings"]] = printer[sheet.title]
         result.append(data)
     return result
 
@@ -702,7 +720,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     custom = _export_custom_properties(wb)
     if custom:
         workbook["customProperties"] = custom
-    chartsheets = _export_chartsheets(wb, chart_sources)
+    chartsheets = _export_chartsheets(wb, chart_sources, sheet_extras, media, printer, printer_files)
     if chartsheets:
         workbook["chartsheets"] = chartsheets
     external_links = _export_external_links(wb)
