@@ -561,3 +561,52 @@ def test_comment_boxes(tmp_path):
                      r"margin-left:120pt;.*<x:Row>6</x:Row>\n  <x:Column>3</x:Column>\n  <x:Visible/>", written, re.S)
     assert export_model(tmp_path / "moved.xlsx")["sheets"][0]["cells"]["D7"]["comment"]["shape"] == shape.replace(
         "<x:Row>1<", "<x:Row>6<").replace("<x:Column>1<", "<x:Column>3<")
+
+
+def test_cells_mapped_to_xml(tmp_path):
+    """Cells mapped one by one to an XML map (``xl/tables/tableSingleCells``,
+    linked from the sheet) were dropped without a warning; only the map was
+    kept."""
+    import zipfile
+
+    rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    cells = (f'<singleXmlCells xmlns="{main}"><singleXmlCell id="1" r="B2" connectionId="0"><xmlCellPr id="1" '
+             'uniqueName="total"><xmlPr mapId="1" xpath="/order/total" xmlDataType="double"/></xmlCellPr>'
+             '</singleXmlCell></singleXmlCells>')
+    maps = (f'<MapInfo xmlns="{main}" SelectionNamespaces=""><Schema ID="Schema1"/><Map ID="1" Name="order_Map" '
+            'RootElement="order" SchemaID="Schema1" ShowImportExportValidationErrors="false" AutoFit="true" '
+            'Append="false" PreserveSortAFLayout="true" PreserveFormat="true"/></MapInfo>')
+    path = tmp_path / "mapped.xlsx"
+    wb = Workbook()
+    wb.active.title = "Order"
+    wb.active["B2"] = 12.5
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["xl/tables/tableSingleCells1.xml"] = cells.encode()
+    parts["xl/xmlMaps.xml"] = maps.encode()
+    parts["xl/worksheets/_rels/sheet1.xml.rels"] = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="{rels}/tableSingleCells" Target="../tables/tableSingleCells1.xml"/>'
+        '</Relationships>').encode()
+    parts["xl/_rels/workbook.xml.rels"] = parts["xl/_rels/workbook.xml.rels"].replace(
+        b"</Relationships>", f'<Relationship Id="rId99" Type="{rels}/xmlMaps" Target="xmlMaps.xml"/>'
+        "</Relationships>".encode())
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        b"</Types>", b'<Override PartName="/xl/tables/tableSingleCells1.xml" ContentType="application/'
+        b'vnd.openxmlformats-officedocument.spreadsheetml.tableSingleCells+xml"/></Types>')
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    (entry,) = model["workbook"]["parts"]["sheet:Order"]
+    assert entry["part"] == "xl/tables/tableSingleCells1.xml"
+    assert roundtrip_diff(model) == []
+    export_xlsx(path, tmp_path / "out")
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        assert archive.read("xl/tables/tableSingleCells1.xml").decode() == cells
+        assert b"tableSingleCells1.xml" in archive.read("xl/worksheets/_rels/sheet1.xml.rels")
+        assert b"tableSingleCells+xml" in archive.read("[Content_Types].xml")
