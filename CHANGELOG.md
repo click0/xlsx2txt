@@ -119,6 +119,15 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   a warning, while the map itself was kept. The part is now kept with its
   sheet (`sheet:<name>` in the `parts` of `workbook.json`). Example 06 has an
   XML map with two cells mapped to it; found on 15 test files (Apache POI).
+- Pictures were written back in a frame of openpyxl's: their name and
+  alternative text, hyperlink (Insert > Link on a picture), cropping,
+  outline, rotation, locks and effects were dropped without a warning. The
+  picture as stored (its `pic` element) is now kept with the image in the
+  sheet file, with `rels` for its hyperlink, and written back in place of
+  openpyxl's frame; pictures that are openpyxl's frame anyway are left as
+  they were. Example 04 has a picture with alternative text, a hyperlink,
+  cropping and an outline; 330 of the 331 pictures in the test files come
+  back as they were (one has an HD photo part and keeps openpyxl's frame).
 
 ## [0.9.7] - 2026-12-05
 

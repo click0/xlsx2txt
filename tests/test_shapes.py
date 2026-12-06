@@ -389,7 +389,7 @@ def test_picture_in_a_group(tmp_path):
     import_model(model, restored)
     with zipfile.ZipFile(restored) as archive:
         drawing = archive.read("xl/drawings/drawing1.xml").decode()
-    assert len(re.findall(r"<(?:\w+:)?pic>", drawing)) == 2  # the picture and the one in the group
+    assert len(re.findall(r"<(?:\w+:)?pic[\s>]", drawing)) == 2  # the picture and the one in the group
     assert diff_models(model, export_model(restored)) == []
 
 

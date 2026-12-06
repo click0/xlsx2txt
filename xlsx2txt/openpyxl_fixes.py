@@ -32,7 +32,9 @@ written back byte for byte: openpyxl writes a placeholder that
 
 Comments lose their formatting (the bold author name Excel puts first, fonts,
 colors): the runs are kept as ``comment.rich`` and written back. Their boxes
-(``comment.shape``) are written in place of the ones openpyxl makes.
+(``comment.shape``) are written in place of the ones openpyxl makes, and so
+are pictures kept as stored (``image.pic_xml``: name, alternative text,
+hyperlink, cropping, outline...).
 
 openpyxl also writes only the code name and the date system of the workbook
 options (``<workbookPr>``): the others are written from
@@ -53,6 +55,7 @@ from openpyxl.comments import Comment
 from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
 from openpyxl.comments.shape_writer import ShapeWriter, vmlns as VML_NS
 from openpyxl.formatting.rule import Rule
+from openpyxl.packaging.relationship import Relationship, get_rels_path
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
 from openpyxl.reader import excel as _excel_reader
 from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
@@ -68,9 +71,13 @@ from openpyxl.worksheet.cell_range import CellRange
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
+from openpyxl.writer.excel import ExcelWriter
+from openpyxl.xml.constants import DRAWING_NS, REL_NS, SHEET_DRAWING_NS
 from openpyxl.xml.functions import Element, SubElement, tostring
 
 from xlsx2txt.comments import write_shape
+from xlsx2txt.drawings import write_picture
+from xlsx2txt.shapes import full_type
 from xlsx2txt.xmlfrag import local_name, self_contained, split_children
 
 
@@ -420,6 +427,55 @@ def _comment_record(cls, cell):
 _comment_from_cell = CommentRecord.from_cell.__func__
 
 
+_PIC_PLACEHOLDER = re.compile(rb"<[\w.:-]+(?: xmlns(?::[\w.-]+)?=\"[^\"]*\")* xlsx2txtPic=\"(\d+)\"\s*/>")
+_PIC = f"{{{SHEET_DRAWING_NS}}}pic"
+_BLIP = f"{{{DRAWING_NS}}}blip"
+_EMBED = f"{{{REL_NS}}}embed"
+
+
+def _write_drawing(self, drawing) -> None:
+    """openpyxl's ``ExcelWriter._write_drawing``, writing pictures kept as
+    stored (``image.pic_xml``, see :func:`xlsx2txt.drawings.picture_xml`) in
+    place of the frames openpyxl makes, with their hyperlinks."""
+    self._drawings.append(drawing)
+    drawing._id = len(self._drawings)
+    for chart in drawing.charts:
+        self._charts.append(chart)
+        chart._id = len(self._charts)
+    for img in drawing.images:
+        self._images.append(img)
+        img._id = len(self._images)
+    rels_path = get_rels_path(drawing.path)[1:]
+    tree = drawing._write()
+    stored = {index: obj for index, obj in enumerate(drawing.charts + drawing.images, 1)
+              if getattr(obj, "pic_xml", None)}
+    pictures = []
+    if stored:
+        parents = {child: parent for parent in tree.iter() for child in parent}
+        # openpyxl's drawing elements have no namespace (it is the default one).
+        for pic in [element for element in tree.iter() if element.tag in (_PIC, "pic")]:
+            blip = next((element for element in pic.iter() if element.tag in (_BLIP, "blip")), None)
+            embed = blip.get(_EMBED) if blip is not None else None
+            obj = stored.get(int(embed[3:])) if embed and embed[3:].isdigit() else None
+            if obj is None:
+                continue
+            mapping = {}
+            for old_id, rel in obj.pic_rels.items():
+                drawing._rels.append(Relationship(Type=full_type(rel["type"]), Target=rel["target"],
+                                                  TargetMode="External" if rel.get("external") else None))
+                mapping[old_id] = f"rId{len(drawing._rels)}"  # the ids _write_rels() gives
+            shape_id = int(embed[3:])
+            pictures.append(write_picture(obj.pic_xml, shape_id, embed, mapping).encode("utf-8"))
+            parent = parents[pic]
+            parent[list(parent).index(pic)] = Element(pic.tag, {"xlsx2txtPic": str(len(pictures) - 1)})
+    xml = tostring(tree)
+    if pictures:
+        xml = _PIC_PLACEHOLDER.sub(lambda match: pictures[int(match.group(1))], xml)
+    self._archive.writestr(drawing.path[1:], xml)
+    self._archive.writestr(rels_path, tostring(drawing._write_rels()))
+    self.manifest.append(drawing)
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -441,3 +497,4 @@ WorkbookWriter.write_properties = _write_workbook_properties
 CommentSheet.comments = property(_comments)
 CommentRecord.from_cell = classmethod(_comment_record)
 ShapeWriter.write = _write_comment_shapes
+ExcelWriter._write_drawing = _write_drawing

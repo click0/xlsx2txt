@@ -202,6 +202,12 @@ def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
     return result
 
 
+def picture_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
+                 media: dict[str, bytes]) -> dict[str, dict] | None:
+    """The relationships a picture uses besides its own (a hyperlink...)."""
+    return _shape_rels(fragment, rels, read, media)
+
+
 def _numbered(fragment: str, rels: dict[str, dict], parts: dict[str, bytes]) -> tuple[str, dict, dict]:
     """A diagram with its relationships numbered rId1, rId2... in order (they
     change on import, and the data part names one of them)."""

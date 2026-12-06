@@ -286,3 +286,64 @@ def test_rich_data_with_unknown_links_is_reported(tmp_path):
     assert "richData" not in model["workbook"] and model["metadata"] is None
     assert "vm" not in next(s for s in model["sheets"] if s["name"] == "In cells")["cells"]["B2"]
     assert any(w.startswith("pictures in cells / rich data types:") for w in model["manifest"]["warnings"])
+
+
+def test_picture_as_stored(tmp_path):
+    """openpyxl writes a frame of its own for every picture: its name and
+    alternative text, hyperlink, cropping and outline were dropped."""
+    import re
+    import zipfile
+
+    from xlsx2txt.converter import roundtrip_diff
+
+    path = tmp_path / "picture.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.add_image(Image(BytesIO(_png((200, 30, 30)))), "B2")
+    wb.save(path)
+    pic = ('<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo" descr="Company logo"><a:hlinkClick '
+           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId2"/></xdr:cNvPr>'
+           '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip '
+           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/>'
+           '<a:srcRect t="5000" b="5000"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm>'
+           '<a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/>'
+           '</a:prstGeom><a:ln w="9525"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></xdr:spPr>'
+           '</xdr:pic>')
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    drawing = parts["xl/drawings/drawing1.xml"].decode()
+    drawing = re.sub(r"<pic>.*</pic>", pic, drawing, flags=re.S).replace(
+        "<wsDr ", '<wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ', 1)
+    parts["xl/drawings/drawing1.xml"] = drawing.encode()
+    parts["xl/drawings/_rels/drawing1.xml.rels"] = parts["xl/drawings/_rels/drawing1.xml.rels"].replace(
+        b"</Relationships>", b'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+        b'relationships/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>')
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    (image,) = model["sheets"][0]["images"]
+    assert 'descr="Company logo"' in image["pic"] and '<a:srcRect t="5000" b="5000"/>' in image["pic"]
+    assert 'id=""' in image["pic"] and 'r:embed=""' in image["pic"] and 'r:id="rId1"' in image["pic"]
+    assert image["rels"] == {"rId1": {"type": "hyperlink", "target": "https://example.com/", "external": True}}
+    assert roundtrip_diff(model) == []
+
+    out = tmp_path / "out"
+    export_xlsx(path, out)
+    import_dir(out, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        written = archive.read("xl/drawings/drawing1.xml").decode()
+        rels = archive.read("xl/drawings/_rels/drawing1.xml.rels").decode()
+    link = re.search(r'<a:hlinkClick [^>]*r:id="(rId\d+)"', written).group(1)
+    assert re.search(rf'<Relationship [^>]*Target="https://example.com/"[^>]*Id="{link}"', rels)
+    assert "https://example.com/" in rels and 'TargetMode="External"' in rels
+    assert re.search(r'<a:blip [^>]*r:embed="rId1"', written)
+    assert export_model(tmp_path / "again.xlsx")["sheets"][0]["images"] == model["sheets"][0]["images"]
+
+    # openpyxl's own frame is not kept.
+    plain = tmp_path / "plain.xlsx"
+    wb = Workbook()
+    wb.active.add_image(Image(BytesIO(_png((200, 30, 30)))), "B2")
+    wb.save(plain)
+    assert "pic" not in export_model(plain)["sheets"][0]["images"][0]
