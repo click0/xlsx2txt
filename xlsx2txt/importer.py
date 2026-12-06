@@ -251,7 +251,10 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     for image in sheet.get("images", []):
         if image["file"] not in media:
             raise ValueError(f"Sheet '{sheet['name']}': missing image file media/{image['file']}")
-        ws.add_image(build_image(media[image["file"]], image["anchor"]))
+        picture = build_image(media[image["file"]], image["anchor"])
+        if image.get("pic"):  # the picture as stored, written by openpyxl_fixes
+            picture.pic_xml, picture.pic_rels = image["pic"], image.get("rels") or {}
+        ws.add_image(picture)
 
     for chart in sheet.get("charts", []):
         ws.add_chart(chart_from_json(chart))

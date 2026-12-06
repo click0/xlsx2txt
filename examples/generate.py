@@ -583,8 +583,22 @@ CELL_PICTURES = [
 ]
 
 
+PICTURE_XML = (
+    '<xdr:pic xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:nvPicPr>'
+    '<xdr:cNvPr id="" name="Banner" descr="xlsx2txt banner: a blue bar"><a:hlinkClick r:id="rId1" '
+    'tooltip="Project page"/></xdr:cNvPr><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>'
+    '</xdr:nvPicPr><xdr:blipFill><a:blip r:embed=""/><a:srcRect l="10000" r="10000"/><a:stretch><a:fillRect/>'
+    '</a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1143000" cy="381000"/>'
+    '</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:ln w="12700"><a:solidFill><a:srgbClr '
+    'val="7F7F7F"/></a:solidFill></a:ln></xdr:spPr></xdr:pic>'
+)
+
+
 def images_and_charts() -> tuple[Workbook, dict]:
-    """Images (PNG and JPEG, different anchors) and charts of many types:
+    """Images (PNG and JPEG, different anchors; one with alternative text, a
+    hyperlink, cropping and an outline) and charts of many types:
     clustered and stacked bars, lines with markers, area, scatter, doughnut,
     a bar/line combination with a secondary axis; a chart sheet with its own
     tab color, zoom, page setup and footer. The first
@@ -602,7 +616,14 @@ def images_and_charts() -> tuple[Workbook, dict]:
         ws.append(list(row))
     last = ws.max_row
 
-    ws.add_image(Image(io.BytesIO(_png((48, 84, 150), (120, 40)))), "H1")
+    banner = Image(io.BytesIO(_png((48, 84, 150), (120, 40))))
+    # As Excel stores it (see xlsx2txt.drawings.picture_xml): a name and
+    # alternative text, a link to a web page, cropped by a tenth on the left
+    # and right, with a gray outline.
+    import xlsx2txt.openpyxl_fixes  # noqa: F401  (writes image.pic_xml)
+    banner.pic_xml = PICTURE_XML
+    banner.pic_rels = {"rId1": {"type": "hyperlink", "target": "https://github.com/click0/xlsx2txt", "external": True}}
+    ws.add_image(banner, "H1")
     jpeg = io.BytesIO()
     from PIL import Image as PILImage
     PILImage.new("RGB", (60, 60), (237, 125, 49)).save(jpeg, format="JPEG", quality=90)

@@ -2,6 +2,7 @@
 
 import hashlib
 import posixpath
+import re
 import zipfile
 from io import BytesIO
 from typing import Any
@@ -22,6 +23,8 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
 from openpyxl.xml.constants import IMAGE_NS
 from openpyxl.xml.functions import fromstring, tostring
+
+from xlsx2txt.xmlfrag import local_name, self_contained, split_children
 
 # ---------------------------------------------------------------------------
 # Anchors
@@ -116,13 +119,125 @@ def drawing_readable(xml: str | bytes) -> bool:
     return True
 
 
-def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[str]]:
+# ---------------------------------------------------------------------------
+# Pictures as stored: what openpyxl drops of them (name and alternative text,
+# hyperlink, cropping, outline, rotation, locks...) is kept as the picture's
+# ``pic`` element and written back in place of the frame openpyxl makes.
+# ---------------------------------------------------------------------------
+
+_ANCHOR_KINDS = ("absoluteAnchor", "oneCellAnchor", "twoCellAnchor")  # the order openpyxl reads them in
+_EMBED = re.compile(r"(\br:embed=\")([^\"]*)(\")")
+_CNVPR_ID = re.compile(r"(<(?:[\w.-]+:)?cNvPr\b[^>]*?\bid=\")([^\"]*)(\")")
+_DEFAULT_NAME = re.compile(r"Image \d+")
+
+
+def _raw_pictures(xml: str) -> list[tuple[str, str] | None]:
+    """The pictures of a drawing as stored, one per picture openpyxl reads
+    (``_blip_rels``, anchors by kind): ``(pic element, embed id)``, None for a
+    picture in a group."""
+    root, children = split_children(xml)
+    anchors = sorted((c for c in children if local_name(c) in _ANCHOR_KINDS),
+                     key=lambda c: _ANCHOR_KINDS.index(local_name(c)))
+    result: list[tuple[str, str] | None] = []
+    for anchor in anchors:
+        start, inner = split_children(anchor)
+        pic = next((c for c in inner if local_name(c) == "pic"), None)
+        if pic is None:
+            group = next((c for c in inner if local_name(c) == "grpSp"), None)
+            group_pic = next((c for c in split_children(group)[1] if local_name(c) == "pic"), None) if group else None
+            embed = _EMBED.search(group_pic) if group_pic else None
+            if embed and embed.group(2):
+                result.append(None)
+            continue
+        embed = _EMBED.search(pic)
+        if embed and embed.group(2):
+            result.append((_declare_all(self_contained(self_contained(pic, start), root)), embed.group(2)))
+    return result
+
+
+def _declare_all(fragment: str) -> str:
+    """Declare on the first tag every prefix the fragment uses, also those
+    declared further in (so a picture reads the same whether the drawing
+    declares them or not)."""
+    first = re.match(r"<[^>]*?(?=/?>)", fragment).group(0)
+    declared = set(re.findall(r"\bxmlns:([\w.-]+)=", first))
+    used = set(re.findall(r"</?([\w.-]+):", fragment)) | set(re.findall(r"\s([\w.-]+):[\w.-]+=", fragment))
+    additions = ""
+    for prefix in sorted(used - declared - {"xmlns", "xml"}):
+        inner = re.search(rf"\bxmlns:{re.escape(prefix)}=(\"[^\"]*\"|'[^']*')", fragment)
+        if inner:
+            additions += f" xmlns:{prefix}={inner.group(1)}"
+    return first + additions + fragment[len(first):]
+
+
+def _normalized_picture(element) -> tuple:
+    """A picture by local names (openpyxl writes its frame in the default
+    namespace), without the ids the writer gives and openpyxl's own names."""
+    def local(name: str) -> str:
+        return name.rsplit("}", 1)[-1]
+
+    def walk(node):
+        attrib = {local(k): v for k, v in node.attrib.items()}
+        if local(node.tag) == "cNvPr":
+            attrib.pop("id", None)
+            if _DEFAULT_NAME.fullmatch(attrib.get("name", "")):
+                attrib.pop("name")
+        attrib.pop("embed", None)
+        return local(node.tag), sorted(attrib.items()), (node.text or "").strip(), [walk(c) for c in node]
+    return walk(element)
+
+
+def _default_picture(fragment: str) -> bool:
+    """Whether a picture is what openpyxl writes for it anyway."""
+    from xml.etree import ElementTree
+    try:
+        stored = ElementTree.fromstring(fragment)
+    except ElementTree.ParseError:
+        return False
+    frame = ElementTree.fromstring(tostring(SpreadsheetDrawing()._picture_frame(1).to_tree()))
+    return _normalized_picture(stored) == _normalized_picture(frame)
+
+
+def picture_xml(pic: str, rels: dict, read, media: dict[str, bytes]) -> dict[str, Any]:
+    """``{"pic", "rels"}`` of a picture as stored (``pic`` without the ids the
+    writer gives: the shape id and the picture's relationship), or ``{}`` when
+    it is the frame openpyxl writes or links what cannot be kept."""
+    from xlsx2txt.shapes import picture_rels
+    pic = _CNVPR_ID.sub(lambda m: f"{m.group(1)}{m.group(3)}", pic, count=1)
+    pic = _EMBED.sub(lambda m: f"{m.group(1)}{m.group(3)}", pic, count=1)
+    if _default_picture(pic):
+        return {}
+    links = picture_rels(pic, rels, read, media)
+    if links is None or any("file" in link for link in links.values()):
+        return {}  # parts of its own (a linked picture, an HD photo...): openpyxl's frame
+    if not links:
+        return {"pic": pic}
+    # Numbered in order: the ids are the writer's.
+    from xlsx2txt.shapes import rewrite_rel_ids
+    mapping = {old: f"rId{number}" for number, old in enumerate(links, 1)}
+    return {"pic": rewrite_rel_ids(pic, mapping), "rels": {mapping[old]: link for old, link in links.items()}}
+
+
+def write_picture(pic: str, shape_id: int, embed: str, mapping: dict[str, str]) -> str:
+    """A picture as written: its shape id, picture relationship ``embed`` and
+    the ids of its other relationships (``mapping``)."""
+    from xlsx2txt.shapes import rewrite_rel_ids
+    pic = rewrite_rel_ids(pic, mapping)
+    pic = _CNVPR_ID.sub(lambda m: f"{m.group(1)}{shape_id}{m.group(3)}", pic, count=1)
+    return _EMBED.sub(lambda m: f"{m.group(1)}{embed}{m.group(3)}", pic, count=1)
+
+
+def extract_images(path, media: dict[str, bytes] | None = None
+                   ) -> tuple[dict[str, list[tuple[bytes, str, Any, dict]]], list[str]]:
     """Read images straight from the archive.
 
-    Returns ``({sheet name: [(content, extension, anchor), ...]}, warnings)``.
-    openpyxl only keeps images when Pillow is installed and loses the
-    original bytes, so the archive is parsed directly.
+    Returns ``({sheet name: [(content, extension, anchor, stored), ...]},
+    warnings)``; ``stored``: the picture as stored (see :func:`picture_xml`;
+    pictures it links go to ``media``). openpyxl only keeps images when
+    Pillow is installed and loses the original bytes, so the archive is
+    parsed directly.
     """
+    media = {} if media is None else media
     result: dict[str, list[tuple[bytes, str, Any]]] = {}
     warnings: list[str] = []
     with zipfile.ZipFile(path) as archive:
@@ -148,7 +263,15 @@ def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[
                 if drawing_rels_path not in names:
                     continue
                 deps = get_dependents(archive, drawing_rels_path)
-                for blip in drawing._blip_rels:
+                blips = drawing._blip_rels
+                try:
+                    raw = _raw_pictures(archive.read(drawing_path).decode("utf-8"))
+                except (UnicodeDecodeError, AttributeError):
+                    raw = []
+                if len(raw) != len(blips) or any(r is not None and r[1] != b.embed for r, b in zip(raw, blips)):
+                    raw = [None] * len(blips)  # cannot tell which is which: openpyxl's frames
+                rels = {rel.Id: rel for rel in deps}
+                for blip, stored in zip(blips, raw):
                     if blip.anchor.pic is None:
                         continue  # a picture in a group: kept with the group (see xlsx2txt.shapes)
                     dep = deps.get(blip.embed)
@@ -158,8 +281,9 @@ def extract_images(path) -> tuple[dict[str, list[tuple[bytes, str, Any]]], list[
                     if extension.lower() in ("wmf", "emf", "webp"):
                         continue  # kept with the shapes (see xlsx2txt.shapes)
                     content = archive.read(dep.target)
+                    kept = picture_xml(stored[0], rels, archive.read, media) if stored else {}
                     result.setdefault(sheet.name, []).append(
-                        (content, image_format(content) or extension, blip.anchor)
+                        (content, image_format(content) or extension, blip.anchor, kept)
                     )
     return result, warnings
 

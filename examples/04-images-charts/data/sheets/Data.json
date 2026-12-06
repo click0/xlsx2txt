@@ -10,7 +10,11 @@
   "images": [
     {
       "file": "image_cc473ab7e0937390.png",
-      "anchor": {"type": "oneCell", "from": {"cell": "H1"}, "size": [1143000, 381000]}
+      "anchor": {"type": "oneCell", "from": {"cell": "H1"}, "size": [1143000, 381000]},
+      "pic": "<xdr:pic xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><xdr:nvPicPr><xdr:cNvPr id=\"\" name=\"Banner\" descr=\"xlsx2txt banner: a blue bar\"><a:hlinkClick r:id=\"rId1\" tooltip=\"Project page\"/></xdr:cNvPr><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed=\"\"/><a:srcRect l=\"10000\" r=\"10000\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1143000\" cy=\"381000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"7F7F7F\"/></a:solidFill></a:ln></xdr:spPr></xdr:pic>",
+      "rels": {
+        "rId1": {"type": "hyperlink", "target": "https://github.com/click0/xlsx2txt", "external": true}
+      }
     },
     {
       "file": "image_d3eb31aae48ad28c.jpeg",

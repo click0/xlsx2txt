@@ -719,7 +719,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         styles.add(default_cell)
 
     chart_sources, chart_parts, chart_media, chart_kept, chart_warnings = extract_charts(path)
-    images, warnings = extract_images(path)
+    picture_media: dict[str, bytes] = {}  # what pictures link (see drawings.picture_xml)
+    images, warnings = extract_images(path, picture_media)
     warnings.extend(chart_warnings)
     rich_data, rich_media, _ = extract_rich_data(path)
     warnings.extend(unsupported_warnings(path, keep_vba=is_macro, kept_parts=chart_kept))
@@ -732,6 +733,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     metadata = extract_metadata(path, values=bool(rich_data))
     printer_files: dict[str, bytes] = {}
     media: dict[str, bytes] = dict(shape_media)
+    media.update(picture_media)
     media.update(chart_media)
     media.update(rich_media)
     embeddings: dict[str, bytes] = {}
@@ -746,10 +748,10 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         if ws.title in kinds:  # a macro or dialog sheet, read as a worksheet
             sheet = {"name": sheet.pop("name"), "type": kinds[ws.title], **sheet}
         sheet_images = []
-        for content, extension, anchor in images.get(ws.title, []):
+        for content, extension, anchor, stored in images.get(ws.title, []):
             name = media_name(content, extension)
             media[name] = content
-            sheet_images.append({"file": name, "anchor": anchor_to_json(anchor)})
+            sheet_images.append({"file": name, "anchor": anchor_to_json(anchor), **stored})
         if sheet_images:
             sheet["images"] = sheet_images
         if ws._charts:
