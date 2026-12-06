@@ -25,6 +25,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Comments | ✅ |
 | Hyperlinks | ✅ |
 | Column widths / row heights, hidden & outline levels | ✅ |
+| Sheet properties: the VBA code name, outline summary rows above or left of their group, automatic page breaks shown or not | ✅ (`properties` in the sheet file) |
 | Freeze panes and split windows, the selected cells, scroll position, zoom, gridlines and their color, tab colors, hidden sheets | ✅ (`view` in the sheet file) |
 | Auto filter, print settings (area, titles, headers/footers, page breaks), sheet and workbook protection | ✅ |
 | Named styles (the cell styles gallery, incl. localized "Normal") | ✅ (`data/styles/namedStyles.json`) |

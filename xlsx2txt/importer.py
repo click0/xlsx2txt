@@ -32,7 +32,6 @@ from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.pagebreak import Break
-from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.table import Table
 from openpyxl.xml.functions import fromstring
 
@@ -54,6 +53,8 @@ from xlsx2txt.styles import (
 
 EXTERNAL_LINK_PATH = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
 
+# Attributes of <outlinePr> in a sheet's "properties".
+OUTLINE_ATTRS = ("summaryBelow", "summaryRight", "applyStyles", "showOutlineSymbols")
 _RULE_XML_CLASSES = {"colorScale": ColorScale, "dataBar": DataBar, "iconSet": IconSet}
 
 _ROOT_RELS = (
@@ -163,6 +164,11 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
 
     if "tabColor" in sheet:
         ws.sheet_properties.tabColor = color_from_json(sheet["tabColor"])
+    properties = dict(sheet.get("properties", {}))
+    _set_attrs(ws.sheet_properties.outlinePr,
+               {name: properties.pop(name) for name in OUTLINE_ATTRS if name in properties})
+    ws.sheet_properties.pageSetUpPr.autoPageBreaks = properties.pop("autoPageBreaks", None)
+    _set_attrs(ws.sheet_properties, properties)
 
     view = dict(sheet.get("view", {}))
     freeze = view.pop("freezePanes", None)
@@ -206,7 +212,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     _set_attrs(ws.page_margins, printing.get("margins", {}))
     _set_attrs(ws.print_options, printing.get("options", {}))
     if printing.get("fitToPage"):
-        ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
     for kind in ("row", "col"):
         for data in printing.get("pageBreaks", {}).get(f"{kind}s", []):
             getattr(ws, f"{kind}_breaks").append(Break(**data))

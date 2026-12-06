@@ -145,7 +145,8 @@ def _png(color, size) -> bytes:
 def basic_data() -> tuple[Workbook, dict]:
     """Values of every type on a larger sheet: numbers of all sizes, dates,
     times, durations, booleans, errors, text in several scripts; column
-    widths, hidden and grouped rows and columns, frozen panes scrolled down, a filter."""
+    widths, hidden and grouped rows (summary row above the group) and columns,
+    frozen panes scrolled down, a filter."""
     wb = _new_workbook("Basic data")
     ws = wb.active
     ws.title = "Sales"
@@ -169,6 +170,7 @@ def basic_data() -> tuple[Workbook, dict]:
     # Rows 12-21 grouped (collapsible), row 25 hidden.
     for row in range(12, 22):
         ws.row_dimensions[row].outline_level = 1
+    ws.sheet_properties.outlinePr.summaryBelow = False  # the summary row is above the group
     ws.row_dimensions[25].hidden = True
     ws.freeze_panes = "B2"
     # Scrolled down to row 12 under the frozen header; cell C14 is selected.
@@ -880,7 +882,7 @@ def workbook_features() -> tuple[Workbook, dict]:
     connection, query table, custom XML part), an Office add-in in a task
     pane, a ribbon tab, workbook options (update links, keep a backup) and
     the window's position, size and tab bar width, the selected cell, red
-    gridlines and a window split in four."""
+    gridlines and a window split in four, a sheet code name for VBA."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"
@@ -941,6 +943,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.print_title_rows = "1:1"
     ws.sheet_properties.tabColor = "FFC00000"
+    ws.sheet_properties.codeName = "shReport"  # the sheet's name in VBA
+    ws.sheet_properties.pageSetUpPr.autoPageBreaks = False  # page breaks not shown
     ws.column_dimensions["A"].width = 60
     ws.protection.formatColumns = False
     ws.protection.sort = False

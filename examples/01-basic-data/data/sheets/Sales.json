@@ -1,5 +1,6 @@
 {
   "name": "Sales",
+  "properties": {"summaryBelow": false},
   "view": {
     "freezePanes": "B2",
     "pane": {"xSplit": 1, "ySplit": 1, "topLeftCell": "B12", "activePane": "bottomRight", "state": "frozen"},
