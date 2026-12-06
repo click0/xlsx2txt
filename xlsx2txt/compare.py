@@ -506,6 +506,9 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             for name in [rel.get("file")] + list((rel.get("rels") or {}).values()):
                 if name not in store:
                     errors.append(f"[{sheet.get('name')}] form control: file not found: data/{folder}/{name}")
+        for picture in ((sheet.get("vmlShapes") or {}).get("vmlRels") or {}).values():
+            if picture not in media:
+                errors.append(f"[{sheet.get('name')}] legacy shape: picture not found: data/media/{picture}")
         for picture in (form.get("vmlRels") or {}).values():
             if picture not in media:
                 errors.append(f"[{sheet.get('name')}] form control: picture not found: data/media/{picture}")

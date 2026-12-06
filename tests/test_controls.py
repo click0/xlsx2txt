@@ -209,3 +209,61 @@ def test_linked_objects_roundtrip(tmp_path):
         restored_rels = archive.read(rels).decode()
     assert 'Target="file:///C:/minutes.docx" TargetMode="External"' in restored_rels
     assert diff_models(model, export_model(restored)) == []
+
+def test_buttons_without_controls(tmp_path):
+    """Buttons written as VML shapes only (XlsxWriter, older Excel: no
+    <controls>) were dropped without a warning; next to a comment they share
+    the legacy drawing."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.comments import Comment
+
+    from xlsx2txt import export_model, export_xlsx, import_dir
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.text import render_text
+
+    button = ('<v:shape id="_x0000_s1026" type="#_x0000_t201" style="position:absolute;margin-left:96pt;'
+              'margin-top:15pt;width:48pt;height:15pt;z-index:2" o:button="t" fillcolor="buttonFace [67]">'
+              '<v:textbox><div style="text-align:center"><font face="Calibri" size="220">Run</font></div>'
+              '</v:textbox><x:ClientData ObjectType="Button"><x:Anchor>2, 0, 1, 0, 3, 0, 2, 0</x:Anchor>'
+              '<x:FmlaMacro>[0]!say_hello</x:FmlaMacro></x:ClientData></v:shape>')
+    shape_type = ('<v:shapetype id="_x0000_t201" coordsize="21600,21600" o:spt="201" '
+                  'path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/></v:shapetype>')
+    path = tmp_path / "button.xlsx"
+    wb = Workbook()
+    wb.active["A1"].comment = Comment("a note", "Olena")
+    wb.save(path)
+    note = ('<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe">'
+            '<v:stroke joinstyle="miter"/></v:shapetype><v:shape id="_x0000_s1025" type="#_x0000_t202" '
+            'style="position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:108pt;height:59.25pt;'
+            'z-index:1;visibility:hidden" fillcolor="#ffffe1"><x:ClientData ObjectType="Note"><x:Row>0</x:Row>'
+            '<x:Column>0</x:Column></x:ClientData></v:shape>')
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    name = next(n for n in parts if n.endswith(".vml"))
+    parts[name] = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+                   'xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap '
+                   f'v:ext="edit" data="1"/></o:shapelayout>{note}{shape_type}{button}</xml>').encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for part, data in parts.items():
+            archive.writestr(part, data)
+
+    model = export_model(path)
+    sheet = model["sheets"][0]
+    assert [local for local in (re.match(r"<\w+:(\w+)", f).group(1) for f in sheet["vmlShapes"]["vml"])] == [
+        "shapetype", "shape"]
+    assert sheet["cells"]["A1"]["comment"]["text"] == "a note"
+    assert "legacy button -> [0]!say_hello" in render_text(model)
+    assert roundtrip_diff(model) == []
+
+    export_xlsx(path, tmp_path / "out")
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        written = next(archive.read(n) for n in archive.namelist() if n.endswith(".vml")).decode()
+    ids = re.findall(r'<\w+:shape [^>]*?\bid="(_x0000_s\d+)"', written)
+    assert len(ids) == 2 and len(set(ids)) == 2  # the comment's box was renumbered
+    assert "[0]!say_hello" in written
+    assert load_workbook(tmp_path / "again.xlsx").active["A1"].comment.text == "a note"
+    assert export_model(tmp_path / "again.xlsx")["sheets"][0]["vmlShapes"] == sheet["vmlShapes"]

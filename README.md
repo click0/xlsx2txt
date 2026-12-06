@@ -45,6 +45,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
 | SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |
 | Form controls (check boxes, lists, buttons…) and ActiveX controls | ✅ (`formControls` in the sheet file, ActiveX parts in `data/embeddings/`) |
+| Buttons and other shapes of the legacy drawing without `<controls>` (XlsxWriter, older Excel), camera pictures | ✅ (`vmlShapes` in the sheet file: the VML shapes, pictures in `data/media/`; `cat` shows the macro a button runs) |
 | Embedded and linked objects (OLE: Word documents, PDFs… via Insert → Object) | ✅ (`oleObjects` in the sheet file, embedded objects in `data/embeddings/`, linked ones by path) |
 | Sparklines, extended conditional formatting and data validation (Excel 2010+) | ✅ (`extensions` in the sheet file) |
 | Threaded comments (Excel 365 conversations) | ✅ (`threadedComments` in the sheet file, authors in `workbook.json`) |

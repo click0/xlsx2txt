@@ -16,7 +16,7 @@ what the text format looks like without running anything.
 | `08-shapes` | Text box, shapes with text, a connector arrow, a group, a shape behind a picture, shapes with hyperlinks (to a web page, to a place in the workbook), one filled with a picture, a rotated shape with a shadow, a callout layered between a chart and a picture; a sheet with shapes only; form controls (check box, drop-down list, button), an ActiveX check box and an embedded Word document sharing the VML drawing with a comment; a SmartArt diagram; an Office add-in on a sheet |
 | `09-extensions` | Sparklines (line, column, win/loss), a data bar with negative values, an icon set with custom icons, a drop-down list from another sheet, threaded comments (a reply, a resolved thread with a mention), a dynamic array formula, a switched-off error check |
 | `10-complex` | A small sales report: merged title, bold headers, formulas with a total (used by the CLI tests) |
-| `11-macro-sheet` | A macro-enabled workbook (`.xlsm`) without VBA: an Excel 4.0 macro sheet with a macro that shows a message, and the name that runs it with Ctrl+Shift+G; an Excel 5 dialog sheet (a text and an OK button) |
+| `11-macro-sheet` | A macro-enabled workbook (`.xlsm`) without VBA: an Excel 4.0 macro sheet with a macro that shows a message, and the name that runs it with Ctrl+Shift+G or a button (a VML shape without `<controls>`); an Excel 5 dialog sheet (a text and an OK button) |
 
 Try it:
 

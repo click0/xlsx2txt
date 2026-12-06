@@ -794,6 +794,10 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["formControls"] = extras["formControls"]
             for name, content in sheet["formControls"].pop("files", {}).items():
                 (embeddings if name.startswith("activeX_") else media)[name] = content
+        loose, loose_media = extras.get("vmlShapes") or (None, {})
+        if loose:
+            sheet["vmlShapes"] = loose  # buttons without <controls>, camera pictures...
+            media.update(loose_media)
         ole, ole_embeddings, ole_media = extras.get("oleObjects") or (None, {}, {})
         if ole:
             sheet["oleObjects"] = ole

@@ -223,6 +223,56 @@ def read_ole(sheet_xml: str, rels: dict[str, Any], read_part, vml: str | None,
     return data, {"sheet": files, "vml": vml_files}
 
 
+_OBJECT_TYPE = re.compile(r"\bObjectType=\"([^\"]*)\"")
+_MACRO = re.compile(r"<(?:[\w.-]+:)?FmlaMacro>([^<]*)<")
+
+
+def loose_shape_ids(vml: str) -> set[str]:
+    """Ids of the legacy drawing's shapes that are neither comments nor
+    nameless (buttons of older files, camera pictures...); the caller
+    leaves out those the sheet's controls and embedded objects use."""
+    try:
+        _, children = split_children(vml)
+    except (AttributeError, ValueError):
+        return set()
+    ids: set[str] = set()
+    for child in children:
+        name = local_name(child)
+        types = set(_OBJECT_TYPE.findall(child))
+        if name not in ("shape", "group") or not types or "Note" in types:
+            continue
+        if name == "group":
+            ids |= set(_SPID.findall(child))
+        else:
+            spid = _SPID.search(child) or _VML_ID.search(child.split(">", 1)[0])
+            if spid:
+                ids.add(spid.group(1))
+    return ids
+
+
+def vml_ids(fragments: list[str]) -> set[str]:
+    """Ids of the VML shapes among ``fragments`` (shape types left out)."""
+    ids: set[str] = set()
+    for fragment in fragments:
+        if local_name(fragment) == "shapetype":
+            continue
+        found = _SPID.findall(fragment) or _VML_ID.findall(fragment.split(">", 1)[0])
+        ids |= set(found)
+    return ids
+
+
+def loose_names(data: dict[str, Any]) -> list[str]:
+    """``"button -> macro"`` summaries of loose VML shapes, for ``cat``."""
+    result = []
+    for fragment in data.get("vml") or []:
+        if local_name(fragment) == "shapetype":
+            continue
+        kind = (_OBJECT_TYPE.findall(fragment) or ["shape"])[0].lower()
+        macro = _MACRO.search(fragment)
+        result.append(f"{kind} -> {macro.group(1).strip()}" if macro else kind)
+    return result
+
+
 def rewrite_vml_rel_ids(fragment: str, mapping: dict[str, str]) -> str:
     return _VML_LINK.sub(lambda m: f'{m.group(1)}="{mapping.get(m.group(2), m.group(2))}"', fragment)
 
@@ -259,12 +309,19 @@ def add_to_vml(vml: str | None, shapes: list[str], ids: set[str]) -> str:
         used.add(new)
         return f'id="_x0000_s{new:04d}"'
     vml = _VML_ID.sub(renumber, vml)
-    existing_types = set(re.findall(r"<(?:\w+:)?shapetype\b[^>]*\bid=\"([^\"]+)\"", vml))
+    root, children = split_children(vml)
+    existing_types = {}
+    for child in children:
+        type_id = re.search(r"\bid=\"([^\"]+)\"", child.split(">", 1)[0]) if local_name(child) == "shapetype" else None
+        if type_id:
+            existing_types.setdefault(type_id.group(1), child)
     additions = []
     for shape in shapes:
         if local_name(shape) == "shapetype":
             type_id = re.search(r"\bid=\"([^\"]+)\"", shape.split(">", 1)[0])
             if type_id and type_id.group(1) in existing_types:
+                # The same type as the comments' boxes (openpyxl's): the kept one replaces it.
+                vml = vml.replace(existing_types[type_id.group(1)], shape, 1)
                 continue
         additions.append(shape)
 

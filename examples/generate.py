@@ -1859,10 +1859,31 @@ DIALOG_VML = f"""<xml {_VML_NS}>
 """
 
 
+# A button running the macro, as XlsxWriter and older Excel write it: a VML
+# shape only, without <controls>.
+_VML = ('xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+        'xmlns:x="urn:schemas-microsoft-com:office:excel"')
+GREETING_BUTTON = [
+    f'<v:shapetype {_VML} id="_x0000_t201" coordsize="21600,21600" o:spt="201" path="m,l,21600r21600,l21600,xe">'
+    '<v:stroke joinstyle="miter"/><v:path shadowok="f" o:extrusionok="f" strokeok="f" fillok="f" '
+    'o:connecttype="rect"/><o:lock v:ext="edit" shapetype="t"/></v:shapetype>',
+    f'<v:shape {_VML} id="_x0000_s1025" type="#_x0000_t201" style="position:absolute;margin-left:12pt;'
+    'margin-top:30pt;width:96pt;height:24pt;z-index:1;mso-wrap-style:tight" o:button="t" '
+    'fillcolor="buttonFace [67]" strokecolor="windowText [64]" o:insetmode="auto"><v:fill color2="buttonFace [67]" '
+    'o:detectmouseclick="t"/><o:lock v:ext="edit" rotation="t"/><v:textbox style="mso-direction-alt:auto" '
+    'o:singleclick="f"><div style="text-align:center"><font face="Calibri" size="220" color="#000000">Greeting'
+    '</font></div></v:textbox><x:ClientData ObjectType="Button"><x:Anchor>0, 16, 2, 0, 1, 64, 3, 12</x:Anchor>'
+    '<x:PrintObject>False</x:PrintObject><x:AutoFill>False</x:AutoFill><x:FmlaMacro>Greeting</x:FmlaMacro>'
+    '<x:TextHAlign>Center</x:TextHAlign><x:TextVAlign>Center</x:TextVAlign></x:ClientData></v:shape>',
+]
+
+
 def macro_sheet() -> tuple[Workbook, dict]:
     """An Excel 4.0 macro sheet next to a worksheet, in a macro-enabled
     workbook without VBA: the macro shows a message, its name runs it with
-    Ctrl+Shift+G. An Excel 5 dialog sheet with a text and an OK button."""
+    Ctrl+Shift+G or the button on the first sheet (a VML shape without
+    <controls>, as XlsxWriter writes it). An Excel 5 dialog sheet with a text
+    and an OK button."""
     wb = _new_workbook("Macro sheet")
     ws = wb.active
     ws.title = "Data"
@@ -1888,6 +1909,7 @@ def macro_sheet() -> tuple[Workbook, dict]:
     vml = {"rId1": {"type": f"{_OFFICE_RELS}/vmlDrawing", "file": "dialog.vml", "part": "xl/drawings/vmlDrawing1.vml",
                     "contentType": "application/vnd.openxmlformats-officedocument.vmlDrawing"}}
     return wb, {"sheet_kinds": {"Macro1": "macrosheet", "Dialog1": "dialogsheet"}, "macro_enabled_workbook": True,
+                "vml_shapes": {"Data": {"vml": GREETING_BUTTON}},
                 "linked_elements": {"Dialog1": [{"xml": legacy, "parts": vml}]},
                 "extension_parts": {"dialog.vml": DIALOG_VML.encode()}}
 

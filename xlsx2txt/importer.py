@@ -513,6 +513,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         charts={s["name"]: s.get("charts", []) for s in model["sheets"] + model["workbook"].get("chartsheets", [])},
         chart_parts=model.get("chartParts") or {},
         form_controls={s["name"]: s["formControls"] for s in model["sheets"] if s.get("formControls")},
+        vml_shapes={s["name"]: s["vmlShapes"] for s in model["sheets"] if s.get("vmlShapes")},
         ole_objects={s["name"]: s["oleObjects"] for s in model["sheets"] if s.get("oleObjects")},
         embeddings=model.get("embeddings") or {},
         rich_data=model["workbook"].get("richData") or [],
