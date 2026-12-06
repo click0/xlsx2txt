@@ -30,6 +30,9 @@ are kept as XML fragments (``ExtStyleArray``, ``ExtDifferentialStyle``) and
 written back byte for byte: openpyxl writes a placeholder that
 ``package.patch_package`` replaces with the fragment.
 
+Comments lose their formatting (the bold author name Excel puts first, fonts,
+colors): the runs are kept as ``comment.rich`` and written back.
+
 openpyxl also writes only the code name and the date system of the workbook
 options (``<workbookPr>``): the others are written from
 ``wb.workbook_properties`` when the importer sets it.
@@ -43,6 +46,10 @@ from copy import copy
 from openpyxl.descriptors.base import Integer, NoneSet
 from openpyxl.descriptors.sequence import NestedSequence, Sequence
 from openpyxl.descriptors.serialisable import Serialisable
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import RichText, Text
+from openpyxl.comments import Comment
+from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
 from openpyxl.formatting.rule import Rule
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
 from openpyxl.reader import excel as _excel_reader
@@ -359,6 +366,29 @@ def _write_workbook_properties(self) -> None:
 _write_properties = WorkbookWriter.write_properties
 
 
+def _comments(self):
+    """Comments with their formatted runs (``comment.rich``): openpyxl keeps
+    only the text."""
+    authors = self.authors.author
+    for record in self.commentList:
+        comment = Comment(record.content, authors[record.authorId], record.height, record.width)
+        if any(run.rPr is not None for run in record.text.r):
+            comment.rich = CellRichText.from_tree(record.text.to_tree())
+        yield record.ref, comment
+
+
+def _comment_record(cls, cell):
+    record = _comment_from_cell(cls, cell)
+    rich = getattr(cell._comment, "rich", None)
+    if rich:
+        record.text = Text(r=[RichText(rPr=run.font, t=run.text) if isinstance(run, TextBlock) else RichText(t=run)
+                              for run in rich])
+    return record
+
+
+_comment_from_cell = CommentRecord.from_cell.__func__
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -377,3 +407,5 @@ CellStyle.from_array = classmethod(_from_array)
 StyleableObject.__init__ = _styleable
 StyleableObject.has_style = property(_has_style)
 WorkbookWriter.write_properties = _write_workbook_properties
+CommentSheet.comments = property(_comments)
+CommentRecord.from_cell = classmethod(_comment_record)

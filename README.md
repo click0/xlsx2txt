@@ -22,7 +22,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Checkboxes in cells (Excel 2024: Insert → Checkbox) | ✅ (`extLst` of the cell's style in `cellStyles.json`, the feature property bag in `parts` of `workbook.json`; `cat` shows `[checkbox]`) |
 | Merged cells | ✅ |
 | Named ranges (workbook and sheet scope), macro names with their shortcut keys | ✅ |
-| Comments | ✅ |
+| Comments, with their formatting (the bold author name, fonts, colors) | ✅ (`comment` of the cell: `text`, `author`, `runs`) |
 | Hyperlinks | ✅ |
 | Column widths / row heights, hidden & outline levels | ✅ |
 | Sheet properties: the VBA code name, outline summary rows above or left of their group, automatic page breaks shown or not | ✅ (`properties` in the sheet file) |
@@ -175,7 +175,9 @@ Every cell is written on its own line, so Git diffs stay readable:
 Cell keys: `v` value, `t` type (`s` string, `n` number, `b` boolean,
 `rs` rich text, `d` date/time in ISO 8601, `td` duration in seconds, `e` error, `f` formula),
 `f` formula, `s` style index in `cellStyles.json` (omitted for the default
-style), `link` hyperlink, `comment` comment. For formula cells `v` is the last
+style), `link` hyperlink, `comment` comment (`text`, `author` and, for formatted
+text, `runs` as in rich text values; if `text` is edited so that it no longer
+matches the runs, the plain text is imported). For formula cells `v` is the last
 value calculated by Excel; it is informational and ignored on import.
 
 Shapes are listed in the sheet file under `shapes`: `name` and `text` are a

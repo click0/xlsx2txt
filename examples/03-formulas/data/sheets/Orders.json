@@ -27,7 +27,24 @@
       "v": "Total",
       "t": "s",
       "s": 1,
-      "comment": {"text": "Total = Quantity × Price\nVAT is added in the summary", "author": "Finance"}
+      "comment": {
+        "text": "Finance:\nTotal = Quantity × Price\nVAT is added in the summary",
+        "author": "Finance",
+        "runs": [
+          {
+            "text": "Finance:",
+            "font": {"rFont": "Tahoma", "sz": 9.0, "b": true, "color": {"indexed": 81}}
+          },
+          {
+            "text": "\nTotal = Quantity × Price\n",
+            "font": {"rFont": "Tahoma", "sz": 9.0, "color": {"indexed": 81}}
+          },
+          {
+            "text": "VAT is added in the summary",
+            "font": {"rFont": "Tahoma", "sz": 9.0, "i": true, "color": {"indexed": 81}}
+          }
+        ]
+      }
     },
     "E1": {"v": "Category", "t": "s", "s": 1},
     "G1": {"v": "Doubled", "t": "s"},
