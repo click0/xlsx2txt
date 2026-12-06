@@ -13,6 +13,8 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
+from openpyxl.workbook.properties import WorkbookProperties
+from openpyxl.workbook.views import BookView
 from openpyxl.packaging import manifest
 from openpyxl.cell.cell import MergedCell
 from openpyxl.comments import Comment
@@ -338,6 +340,11 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
         setattr(wb.properties, name, value)
 
     _set_attrs(wb.calculation, workbook.get("calculation", {}))
+    settings = workbook.get("settings") or {}
+    wb.code_name = settings.get("codeName")
+    wb.workbook_properties = WorkbookProperties(**settings)  # written by openpyxl_fixes
+    if workbook.get("views"):
+        wb.views = [BookView(**view) for view in workbook["views"]]
     if not workbook.get("protection"):
         wb.security = None  # openpyxl would write an empty <workbookProtection/>
     else:
