@@ -72,6 +72,19 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   width of the tab bar. They are now kept as `settings` and `views` in
   `workbook.json`. Example 06 has its own options and window; found on most
   test files (Apache POI, ClosedXML, LibreOffice).
+- Frozen panes came back frozen at the wrong place when the sheet was
+  scrolled: openpyxl reports the top left cell of the scrolled pane as the
+  frozen cell, so a header row frozen with the sheet scrolled to row 7 came
+  back as six frozen rows. A window split in panes (not frozen) came back
+  frozen. The frozen cell is now worked out from the size of the frozen
+  panes, and the panes are kept as they are when they differ from what
+  freezing makes (`pane` in the sheet's `view`). The selected cells (the
+  active cell) went back to A1, and the cell scrolled to the top left, the
+  gridline color, the zoom of the other views and "protect window" were
+  dropped: they are now kept in `view` as well (`selection`, `topLeftCell`,
+  `colorId`...). Examples 01 and 06 have a scrolled sheet with frozen panes,
+  a selected cell, red gridlines and a split window; found on 19 sheets with
+  scrolled frozen panes and 8 split windows in the test files.
 
 ## [0.9.7] - 2026-12-05
 

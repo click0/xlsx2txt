@@ -15,6 +15,7 @@ from xml.sax.saxutils import escape
 from openpyxl import Workbook
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.workbook.views import BookView
+from openpyxl.worksheet.views import Pane, Selection
 from openpyxl.packaging import manifest
 from openpyxl.cell.cell import MergedCell
 from openpyxl.comments import Comment
@@ -165,9 +166,15 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
 
     view = dict(sheet.get("view", {}))
     freeze = view.pop("freezePanes", None)
+    pane = view.pop("pane", False)
+    selection = view.pop("selection", None)
     _set_attrs(ws.sheet_view, view)
     if freeze:
         ws.freeze_panes = freeze
+    if pane is not False:  # a split window, or panes scrolled away from the frozen cells
+        ws.sheet_view.pane = Pane(**pane) if pane else None
+    if selection is not None:
+        ws.sheet_view.selection = [Selection(**{"activeCell": None, "sqref": None, **data}) for data in selection]
 
     _set_attrs(ws.sheet_format, sheet.get("format", {}))
     _import_dimensions(ws, sheet.get("dimensions", {}), applier)
