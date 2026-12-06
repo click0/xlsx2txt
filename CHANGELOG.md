@@ -106,6 +106,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   back; when `text` is edited so it no longer matches them, the plain text
   is imported. Example 03 has a formatted comment; the 2553 formatted runs
   of the comments in the test files all come back.
+- The boxes of comments were replaced by openpyxl's: a hidden box of its own
+  size next to the cell. Comments shown all the time (Show/Hide Comment)
+  came back hidden, and the size, place, fill and text alignment of the
+  boxes were dropped. The box (the comment's VML shape) is now kept as the
+  comment's `shape` and written back as it was; it follows the comment when
+  the comment is moved to another cell, and is left out when it is the box
+  openpyxl writes anyway. Example 03 has a comment always shown in a green
+  box.
 
 ## [0.9.7] - 2026-12-05
 

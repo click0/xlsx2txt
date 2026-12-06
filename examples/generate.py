@@ -349,12 +349,27 @@ def styles() -> tuple[Workbook, dict]:
     return wb, {"kept_parts": CHECKBOX_PARTS, "part_files": CHECKBOX_FILES}
 
 
+# The box of a comment (its VML shape, see xlsx2txt.comments): always shown,
+# with a green fill, to the right of its cell.
+NOTE_BOX = (
+    '<v:shape type="#_x0000_t202" style="position:absolute;margin-left:261pt;margin-top:1.5pt;width:180pt;'
+    'height:66pt;z-index:1;visibility:visible" fillcolor="#e2efda" o:insetmode="auto" '
+    'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+    'xmlns:x="urn:schemas-microsoft-com:office:excel"><v:fill color2="#e2efda"/>'
+    '<v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/>'
+    '<v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>'
+    '<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/>'
+    '<x:Anchor>4, 15, 0, 2, 7, 15, 4, 8</x:Anchor><x:AutoFill>False</x:AutoFill>'
+    '<x:Row>0</x:Row><x:Column>3</x:Column><x:Visible/></x:ClientData></v:shape>'
+)
+
+
 def formulas() -> Workbook:
     """Formulas of many kinds: arithmetic, lookups, conditional sums, text and
     date functions, cross-sheet and 3D references, an array formula, named
     ranges and constants (workbook and sheet scope), tables with totals and
     structured references, a custom table style, a hidden sheet, comments (one
-    formatted) and hyperlinks; calculated with the precision as displayed, on one thread."""
+    formatted and always shown in a green box) and hyperlinks; calculated with the precision as displayed, on one thread."""
     wb = _new_workbook("Formulas")
     wb.calculation.fullPrecision = False  # File → Options → Formulas: "Set precision as displayed"
     wb.calculation.concurrentCalc = False  # multi-threaded calculation off
@@ -398,6 +413,7 @@ def formulas() -> Workbook:
     ws["D1"].comment.rich = CellRichText(TextBlock(InlineFont(b=True, **font), "Finance:"),
                                          TextBlock(InlineFont(**font), "\nTotal = Quantity × Price\n"),
                                          TextBlock(InlineFont(i=True, **font), "VAT is added in the summary"))
+    ws["D1"].comment.shape = NOTE_BOX  # always shown, green, 180 × 66 pt
     ws[f"A{last + 7}"] = "Documentation"
     ws[f"A{last + 7}"].hyperlink = "https://github.com/click0/xlsx2txt"
     ws[f"A{last + 7}"].style = "Hyperlink"

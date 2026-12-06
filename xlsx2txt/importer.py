@@ -133,6 +133,7 @@ def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -
         # Formatted runs, unless the text was edited without them.
         if runs and "".join(run if isinstance(run, str) else run["text"] for run in runs) == cell.comment.text:
             cell.comment.rich = rich_text_from_json(runs)
+        cell.comment.shape = comment.get("shape")  # the box, written by openpyxl_fixes
 
 
 def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:

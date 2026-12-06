@@ -25,7 +25,7 @@ from xml.etree import ElementTree
 from openpyxl.packaging.relationship import get_dependents, get_rels_path
 from openpyxl.reader.workbook import WorkbookParser
 
-from xlsx2txt import controls, elements, extensions, threads
+from xlsx2txt import comments, controls, elements, extensions, threads
 from xlsx2txt.drawings import CHART_RELS, chart_source, drawing_readable, media_name
 from xlsx2txt.openpyxl_fixes import PLACEHOLDER_URI, restore_extensions
 from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
@@ -190,6 +190,15 @@ def _legacy_vml(archive: zipfile.ZipFile, names: set[str], sheet_xml: str,
     vml_rels = ({rel.Id: rel for rel in get_dependents(archive, vml_rels_path)}
                 if vml_rels_path in names else {})
     return vml, vml_rels
+
+
+def _comment_shapes(archive: zipfile.ZipFile, names: set[str], sheet_path: str, sheet_xml: str) -> dict[str, str]:
+    """The boxes of the sheet's comments (see :mod:`xlsx2txt.comments`)."""
+    rels_path = get_rels_path(sheet_path)
+    if rels_path not in names:
+        return {}
+    vml, _ = _legacy_vml(archive, names, sheet_xml, {rel.Id: rel for rel in get_dependents(archive, rels_path)})
+    return comments.read_shapes(vml) if vml else {}
 
 
 def embedding_name(content: bytes, extension: str) -> str:
@@ -1335,6 +1344,7 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
                 "xmlElements": elements.read(sheet_xml, elements.SHEET_KEPT)[0],
                 "cellMetadata": extensions.read_cell_metadata(sheet_xml),
                 "headerFooter": read_header_footer(sheet_xml),
+                "commentShapes": _comment_shapes(archive, names, sheet_path, sheet_xml),
             }
         workbook_rels = "xl/_rels/workbook.xml.rels"
         if workbook_rels in names:

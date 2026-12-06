@@ -510,3 +510,54 @@ def test_comment_formatting(tmp_path):
         xml = next(archive.read(n) for n in archive.namelist() if n.startswith("xl/comments/")).decode()
     assert re.search(r"<r><rPr>.*<b val=\"1\" />.*<t>Olena:</t></r>", xml)
     assert export_model(tmp_path / "again.xlsx")["sheets"][0]["cells"]["B2"]["comment"]["runs"] == comment["runs"]
+
+
+def test_comment_boxes(tmp_path):
+    """openpyxl wrote a hidden box of its own size for every comment: comments
+    shown all the time, the size and place of their boxes were dropped."""
+    import re
+    import zipfile
+
+    from openpyxl.comments import Comment
+    from openpyxl.comments.shape_writer import _shape_factory
+    from openpyxl.xml.functions import tostring
+
+    from xlsx2txt.importer import import_model
+
+    path = tmp_path / "boxes.xlsx"
+    wb = Workbook()
+    wb.active["B2"].comment = Comment("shown", "Olena")
+    wb.active["C5"].comment = Comment("hidden, default box", "Olena")
+    wb.save(path)
+    box = ('<v:shape id="_x0000_s2049" type="#_x0000_t202" style=\'position:absolute;\n margin-left:120pt;'
+           'margin-top:6pt;width:150pt;height:80pt;z-index:1;visibility:visible\' fillcolor="#ffffe1" '
+           'o:insetmode="auto">\n <v:fill color2="#ffffe1"/>\n <x:ClientData ObjectType="Note">\n'
+           '  <x:Anchor>\n   2, 15, 0, 8, 4, 15, 5, 2</x:Anchor>\n  <x:Row>1</x:Row>\n  <x:Column>1</x:Column>\n'
+           '  <x:Visible/>\n </x:ClientData>\n</v:shape>')
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    vml_name = next(n for n in parts if n.endswith(".vml"))
+    vml = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+           'xmlns:x="urn:schemas-microsoft-com:office:excel">' + box
+           + tostring(_shape_factory(4, 2, 79, 144)).decode() + "</xml>")  # openpyxl's box for C5
+    parts[vml_name] = vml.encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    cells = model["sheets"][0]["cells"]
+    shape = cells["B2"]["comment"]["shape"]
+    assert "visibility:visible" in shape and "<x:Visible/>" in shape and "_x0000_s2049" not in shape
+    assert "shape" not in cells["C5"]["comment"]  # what openpyxl writes anyway
+    assert roundtrip_diff(model) == []
+
+    # Moved to another cell: the box follows it.
+    cells["D7"] = cells.pop("B2")
+    import_model(model, tmp_path / "moved.xlsx")
+    with zipfile.ZipFile(tmp_path / "moved.xlsx") as archive:
+        written = next(archive.read(n) for n in archive.namelist() if n.endswith(".vml")).decode()
+    assert re.search(r"<v:shape id=\"_x0000_s\d+\" type=\"#_x0000_t202\" style='position:absolute;\n "
+                     r"margin-left:120pt;.*<x:Row>6</x:Row>\n  <x:Column>3</x:Column>\n  <x:Visible/>", written, re.S)
+    assert export_model(tmp_path / "moved.xlsx")["sheets"][0]["cells"]["D7"]["comment"]["shape"] == shape.replace(
+        "<x:Row>1<", "<x:Row>6<").replace("<x:Column>1<", "<x:Column>3<")

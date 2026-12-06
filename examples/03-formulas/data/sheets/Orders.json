@@ -43,7 +43,8 @@
             "text": "VAT is added in the summary",
             "font": {"rFont": "Tahoma", "sz": 9.0, "i": true, "color": {"indexed": 81}}
           }
-        ]
+        ],
+        "shape": "<v:shape type=\"#_x0000_t202\" style=\"position:absolute;margin-left:261pt;margin-top:1.5pt;width:180pt;height:66pt;z-index:1;visibility:visible\" fillcolor=\"#e2efda\" o:insetmode=\"auto\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><v:fill color2=\"#e2efda\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"></div></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>4, 15, 0, 2, 7, 15, 4, 8</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>0</x:Row><x:Column>3</x:Column><x:Visible/></x:ClientData></v:shape>"
       }
     },
     "E1": {"v": "Category", "t": "s", "s": 1},
