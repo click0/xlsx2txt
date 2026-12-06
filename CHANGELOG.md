@@ -85,6 +85,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   `colorId`...). Examples 01 and 06 have a scrolled sheet with frozen panes,
   a selected cell, red gridlines and a split window; found on 19 sheets with
   scrolled frozen panes and 8 split windows in the test files.
+- Sheet properties (`<sheetPr>`) were dropped: the sheet's VBA code name,
+  "summary rows below detail" and "summary columns right of detail" turned
+  off (openpyxl wrote them back on, so the outline buttons moved to the
+  other side of each group), automatic page breaks hidden, conditional
+  formats not calculated, the sheet marked as filtered. They are now kept
+  as `properties` in the sheet file. Example 01's group has its summary row
+  above it, example 06's sheet has a code name; found on 171 test files.
 
 ## [0.9.7] - 2026-12-05
 

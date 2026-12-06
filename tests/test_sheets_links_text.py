@@ -401,3 +401,36 @@ def test_sheet_view_panes_and_selection(tmp_path):
     assert view.selection[0].activeCell == "C9"
     view = restored["Split"].sheet_view
     assert (view.pane.xSplit, view.pane.state, view.colorId, view.topLeftCell) == (2400, "split", 10, "B3")
+
+
+def test_sheet_properties(tmp_path):
+    """The sheet's VBA code name, summary rows above their group, hidden page
+    breaks and switched-off conditional formats were dropped (openpyxl wrote
+    summaryBelow="1" back)."""
+    import re
+    import zipfile
+
+    path = tmp_path / "props.xlsx"
+    wb = Workbook()
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    xml = parts["xl/worksheets/sheet1.xml"].decode()
+    xml = re.sub(r"<sheetPr>.*?</sheetPr>", '<sheetPr codeName="Tabelle1" enableFormatConditionsCalculation="0" '
+                 'filterMode="1"><outlinePr summaryBelow="0" summaryRight="0"/><pageSetUpPr autoPageBreaks="0"/>'
+                 '</sheetPr>', xml, flags=re.S)
+    parts["xl/worksheets/sheet1.xml"] = xml.encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    assert model["sheets"][0]["properties"] == {
+        "codeName": "Tabelle1", "enableFormatConditionsCalculation": False, "filterMode": True,
+        "summaryBelow": False, "summaryRight": False, "autoPageBreaks": False}
+    assert roundtrip_diff(model) == []
+    export_xlsx(path, tmp_path / "out")
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    props = load_workbook(tmp_path / "again.xlsx").active.sheet_properties
+    assert (props.codeName, props.outlinePr.summaryBelow, props.outlinePr.summaryRight,
+            props.pageSetUpPr.autoPageBreaks) == ("Tabelle1", False, False, False)

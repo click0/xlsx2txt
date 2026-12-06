@@ -67,6 +67,13 @@ SHEET_VIEW_ATTRS = [
     "topLeftCell", "zoomScaleNormal", "zoomScalePageLayoutView", "zoomScaleSheetLayoutView",
     "defaultGridColor", "colorId", "windowProtection", "showRuler", "showWhiteSpace", "workbookViewId",
 ]
+# <sheetPr> and its <outlinePr>, <pageSetUpPr> (tabColor and fitToPage are kept on their own).
+SHEET_PROPERTY_ATTRS = [
+    "codeName", "enableFormatConditionsCalculation", "filterMode", "published",
+    "syncHorizontal", "syncVertical", "syncRef", "transitionEvaluation", "transitionEntry",
+]
+OUTLINE_ATTRS = ["summaryBelow", "summaryRight", "applyStyles", "showOutlineSymbols"]
+OUTLINE_DEFAULTS = {"summaryBelow": True, "summaryRight": True}
 PANE_ATTRS = ["xSplit", "ySplit", "topLeftCell", "activePane", "state"]
 SELECTION_ATTRS = ["pane", "activeCell", "activeCellId", "sqref"]
 PAGE_SETUP_ATTRS = [
@@ -302,6 +309,17 @@ def _export_header_footer(ws) -> dict[str, Any]:
     return result
 
 
+def _export_sheet_properties(props) -> dict[str, Any]:
+    """The sheet's VBA code name, where outline summary rows and columns go
+    (below or above the details, right or left), whether page breaks are
+    shown, conditional formats calculated, the sheet filtered..."""
+    data = pick_attrs(props, SHEET_PROPERTY_ATTRS)
+    data.update(pick_attrs(props.outlinePr, OUTLINE_ATTRS, OUTLINE_DEFAULTS))
+    if props.pageSetUpPr is not None and props.pageSetUpPr.autoPageBreaks is not None:
+        data["autoPageBreaks"] = props.pageSetUpPr.autoPageBreaks
+    return data
+
+
 @functools.lru_cache
 def _openpyxl_view(freeze: str | None):
     """The sheet view openpyxl writes for panes frozen at ``freeze``, as read
@@ -355,6 +373,10 @@ def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, An
     tab_color = color_to_json(ws.sheet_properties.tabColor)
     if tab_color is not None:
         sheet["tabColor"] = tab_color
+
+    properties = _export_sheet_properties(ws.sheet_properties)
+    if properties:
+        sheet["properties"] = properties
 
     view = _export_sheet_view(ws.sheet_view)
     if view:

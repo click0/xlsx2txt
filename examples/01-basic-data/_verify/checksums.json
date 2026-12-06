@@ -1,7 +1,7 @@
 {
   "algorithm": "sha256",
   "files": {
-    "data/sheets/Sales.json": "aa8e96fee34ca4778dab48053ca6160444be461d8c28db2f1882e8ebcfd3474f",
+    "data/sheets/Sales.json": "d2757a4c7e0ce1fd2a348b2058c1c8c791569ef61b9ce187e9f7d2f9269023ac",
     "data/sheets/Values.json": "027ee3f9fd477b78df8f5e4a18443c2227a166a895ac6b1346db40d09aacca09",
     "data/sheets/_index.json": "692542bac381a57bd5eed0e94f5e1cd219ec0d6d6a00d5783852b9812179c5ce",
     "data/styles/alignments.json": "406f2dc7b91cdf085237297623802dd6dd7b3ebe9544e52f202455e28ef47a8a",
