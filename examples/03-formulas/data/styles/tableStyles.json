@@ -1,0 +1,36 @@
+{
+  "defaultTableStyle": "TableStyleMedium2",
+  "styles": [
+    {
+      "name": "Budget",
+      "pivot": false,
+      "elements": [
+        {
+          "type": "wholeTable",
+          "dxf": {
+            "border": {
+              "top": {"style": "thin", "color": "FF305496"},
+              "bottom": {"style": "thin", "color": "FF305496"}
+            }
+          }
+        },
+        {
+          "type": "headerRow",
+          "dxf": {
+            "font": {"bold": true, "color": "FFFFFFFF"},
+            "fill": {"patternType": "solid", "bgColor": "FF305496"}
+          }
+        },
+        {
+          "type": "totalRow",
+          "dxf": {"font": {"bold": true}, "border": {"top": {"style": "double"}}}
+        },
+        {
+          "type": "firstRowStripe",
+          "size": 1,
+          "dxf": {"fill": {"patternType": "solid", "bgColor": "FFDDEBF7"}}
+        }
+      ]
+    }
+  ]
+}

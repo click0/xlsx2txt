@@ -6,6 +6,15 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- Custom table styles (Format as Table → New Table Style) were dropped
+  without a warning, so a table using one lost its look, and the workbook's
+  default style for new tables and pivot tables went back to openpyxl's.
+  They are now kept in `data/styles/tableStyles.json`, each element of a
+  custom style with its formatting; `cat` lists the custom styles and
+  `diff` compares them. Example 03's budget table has a custom style; checked
+  on the 19 test files with custom table styles (Apache POI, ClosedXML).
+
 ### Added
 - Checkboxes in cells (Excel 2024: Insert → Checkbox). A checkbox is a cell
   format with an extension (`<xf><extLst>`) pointing to

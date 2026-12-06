@@ -67,6 +67,7 @@ from openpyxl.styles import (
 )
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.numbers import NumberFormat
+from openpyxl.styles.table import TableStyle, TableStyleElement, TableStyleList
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.workbook.protection import WorkbookProtection
 from openpyxl.workbook.external_link.external import (
@@ -344,7 +345,8 @@ def formulas() -> Workbook:
     """Formulas of many kinds: arithmetic, lookups, conditional sums, text and
     date functions, cross-sheet and 3D references, an array formula, named
     ranges and constants (workbook and sheet scope), tables with totals and
-    structured references, a hidden sheet, comments and hyperlinks."""
+    structured references, a custom table style, a hidden sheet, comments and
+    hyperlinks."""
     wb = _new_workbook("Formulas")
     ws = wb.active
     ws.title = "Orders"
@@ -426,7 +428,7 @@ def formulas() -> Workbook:
     budget["C7"] = "=SUBTOTAL(109,BudgetTable[Actual])"
     budget["D7"] = "=SUBTOTAL(109,BudgetTable[Delta])"
     totals = Table(displayName="BudgetTable", ref="A3:D7", totalsRowCount=1)
-    totals.tableStyleInfo = TableStyleInfo(name="TableStyleLight9", showRowStripes=True)
+    totals.tableStyleInfo = TableStyleInfo(name="Budget", showRowStripes=True)
     totals._initialise_columns()
     for column, name, function in zip(totals.tableColumns, _header_row, (None, "sum", "sum", "sum")):
         column.name = name  # column names must match the header cells
@@ -435,6 +437,22 @@ def formulas() -> Workbook:
         else:
             column.totalsRowLabel = "Total"
     budget.add_table(totals)
+    # A custom table style (Home → Format as Table → New Table Style) and
+    # Excel's default for new tables.
+    line = Side(style="thin", color="FF305496")
+
+    def element(kind, dxf, size=None):
+        return TableStyleElement(type=kind, size=size, dxfId=wb._differential_styles.add(dxf))
+
+    budget_style = [
+        element("wholeTable", DifferentialStyle(border=Border(top=line, bottom=line))),
+        element("headerRow", DifferentialStyle(font=Font(bold=True, color="FFFFFFFF"),
+                                               fill=PatternFill("solid", bgColor="FF305496"))),
+        element("totalRow", DifferentialStyle(font=Font(bold=True), border=Border(top=Side(style="double")))),
+        element("firstRowStripe", DifferentialStyle(fill=PatternFill("solid", bgColor="FFDDEBF7")), size=1),
+    ]
+    wb._table_styles = TableStyleList(defaultTableStyle="TableStyleMedium2", tableStyle=[
+        TableStyle(name="Budget", pivot=False, count=len(budget_style), tableStyleElement=budget_style)])
 
     settings = wb.create_sheet("Settings")
     settings["A1"] = "VAT"

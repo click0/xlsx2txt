@@ -39,7 +39,14 @@ from xlsx2txt.package import (
 )
 from xlsx2txt.pivots import export_pivots
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name
-from xlsx2txt.styles import StyleTable, color_to_json, dxf_to_json, referenced_dxfs, rich_text_to_json
+from xlsx2txt.styles import (
+    StyleTable,
+    color_to_json,
+    dxf_to_json,
+    referenced_dxfs,
+    rich_text_to_json,
+    table_styles_to_json,
+)
 from xlsx2txt.vba import extract_vba_sources
 
 FORMAT_NAME = "xlsx2txt"
@@ -754,10 +761,14 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "warnings": warnings,
     }
 
+    style_table = styles.to_json()
+    table_styles = table_styles_to_json(wb._table_styles, wb._differential_styles)
+    if table_styles:
+        style_table["tableStyles"] = table_styles
     return {
         "manifest": manifest,
         "workbook": workbook,
-        "styles": styles.to_json(),
+        "styles": style_table,
         "sheets": sheets,
         "theme": theme,
         "vba": vba,

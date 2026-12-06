@@ -217,3 +217,43 @@ def test_chartsheet_settings(tmp_path):
         assert re.search(r'<drawing r:id="rId\d+" ?/><legacyDrawingHF r:id="rId\d+"/></chartsheet>', written)
         assert b"DEVMODE" in [archive.read(n) for n in archive.namelist() if n.startswith("xl/printerSettings/")]
         assert load_workbook(tmp_path / "out.xlsx")["Pie"].sheetViews.sheetView[0].zoomScale == 80
+
+
+def test_custom_table_styles(tmp_path):
+    """openpyxl writes the default table styles: a workbook's custom table
+    styles (and its default style for new tables) were dropped."""
+    from openpyxl.styles import Font
+    from openpyxl.styles.differential import DifferentialStyle
+    from openpyxl.styles.table import TableStyle, TableStyleElement, TableStyleList
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+
+    path = tmp_path / "styled.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Name", "Value"])
+    ws.append(["a", 1])
+    table = Table(displayName="Data", ref="A1:B2")
+    table.tableStyleInfo = TableStyleInfo(name="Mine", showRowStripes=True)
+    ws.add_table(table)
+    wb._differential_styles.add(DifferentialStyle(font=Font(italic=True)))  # used by nothing
+    bold = wb._differential_styles.add(DifferentialStyle(font=Font(bold=True)))
+    wb._table_styles = TableStyleList(defaultTableStyle="TableStyleMedium2", tableStyle=[
+        TableStyle(name="Mine", pivot=False, count=2, tableStyleElement=[
+            TableStyleElement(type="headerRow", dxfId=bold), TableStyleElement(type="firstRowStripe", size=2)])])
+    wb.save(path)
+
+    model = export_model(path)
+    assert model["styles"]["tableStyles"] == {"defaultTableStyle": "TableStyleMedium2", "styles": [
+        {"name": "Mine", "pivot": False, "elements": [
+            {"type": "headerRow", "dxf": {"font": {"bold": True}}}, {"type": "firstRowStripe", "size": 2}]}]}
+    assert "table style Mine: headerRow, firstRowStripe" in render_text(model)
+    assert roundtrip_diff(model) == []
+
+    out = tmp_path / "out"
+    export_xlsx(path, out)
+    assert (out / "data" / "styles" / "tableStyles.json").exists()
+    import_dir(out, tmp_path / "again.xlsx")
+    styles = load_workbook(tmp_path / "again.xlsx")._table_styles
+    assert styles.defaultTableStyle == "TableStyleMedium2"
+    (mine,) = styles.tableStyle
+    assert [(e.type, e.size) for e in mine.tableStyleElement] == [("headerRow", None), ("firstRowStripe", 2)]

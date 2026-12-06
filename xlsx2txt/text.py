@@ -121,6 +121,9 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
         lines.append(f"external link [{index}] -> {link['target']}")
     for fragment in workbook.get("xmlElements", []):
         lines.append(f"workbook element <{local_name(fragment)}>")
+    for style in (model["styles"].get("tableStyles") or {}).get("styles", []):
+        parts = ", ".join(element["type"] for element in style.get("elements", []))
+        lines.append(f"table style {style['name']}: {parts}")
     if lines:
         lines.append("")
 
