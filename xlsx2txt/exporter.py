@@ -46,6 +46,7 @@ from xlsx2txt.openpyxl_fixes import stylesheet_extensions
 from xlsx2txt.styles import (
     StyleTable,
     color_to_json,
+    colors_to_json,
     dxf_to_json,
     referenced_dxfs,
     rich_text_to_json,
@@ -887,14 +888,19 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
 
     style_table = styles.to_json()
     table_styles = table_styles_to_json(wb._table_styles, wb._differential_styles) or {}
+    styles_xml = None
     with zipfile.ZipFile(path) as archive:
         if "xl/styles.xml" in archive.namelist():
+            styles_xml = archive.read("xl/styles.xml").decode("utf-8")
             # Custom slicer and timeline styles: the extensions of the styles part.
-            ext_list = stylesheet_extensions(archive.read("xl/styles.xml").decode("utf-8"))
+            ext_list = stylesheet_extensions(styles_xml)
             if ext_list:
                 table_styles["extLst"] = ext_list
     if table_styles:
         style_table["tableStyles"] = table_styles
+    colors = colors_to_json(wb._colors, styles_xml)
+    if colors:
+        style_table["colors"] = colors
     return {
         "manifest": manifest,
         "workbook": workbook,

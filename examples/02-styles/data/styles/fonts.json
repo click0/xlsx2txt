@@ -8,5 +8,6 @@
   {"underline": "double"},
   {"vertAlign": "subscript"},
   {"bold": true, "color": {"theme": 4, "tint": -0.25}},
-  {"size": 12.0, "outline": true, "shadow": true}
+  {"size": 12.0, "outline": true, "shadow": true},
+  {"bold": true, "color": {"indexed": 18}}
 ]

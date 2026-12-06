@@ -610,3 +610,45 @@ def test_cells_mapped_to_xml(tmp_path):
         assert archive.read("xl/tables/tableSingleCells1.xml").decode() == cells
         assert b"tableSingleCells1.xml" in archive.read("xl/worksheets/_rels/sheet1.xml.rels")
         assert b"tableSingleCells+xml" in archive.read("[Content_Types].xml")
+
+
+def test_color_palette(tmp_path):
+    """A workbook's own palette was replaced by openpyxl's, so indexed colors
+    changed; the colors used last in the color pickers were dropped."""
+    import re
+    import zipfile
+
+    from openpyxl.styles import Font
+    from openpyxl.styles.colors import COLOR_INDEX, Color
+
+    path = tmp_path / "palette.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = "teal"
+    wb.active["A1"].font = Font(color=Color(indexed=12))
+    wb._colors = list(COLOR_INDEX[:64])
+    wb._colors[12] = "00008080"
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["xl/styles.xml"] = parts["xl/styles.xml"].replace(
+        b"</indexedColors>", b'</indexedColors><mruColors><color rgb="FF00B050"/><color theme="4"/></mruColors>')
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    colors = model["styles"]["colors"]
+    assert colors["indexed"][12] == "00008080" and len(colors["indexed"]) == 64
+    assert colors["recent"] == ["FF00B050", {"theme": 4}]
+    assert roundtrip_diff(model) == []
+    export_xlsx(path, tmp_path / "out")
+    assert (tmp_path / "out" / "data" / "styles" / "colors.json").exists()
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    assert load_workbook(tmp_path / "again.xlsx")._colors[12] == "00008080"
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        styles = archive.read("xl/styles.xml").decode()
+    assert re.search(r'<mruColors><color rgb="FF00B050" ?/><color theme="4" ?/></mruColors>', styles)
+
+    plain = tmp_path / "plain.xlsx"
+    Workbook().save(plain)
+    assert "colors" not in export_model(plain)["styles"]  # openpyxl's palette

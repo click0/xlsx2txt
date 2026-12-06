@@ -34,5 +34,6 @@
   {"font": 1, "fill": 1, "border": 4, "alignment": 0, "protection": 0, "numFmt": "General"},
   {"font": 1, "fill": 1, "border": 1, "alignment": 5, "protection": 0, "numFmt": "General"},
   {"font": 1, "fill": 1, "border": 1, "alignment": 6, "protection": 0, "numFmt": "General"},
-  {"font": 1, "fill": 1, "border": 1, "alignment": 7, "protection": 0, "numFmt": "General"}
+  {"font": 1, "fill": 1, "border": 1, "alignment": 7, "protection": 0, "numFmt": "General"},
+  {"font": 10, "fill": 1, "border": 1, "alignment": 0, "protection": 0, "numFmt": "General"}
 ]
