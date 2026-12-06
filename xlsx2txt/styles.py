@@ -274,6 +274,66 @@ def dxf_from_json(data: dict[str, Any] | None) -> DifferentialStyle | None:
 
 
 # ---------------------------------------------------------------------------
+# Table styles (styles.xml <tableStyles>): the default table and pivot table
+# styles and custom styles, whose elements refer to differential formats
+# ---------------------------------------------------------------------------
+
+# What openpyxl writes for a workbook without table styles of its own.
+DEFAULT_TABLE_STYLES = {"defaultTableStyle": "TableStyleMedium9", "defaultPivotStyle": "PivotStyleLight16"}
+
+
+def table_styles_to_json(table_styles, differential_styles) -> dict[str, Any] | None:
+    """``{"defaultTableStyle", "defaultPivotStyle", "styles": [{"name",
+    "pivot", "table", "elements": [{"type", "size", "dxf"}]}]}`` without
+    what openpyxl writes anyway; None when nothing is left."""
+    if table_styles is None:
+        return None
+    result: dict[str, Any] = {}
+    for key, default in DEFAULT_TABLE_STYLES.items():
+        if getattr(table_styles, key) != default:
+            result[key] = getattr(table_styles, key)
+    custom = []
+    for style in table_styles.tableStyle or []:
+        entry: dict[str, Any] = {"name": style.name}
+        for flag in ("pivot", "table"):
+            if getattr(style, flag) is not None:
+                entry[flag] = getattr(style, flag)
+        elements = []
+        for element in style.tableStyleElement or []:
+            item: dict[str, Any] = {"type": element.type}
+            if element.size is not None:
+                item["size"] = element.size
+            if element.dxfId is not None and element.dxfId < len(differential_styles.styles):
+                item["dxf"] = dxf_to_json(differential_styles[element.dxfId]) or {}
+            elements.append(item)
+        entry["elements"] = elements
+        custom.append(entry)
+    if custom:
+        result["styles"] = custom
+    return result or None
+
+
+def table_styles_from_json(data: dict[str, Any] | None, wb) -> None:
+    """Set a workbook's table styles (the differential formats are added to it)."""
+    if not data:
+        return
+    from openpyxl.styles.table import TableStyle, TableStyleElement, TableStyleList
+
+    styles = []
+    for entry in data.get("styles") or []:
+        elements = [TableStyleElement(type=item["type"], size=item.get("size"),
+                                      dxfId=wb._differential_styles.add(dxf_from_json(item["dxf"]))
+                                      if "dxf" in item else None)
+                    for item in entry.get("elements") or []]
+        styles.append(TableStyle(name=entry["name"], pivot=entry.get("pivot"), table=entry.get("table"),
+                                 count=len(elements), tableStyleElement=elements))
+    wb._table_styles = TableStyleList(
+        defaultTableStyle=data.get("defaultTableStyle", DEFAULT_TABLE_STYLES["defaultTableStyle"]),
+        defaultPivotStyle=data.get("defaultPivotStyle", DEFAULT_TABLE_STYLES["defaultPivotStyle"]),
+        tableStyle=styles)
+
+
+# ---------------------------------------------------------------------------
 # Style table
 # ---------------------------------------------------------------------------
 

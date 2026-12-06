@@ -50,6 +50,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   openpyxl writes; the printer settings, background and header/footer
   pictures as for worksheets. Example 04's chart sheet has its own tab
   color, zoom, page setup and footer; found on XlsxWriter's test files.
+- Custom table styles (Format as Table → New Table Style) were dropped
+  without a warning, so a table using one lost its look, and the workbook's
+  default style for new tables and pivot tables went back to openpyxl's.
+  They are now kept in `data/styles/tableStyles.json`, each element of a
+  custom style with its formatting; `cat` lists the custom styles and
+  `diff` compares them. Example 03's budget table has a custom style; checked
+  on the 19 test files with custom table styles (Apache POI, ClosedXML).
 
 ## [0.9.7] - 2026-12-05
 

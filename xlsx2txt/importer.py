@@ -46,6 +46,7 @@ from xlsx2txt.styles import (
     fill_from_json,
     font_from_json,
     renumber_dxfs,
+    table_styles_from_json,
 )
 
 EXTERNAL_LINK_PATH = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
@@ -304,6 +305,7 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
 
     styles = model["styles"]
     _apply_default_style(wb, styles)
+    table_styles_from_json(styles.get("tableStyles"), wb)
     applier = StyleApplier(styles)
     applier.register_named(wb)
     pivots = PivotBuilder(model.get("pivots") or {})

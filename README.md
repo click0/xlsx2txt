@@ -28,6 +28,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Freeze panes, tab colors, hidden sheets | ✅ |
 | Auto filter, print settings (area, titles, headers/footers, page breaks), sheet and workbook protection | ✅ |
 | Named styles (the cell styles gallery, incl. localized "Normal") | ✅ (`data/styles/namedStyles.json`) |
+| Custom table styles, the default style for new tables and pivot tables | ✅ (`data/styles/tableStyles.json`; `cat` lists the custom ones) |
 | Tables (ListObjects) | ✅ |
 | Conditional formatting | ✅ |
 | Data validation | ✅ |
@@ -138,7 +139,8 @@ report/
 │   │   ├── alignments.json
 │   │   ├── protections.json
 │   │   ├── cellStyles.json # Combinations referenced by cells ("s")
-│   │   └── namedStyles.json # Named styles other than the default (optional)
+│   │   ├── namedStyles.json # Named styles other than the default (optional)
+│   │   └── tableStyles.json # Default and custom table styles (optional)
 │   ├── theme/theme1.xml    # Workbook theme (theme colors)
 │   ├── media/              # Images, named by content hash
 │   ├── charts/             # Chart styles, colors, themes, shapes, embedded data
