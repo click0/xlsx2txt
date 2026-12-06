@@ -48,6 +48,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Threaded comments (Excel 365 conversations) | ✅ (`threadedComments` in the sheet file, authors in `workbook.json`) |
 | Dynamic array formulas (FILTER, SORT, UNIQUE…) | ✅ (`cm` on the cell, `data/metadata.xml`) |
 | Pictures in cells (Place in Cell), rich data types | ✅ (`vm` on the cell, `data/richData/`, pictures in `data/media/`) |
+| Workbook options (VBA code name, theme version, updating links, keeping a backup…) and workbook windows (position, size, hidden window, sheet tabs, tab bar width) | ✅ (`settings` and `views` in `workbook.json`) |
 | Other sheet and workbook settings openpyxl drops: switched-off error checks, ranges with their own password, custom views, sort state, "open as read-only" recommended… | ✅ (`xmlElements` in the sheet file and `workbook.json`) |
 | Pivot tables | ✅ (definition and cache as indented XML in `data/pivots/`) |
 | Slicers and timelines | ✅ (`extensions` of the sheet and `workbook.json`, their parts in `data/extensions/`) |
@@ -128,7 +129,7 @@ print(diff_models(load_model("report.xlsx"), load_model("report_new.xlsx")))
 report/
 ├── manifest.json           # Format version, source file, warnings
 ├── data/
-│   ├── workbook.json       # Properties, sheet order, defined names, epoch, comment authors
+│   ├── workbook.json       # Properties, sheet order, defined names, epoch, options, windows, comment authors
 │   ├── sheets/
 │   │   ├── _index.json     # Sheet name -> file name
 │   │   └── Sheet1.json     # Cells, formulas, dimensions, merges, rules

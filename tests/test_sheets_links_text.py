@@ -300,3 +300,53 @@ def test_custom_slicer_styles(tmp_path):
         with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
             written = archive.read("xl/styles.xml").decode()
         assert re.search(r"</colors>" + re.escape(expected) + "</styleSheet>$", written)
+
+
+def test_workbook_settings_and_windows(tmp_path):
+    """openpyxl wrote only the VBA code name and the date system of
+    ``<workbookPr>``, and xlsx2txt dropped the code name and the workbook
+    windows (position, size, hidden window, tab bar)."""
+    import re
+    import zipfile
+
+    path = tmp_path / "settings.xlsx"
+    wb = Workbook()
+    wb.active.title = "One"
+    wb.create_sheet("Two")
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    xml = parts["xl/workbook.xml"].decode()
+    xml = re.sub(r"<workbookPr\b[^>]*>", '<workbookPr codeName="DieseArbeitsmappe" filterPrivacy="1" '
+                 'updateLinks="never" defaultThemeVersion="124226"/>', xml)
+    xml = re.sub(r"<bookViews>.*</bookViews>", '<bookViews><workbookView xWindow="120" yWindow="45" '
+                 'windowWidth="19200" windowHeight="9000" tabRatio="750" activeTab="1"/><workbookView '
+                 'visibility="hidden" showSheetTabs="0" xWindow="300" yWindow="200" windowWidth="8000" '
+                 'windowHeight="4000" firstSheet="1" activeTab="1"/></bookViews>', xml)
+    parts["xl/workbook.xml"] = xml.encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    workbook = model["workbook"]
+    assert workbook["settings"] == {"filterPrivacy": True, "updateLinks": "never", "codeName": "DieseArbeitsmappe",
+                                    "defaultThemeVersion": 124226}
+    assert workbook["activeSheet"] == 1
+    assert workbook["views"] == [
+        {"xWindow": 120, "yWindow": 45, "windowWidth": 19200, "windowHeight": 9000, "tabRatio": 750},
+        {"visibility": "hidden", "showSheetTabs": False, "xWindow": 300, "yWindow": 200, "windowWidth": 8000,
+         "windowHeight": 4000, "firstSheet": 1, "activeTab": 1}]
+    assert roundtrip_diff(model) == []
+
+    again = tmp_path / "again.xlsx"
+    export_xlsx(path, tmp_path / "out")
+    import_dir(tmp_path / "out", again)
+    restored = load_workbook(again)
+    assert restored.code_name == "DieseArbeitsmappe"
+    assert [(v.visibility, v.windowWidth, v.tabRatio) for v in restored.views] == [
+        ("visible", 19200, 750), ("hidden", 8000, 600)]
+    with zipfile.ZipFile(again) as archive:
+        written = archive.read("xl/workbook.xml").decode()
+    assert re.search(r'<workbookPr filterPrivacy="1" updateLinks="never" codeName="DieseArbeitsmappe" '
+                     r'defaultThemeVersion="124226"\s*/>', written)

@@ -29,11 +29,16 @@ a cell format whose extension points into ``xl/featurePropertyBag``. They
 are kept as XML fragments (``ExtStyleArray``, ``ExtDifferentialStyle``) and
 written back byte for byte: openpyxl writes a placeholder that
 ``package.patch_package`` replaces with the fragment.
+
+openpyxl also writes only the code name and the date system of the workbook
+options (``<workbookPr>``): the others are written from
+``wb.workbook_properties`` when the importer sets it.
 """
 
 import html
 import re
 import warnings
+from copy import copy
 
 from openpyxl.descriptors.base import Integer, NoneSet
 from openpyxl.descriptors.sequence import NestedSequence, Sequence
@@ -51,6 +56,7 @@ from openpyxl.utils.cell import absolute_coordinate, get_column_letter, quote_sh
 from openpyxl.worksheet.cell_range import CellRange
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
 from openpyxl.utils.indexed_list import IndexedList
+from openpyxl.workbook._writer import WorkbookWriter
 from openpyxl.xml.functions import Element, SubElement
 
 from xlsx2txt.xmlfrag import local_name, self_contained, split_children
@@ -338,6 +344,21 @@ def _has_style(self) -> bool:
     return self._style is not None and (any(self._style) or bool(getattr(self._style, "extLst", None)))
 
 
+def _write_workbook_properties(self) -> None:
+    """Write the workbook's options as they were read (``wb.workbook_properties``,
+    set by the importer) instead of only the code name and the date system."""
+    _write_properties(self)
+    kept = getattr(self.wb, "workbook_properties", None)
+    if kept is not None:
+        props = copy(kept)
+        props.codeName = self.package.workbookPr.codeName
+        props.date1904 = self.package.workbookPr.date1904
+        self.package.workbookPr = props
+
+
+_write_properties = WorkbookWriter.write_properties
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -355,3 +376,4 @@ _excel_reader.apply_stylesheet = _apply_stylesheet_with_extensions
 CellStyle.from_array = classmethod(_from_array)
 StyleableObject.__init__ = _styleable
 StyleableObject.has_style = property(_has_style)
+WorkbookWriter.write_properties = _write_workbook_properties

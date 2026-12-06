@@ -69,7 +69,9 @@ from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.numbers import NumberFormat
 from openpyxl.styles.table import TableStyle, TableStyleElement, TableStyleList
 from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.workbook.protection import WorkbookProtection
+from openpyxl.workbook.views import BookView
 from openpyxl.workbook.external_link.external import (
     ExternalBook,
     ExternalCell,
@@ -872,7 +874,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     from another workbook, a sheet background picture, a logo in the page
     header, "open as read-only" recommended, a web query (data
     connection, query table, custom XML part), an Office add-in in a task
-    pane and a ribbon tab."""
+    pane, a ribbon tab, workbook options (update links, keep a backup) and
+    the window's position, size and tab bar width."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"
@@ -903,6 +906,11 @@ def workbook_features() -> tuple[Workbook, dict]:
     wb.properties.category = "Reports"
     wb.properties.description = "Shows workbook-level features of xlsx2txt"
     wb.security = WorkbookProtection(lockStructure=True)
+    import xlsx2txt.openpyxl_fixes  # noqa: F401  (writes wb.workbook_properties)
+    # Workbook options and the window.
+    wb.workbook_properties = WorkbookProperties(defaultThemeVersion=166925, filterPrivacy=True,
+                                                updateLinks="always", backupFile=True)
+    wb.views = [BookView(xWindow=240, yWindow=120, windowWidth=21600, windowHeight=11400, tabRatio=750)]
 
     for row in range(5, 45):
         ws.cell(row, 1, f"Line {row - 4}")

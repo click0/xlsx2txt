@@ -63,6 +63,15 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   table styles above). The extensions are now kept as they are in
   `tableStyles.json` (`extLst`) when they hold more than the defaults Excel
   writes in every file. Example 07's slicer has a custom style.
+- Workbook options (`<workbookPr>`) other than the 1904 date system were
+  dropped: the VBA code name of the workbook (`ThisWorkbook`), the theme
+  version, "update links", "keep a backup", "remove personal information",
+  picture compression… openpyxl writes only the code name, and xlsx2txt did
+  not export it. So were the workbook windows (`<bookViews>`): their
+  position and size, a hidden window, hidden sheet tabs or scroll bars, the
+  width of the tab bar. They are now kept as `settings` and `views` in
+  `workbook.json`. Example 06 has its own options and window; found on most
+  test files (Apache POI, ClosedXML, LibreOffice).
 
 ## [0.9.7] - 2026-12-05
 

@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 from openpyxl.cell.cell import Cell as OpenpyxlCell, MergedCell
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.packaging.core import DocumentProperties
+from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.xml.functions import tostring
@@ -91,6 +92,12 @@ PROPERTY_ATTRS = [
     "contentStatus", "created", "modified", "lastPrinted",
 ]
 CALC_ATTRS = ["calcMode", "fullCalcOnLoad", "iterate", "iterateCount", "iterateDelta", "refMode"]
+# Workbook windows: the values openpyxl writes when a file has none.
+BOOK_VIEW_DEFAULTS = {
+    "visibility": "visible", "minimized": False, "showHorizontalScroll": True, "showVerticalScroll": True,
+    "showSheetTabs": True, "xWindow": None, "yWindow": None, "windowWidth": None, "windowHeight": None,
+    "tabRatio": 600, "firstSheet": 0, "activeTab": 0, "autoFilterDateGrouping": True,
+}
 
 
 def pick_attrs(obj: Any, names: list[str], skip_defaults: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -412,6 +419,32 @@ def _export_defined_names(names) -> list[dict[str, Any]]:
         data.update((k, v) for k, v in pick_attrs(dn, DEFINED_NAME_ATTRS).items() if v is not False)
         result.append(data)
     return result
+
+
+def _export_workbook_settings(path) -> dict[str, Any]:
+    """The workbook's options (``<workbookPr>``) as written in the file: the
+    VBA code name, the theme version, whether to update links, compress
+    pictures, keep a backup... (openpyxl keeps only the code name and the
+    1904 date system, which is the ``epoch``)."""
+    with zipfile.ZipFile(path) as archive:
+        root = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+    element = next((child for child in root if child.tag.rsplit("}", 1)[-1] == "workbookPr"), None)
+    if element is None:
+        return {}
+    present = {name.rsplit("}", 1)[-1] for name in element.attrib}
+    return pick_attrs(WorkbookProperties.from_tree(element),
+                      [name for name in WorkbookProperties.__attrs__ if name in present and name != "date1904"])
+
+
+def _export_book_views(wb) -> list[dict[str, Any]]:
+    """The workbook windows: position and size, scroll bars, sheet tabs and
+    the width of the tab bar. The active sheet of the first window is the
+    workbook's ``activeSheet``."""
+    views = []
+    for index, view in enumerate(wb.views):
+        defaults = BOOK_VIEW_DEFAULTS if index else {**BOOK_VIEW_DEFAULTS, "activeTab": view.activeTab}
+        views.append(pick_attrs(view, list(BOOK_VIEW_DEFAULTS), defaults))
+    return views if any(views) else []
 
 
 def _export_custom_properties(wb) -> list[dict[str, Any]]:
@@ -740,6 +773,12 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     calc = pick_attrs(wb.calculation, CALC_ATTRS)
     if calc:
         workbook["calculation"] = calc
+    settings = _export_workbook_settings(path)
+    if settings:
+        workbook["settings"] = settings
+    views = _export_book_views(wb)
+    if views:
+        workbook["views"] = views
 
     theme = wb.loaded_theme
     if isinstance(theme, bytes):

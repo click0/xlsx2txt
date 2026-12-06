@@ -52,5 +52,7 @@
     }
   ],
   "protection": {"lockStructure": true},
-  "calculation": {"fullCalcOnLoad": true}
+  "calculation": {"fullCalcOnLoad": true},
+  "settings": {"filterPrivacy": true, "backupFile": true, "updateLinks": "always", "defaultThemeVersion": 166925},
+  "views": [{"xWindow": 240, "yWindow": 120, "windowWidth": 21600, "windowHeight": 11400, "tabRatio": 750}]
 }
