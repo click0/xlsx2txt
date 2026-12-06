@@ -190,7 +190,7 @@ def test_connections_query_tables_and_custom_xml(tmp_path):
                     and not n.endswith(".rels")}
     model = export_model(source)
     assert model["manifest"]["warnings"] == []
-    assert set(model["workbook"]["parts"]) == {"package", "workbook", "table:Rates"}
+    assert set(model["workbook"]["parts"]) == {"package", "workbook", "sheet:Contacts", "table:Rates"}
     restored, again = _roundtrip(model, tmp_path)
     with zipfile.ZipFile(restored) as archive:
         assert {n: archive.read(n) for n in original} == original  # byte for byte, same names

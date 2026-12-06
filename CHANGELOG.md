@@ -114,6 +114,11 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   the comment is moved to another cell, and is left out when it is the box
   openpyxl writes anyway. Example 03 has a comment always shown in a green
   box.
+- Cells mapped one by one to an XML map (Developer > Source: the part
+  `xl/tables/tableSingleCells`, linked from the sheet) were dropped without
+  a warning, while the map itself was kept. The part is now kept with its
+  sheet (`sheet:<name>` in the `parts` of `workbook.json`). Example 06 has an
+  XML map with two cells mapped to it; found on 15 test files (Apache POI).
 
 ## [0.9.7] - 2026-12-05
 

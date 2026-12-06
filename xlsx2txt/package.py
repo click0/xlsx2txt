@@ -1215,7 +1215,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _outline_levels(parts, sheet_paths, outline_levels or {})
     _table_ids(parts, table_ids or {})
     _set_sheet_ids(parts, sheet_ids or {})
-    _add_kept_parts(parts, kept_parts or {}, part_files or {})
+    _add_kept_parts(parts, kept_parts or {}, part_files or {}, sheet_paths)
     _add_root_relationships(parts, root_relationships or [])
     _add_linked_elements(parts, sheet_paths, linked_elements or {}, extension_parts or {})
     if pivot_caches:
@@ -1875,6 +1875,9 @@ PACKAGE_KEPT = {"thumbnail", "customXml", "webextensiontaskpanes", "classificati
 WORKBOOK_KEPT = {"connections", "customXml", "xmlMaps", "powerPivotData", "volatileDependencies",
                  "revisionHeaders", "usernames", "FeaturePropertyBag"}
 TABLE_KEPT = {"queryTable"}
+# Cells mapped one by one to an XML map (Developer > Source): the map is kept
+# with the workbook, the cells with their sheet.
+SHEET_KEPT = {"tableSingleCells"}
 _PART_STEM = re.compile(r"\d*(\.\w+)$")
 
 
@@ -1928,7 +1931,7 @@ def _keep_tree(archive: zipfile.ZipFile, names: set[str], rel: dict, store: dict
 
 def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[dict]], set[str]]:
     """Parts openpyxl drops that are kept as they are, by owner: ``"package"``,
-    ``"workbook"`` and ``"table:<name>"``; and the part names kept."""
+    ``"workbook"``, ``"sheet:<name>"`` and ``"table:<name>"``; and the part names kept."""
     result: dict[str, list[dict]] = {}
     kept: set[str] = set()
     with zipfile.ZipFile(path) as archive:
@@ -1939,6 +1942,9 @@ def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[di
         package_kept = PACKAGE_KEPT if "xl/vbaProject.bin" in names else PACKAGE_KEPT | {"extensibility"}
         owners = [("package", "_rels/.rels", "", package_kept),
                   ("workbook", "xl/_rels/workbook.xml.rels", "xl/workbook.xml", WORKBOOK_KEPT)]
+        for sheet_name, sheet_path in _sheet_paths(archive).items():
+            if sheet_path.startswith("xl/worksheets/"):
+                owners.append((f"sheet:{sheet_name}", get_rels_path(sheet_path), sheet_path, SHEET_KEPT))
         for table in sorted(n for n in names if re.fullmatch(r"xl/tables/table\d+\.xml", n)):
             root = re.search(r"<(?:\w+:)?table\b[^>]*>", archive.read(table).decode("utf-8", errors="replace"))
             name = re.search(r'\bdisplayName="([^"]*)"', root.group(0)) if root else None
@@ -2004,7 +2010,8 @@ def _add_root_relationships(parts, rels: list[dict]) -> None:
     parts["_rels/.rels"] = xml.encode("utf-8")
 
 
-def _add_kept_parts(parts, kept: dict[str, list[dict]], store: dict[str, bytes]) -> None:
+def _add_kept_parts(parts, kept: dict[str, list[dict]], store: dict[str, bytes],
+                    sheet_paths: dict[str, str]) -> None:
     written: dict[str, str] = {}
     tables = {}
     for part in [p for p in parts if re.fullmatch(r"xl/tables/table\d+\.xml", p)]:
@@ -2017,9 +2024,14 @@ def _add_kept_parts(parts, kept: dict[str, list[dict]], store: dict[str, bytes])
             owner_rels, base = "_rels/.rels", ""
         elif owner == "workbook":
             owner_rels, base = "xl/_rels/workbook.xml.rels", "xl/workbook.xml"
+        elif owner.startswith("sheet:") and owner[6:] in sheet_paths:
+            base = sheet_paths[owner[6:]]
+            owner_rels = get_rels_path(base)
         elif owner.startswith("table:") and owner[6:] in tables:
             base = tables[owner[6:]]
             owner_rels = get_rels_path(base)
+        elif owner.startswith("sheet:"):
+            raise ValueError(f"no sheet named {owner[6:]!r} for its parts")
         else:
             raise ValueError(f"no table named {owner[6:]!r} for its query table")
         for entry in entries:

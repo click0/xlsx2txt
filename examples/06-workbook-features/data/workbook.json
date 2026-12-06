@@ -27,7 +27,11 @@
         "rels": {
           "rId1": {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps", "file": "itemProps_2d818693ad337806.xml", "part": "customXml/itemProps1.xml", "contentType": "application/vnd.openxmlformats-officedocument.customXmlProperties+xml"}
         }
-      }
+      },
+      {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/xmlMaps", "file": "xmlMaps_3af23c4b9fb3fe93.xml", "part": "xl/xmlMaps.xml", "contentType": "application/xml"}
+    ],
+    "sheet:Contacts": [
+      {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableSingleCells", "file": "tableSingleCells_ce57312e6dfdff24.xml", "part": "xl/tables/tableSingleCells1.xml", "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.tableSingleCells+xml"}
     ],
     "table:Rates": [
       {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable", "file": "queryTable_84f467d832f07b0d.xml", "part": "xl/queryTables/queryTable1.xml", "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"}

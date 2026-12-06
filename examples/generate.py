@@ -868,6 +868,20 @@ WEB_QUERY_FILES["taskpanes.xml"] = (
     '<wetp:taskpane dockstate="right" visibility="1" width="350" row="4"><wetp:webextensionref '
     f'xmlns:r="{_OFFICE_RELS}" r:id="rId1"/></wetp:taskpane></wetp:taskpanes>').encode()
 WEB_QUERY_FILES["webextension.xml"] = _webextension("{5D7A2C1B-8E4F-4A6B-9C3D-2E1F0A9B8C7D}", "wa000000001")
+# An XML map (Developer > Source) with the cells A2:B2 of "Contacts" mapped to it one by one.
+WEB_QUERY_FILES["xmlMaps.xml"] = (
+    f'{_XML_DECL}<MapInfo xmlns="{_SML}" SelectionNamespaces=""><Schema ID="Schema1"><xsd:schema '
+    'xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns=""><xsd:element nillable="true" name="contact">'
+    '<xsd:complexType><xsd:sequence minOccurs="0"><xsd:element minOccurs="0" nillable="true" type="xsd:string" '
+    'name="name" form="unqualified"/><xsd:element minOccurs="0" nillable="true" type="xsd:string" name="phone" '
+    'form="unqualified"/></xsd:sequence></xsd:complexType></xsd:element></xsd:schema></Schema><Map ID="1" '
+    'Name="contact_Map" RootElement="contact" SchemaID="Schema1" ShowImportExportValidationErrors="false" '
+    'AutoFit="true" Append="false" PreserveSortAFLayout="true" PreserveFormat="true"/></MapInfo>').encode()
+WEB_QUERY_FILES["tableSingleCells.xml"] = (
+    f'{_XML_DECL}<singleXmlCells xmlns="{_SML}"><singleXmlCell id="1" r="A2" connectionId="0"><xmlCellPr id="1" '
+    'uniqueName="name"><xmlPr mapId="1" xpath="/contact/name" xmlDataType="string"/></xmlCellPr></singleXmlCell>'
+    '<singleXmlCell id="2" r="B2" connectionId="0"><xmlCellPr id="1" uniqueName="phone"><xmlPr mapId="1" '
+    'xpath="/contact/phone" xmlDataType="string"/></xmlCellPr></singleXmlCell></singleXmlCells>').encode()
 WEB_QUERY_PARTS = {
     "package": [
         {"type": f"{_WE_REL}/webextensiontaskpanes", "file": "taskpanes.xml", "part": "xl/webextensions/taskpanes.xml",
@@ -887,6 +901,13 @@ WEB_QUERY_PARTS = {
          "rels": {"rId1": {"type": f"{_OFFICE_RELS}/customXmlProps", "file": "itemProps.xml",
                            "part": "customXml/itemProps1.xml",
                            "contentType": "application/vnd.openxmlformats-officedocument.customXmlProperties+xml"}}},
+        {"type": f"{_OFFICE_RELS}/xmlMaps", "file": "xmlMaps.xml", "part": "xl/xmlMaps.xml",
+         "contentType": "application/xml"},
+    ],
+    "sheet:Contacts": [
+        {"type": f"{_OFFICE_RELS}/tableSingleCells", "file": "tableSingleCells.xml",
+         "part": "xl/tables/tableSingleCells1.xml",
+         "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.tableSingleCells+xml"},
     ],
     "table:Rates": [
         {"type": f"{_OFFICE_RELS}/queryTable", "file": "queryTable.xml", "part": "xl/queryTables/queryTable1.xml",
@@ -906,7 +927,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     connection, query table, custom XML part), an Office add-in in a task
     pane, a ribbon tab, workbook options (update links, keep a backup) and
     the window's position, size and tab bar width, the selected cell, red
-    gridlines and a window split in four, a sheet code name for VBA."""
+    gridlines and a window split in four, a sheet code name for VBA, an XML
+    map with two cells mapped to it."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"

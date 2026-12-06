@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<singleXmlCells xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><singleXmlCell id="1" r="A2" connectionId="0"><xmlCellPr id="1" uniqueName="name"><xmlPr mapId="1" xpath="/contact/name" xmlDataType="string"/></xmlCellPr></singleXmlCell><singleXmlCell id="2" r="B2" connectionId="0"><xmlCellPr id="1" uniqueName="phone"><xmlPr mapId="1" xpath="/contact/phone" xmlDataType="string"/></xmlCellPr></singleXmlCell></singleXmlCells>
