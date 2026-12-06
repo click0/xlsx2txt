@@ -434,3 +434,35 @@ def test_sheet_properties(tmp_path):
     props = load_workbook(tmp_path / "again.xlsx").active.sheet_properties
     assert (props.codeName, props.outlinePr.summaryBelow, props.outlinePr.summaryRight,
             props.pageSetUpPr.autoPageBreaks) == ("Tabelle1", False, False, False)
+
+
+def test_print_and_calculation_options(tmp_path):
+    """Where comments and errors are printed, the number of copies, custom
+    paper sizes and the calculation options other than mode, iterations
+    and reference style (precision as displayed, multi-threaded
+    calculation...) were dropped."""
+    path = tmp_path / "options.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.page_setup.cellComments = "asDisplayed"
+    ws.page_setup.errors = "NA"
+    ws.page_setup.copies = 2
+    ws.page_setup.paperHeight = "297mm"
+    ws.page_setup.paperWidth = "210mm"
+    wb.calculation.fullPrecision = False
+    wb.calculation.concurrentCalc = False
+    wb.calculation.calcOnSave = False
+    wb.save(path)
+
+    model = export_model(path)
+    setup = model["sheets"][0]["print"]["pageSetup"]
+    assert {k: setup[k] for k in ("cellComments", "errors", "copies", "paperHeight", "paperWidth")} == {
+        "cellComments": "asDisplayed", "errors": "NA", "copies": 2, "paperHeight": "297mm", "paperWidth": "210mm"}
+    calc = model["workbook"]["calculation"]
+    assert (calc["fullPrecision"], calc["concurrentCalc"], calc["calcOnSave"]) == (False, False, False)
+    assert roundtrip_diff(model) == []
+    export_xlsx(path, tmp_path / "out")
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    again = load_workbook(tmp_path / "again.xlsx")
+    assert (again.active.page_setup.cellComments, again.active.page_setup.errors) == ("asDisplayed", "NA")
+    assert again.calculation.fullPrecision is False

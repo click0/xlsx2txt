@@ -92,6 +92,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   formats not calculated, the sheet marked as filtered. They are now kept
   as `properties` in the sheet file. Example 01's group has its summary row
   above it, example 06's sheet has a code name; found on 171 test files.
+- Page setup: where comments are printed (at the end, as displayed), how
+  cell errors are printed (blank, dashes, #N/A), the number of copies, a
+  custom paper size and "use printer defaults" were dropped. So were
+  calculation options other than the mode, iterations and reference style:
+  "precision as displayed", multi-threaded calculation, "recalculate before
+  saving". They are now kept in the sheet's `pageSetup` and the workbook's
+  `calculation`. Examples 03 and 06 use some of them.
 
 ## [0.9.7] - 2026-12-05
 

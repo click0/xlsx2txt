@@ -354,8 +354,10 @@ def formulas() -> Workbook:
     date functions, cross-sheet and 3D references, an array formula, named
     ranges and constants (workbook and sheet scope), tables with totals and
     structured references, a custom table style, a hidden sheet, comments and
-    hyperlinks."""
+    hyperlinks; calculated with the precision as displayed, on one thread."""
     wb = _new_workbook("Formulas")
+    wb.calculation.fullPrecision = False  # File → Options → Formulas: "Set precision as displayed"
+    wb.calculation.concurrentCalc = False  # multi-threaded calculation off
     ws = wb.active
     ws.title = "Orders"
     _header(ws, ["Product", "Quantity", "Price", "Total", "Category"])
@@ -939,6 +941,8 @@ def workbook_features() -> tuple[Workbook, dict]:
 
     ws.protection.sheet = True
     ws.page_setup.orientation = "landscape"
+    ws.page_setup.cellComments = "atEnd"  # comments printed at the end of the sheet
+    ws.page_setup.errors = "dash"  # cell errors printed as --
     ws.page_setup.fitToWidth = 1
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.print_title_rows = "1:1"

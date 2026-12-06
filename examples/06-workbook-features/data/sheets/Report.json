@@ -10,7 +10,7 @@
   "print": {
     "area": "'Report'!$A:$B",
     "titleRows": "$1:$1",
-    "pageSetup": {"orientation": "landscape", "fitToWidth": 1},
+    "pageSetup": {"orientation": "landscape", "fitToWidth": 1, "cellComments": "atEnd", "errors": "dash"},
     "margins": {"left": 0.5, "right": 0.5, "top": 0.8, "bottom": 0.8, "header": 0.3, "footer": 0.3},
     "options": {"horizontalCentered": true, "gridLines": true},
     "fitToPage": true,
