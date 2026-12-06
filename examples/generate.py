@@ -88,6 +88,7 @@ from openpyxl.worksheet.page import PageMargins, PrintPageSetup
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
+from openpyxl.worksheet.views import Pane, Selection
 from openpyxl.xml.functions import fromstring
 
 EXAMPLES_DIR = Path(__file__).resolve().parent
@@ -144,7 +145,7 @@ def _png(color, size) -> bytes:
 def basic_data() -> tuple[Workbook, dict]:
     """Values of every type on a larger sheet: numbers of all sizes, dates,
     times, durations, booleans, errors, text in several scripts; column
-    widths, hidden and grouped rows and columns, frozen panes, a filter."""
+    widths, hidden and grouped rows and columns, frozen panes scrolled down, a filter."""
     wb = _new_workbook("Basic data")
     ws = wb.active
     ws.title = "Sales"
@@ -170,6 +171,9 @@ def basic_data() -> tuple[Workbook, dict]:
         ws.row_dimensions[row].outline_level = 1
     ws.row_dimensions[25].hidden = True
     ws.freeze_panes = "B2"
+    # Scrolled down to row 12 under the frozen header; cell C14 is selected.
+    ws.sheet_view.pane.topLeftCell = "B12"
+    ws.sheet_view.selection[-1].activeCell = ws.sheet_view.selection[-1].sqref = "C14"
     # A filter with criteria (two categories, a colour filter on the code)
     # and a sort by price, descending; the matching rows are hidden as Excel does.
     ws.auto_filter.ref = f"A1:H{ws.max_row}"
@@ -875,7 +879,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     header, "open as read-only" recommended, a web query (data
     connection, query table, custom XML part), an Office add-in in a task
     pane, a ribbon tab, workbook options (update links, keep a backup) and
-    the window's position, size and tab bar width."""
+    the window's position, size and tab bar width, the selected cell, red
+    gridlines and a window split in four."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"
@@ -928,6 +933,7 @@ def workbook_features() -> tuple[Workbook, dict]:
     ws.print_options.horizontalCentered = True
     ws.sheet_view.zoomScale = 90
     ws.sheet_view.showGridLines = False
+    ws.sheet_view.selection[0].activeCell = ws.sheet_view.selection[0].sqref = "B3"  # the editable cell
 
     ws.protection.sheet = True
     ws.page_setup.orientation = "landscape"
@@ -942,6 +948,12 @@ def workbook_features() -> tuple[Workbook, dict]:
     contacts = wb.create_sheet("Contacts")
     contacts.sheet_view.rightToLeft = True
     contacts.sheet_properties.tabColor = "FF00B050"
+    # Red gridlines (color 10 of the palette) in a window split in four.
+    contacts.sheet_view.defaultGridColor = False
+    contacts.sheet_view.colorId = 10
+    contacts.sheet_view.pane = Pane(xSplit=3000, ySplit=900, topLeftCell="C4", activePane="bottomRight", state="split")
+    contacts.sheet_view.selection = [Selection(pane="topRight"), Selection(pane="bottomLeft"),
+                                     Selection(pane="bottomRight", activeCell="A2", sqref="A2:B2")]
     contacts.append(["Name", "Phone"])
     contacts.append(["Olena", "+380 44 000 0000"])
     contacts.defined_names["FirstContact"] = DefinedName("FirstContact", attr_text="Contacts!$A$2")

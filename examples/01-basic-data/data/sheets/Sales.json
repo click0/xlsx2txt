@@ -1,6 +1,14 @@
 {
   "name": "Sales",
-  "view": {"freezePanes": "B2"},
+  "view": {
+    "freezePanes": "B2",
+    "pane": {"xSplit": 1, "ySplit": 1, "topLeftCell": "B12", "activePane": "bottomRight", "state": "frozen"},
+    "selection": [
+      {"pane": "topRight", "activeCell": "A1", "sqref": "A1"},
+      {"pane": "bottomLeft", "activeCell": "A1", "sqref": "A1"},
+      {"pane": "bottomRight", "activeCell": "C14", "sqref": "C14"}
+    ]
+  },
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
   "usedRange": "A1:H41",
   "dimensions": {

@@ -350,3 +350,54 @@ def test_workbook_settings_and_windows(tmp_path):
         written = archive.read("xl/workbook.xml").decode()
     assert re.search(r'<workbookPr filterPrivacy="1" updateLinks="never" codeName="DieseArbeitsmappe" '
                      r'defaultThemeVersion="124226"\s*/>', written)
+
+
+def test_sheet_view_panes_and_selection(tmp_path):
+    """openpyxl reports the top left cell of the scrolled pane as the frozen
+    cell: panes frozen under row 1 and scrolled to row 7 came back frozen
+    under row 6, and a split window came back frozen. The selected cell,
+    the scroll position and the gridline color were dropped."""
+    import re
+    import zipfile
+
+    path = tmp_path / "views.xlsx"
+    wb = Workbook()
+    wb.active.title = "Frozen"
+    wb.create_sheet("Split")
+    wb.save(path)
+    views = {
+        "xl/worksheets/sheet1.xml": '<sheetViews><sheetView tabSelected="1" topLeftCell="A1" workbookViewId="0">'
+        '<pane ySplit="1" topLeftCell="A7" activePane="bottomLeft" state="frozen"/>'
+        '<selection pane="bottomLeft" activeCell="C9" sqref="C9:D10"/></sheetView></sheetViews>',
+        "xl/worksheets/sheet2.xml": '<sheetViews><sheetView defaultGridColor="0" colorId="10" topLeftCell="B3" '
+        'zoomScaleNormal="85" workbookViewId="0"><pane xSplit="2400" topLeftCell="E3" activePane="topRight"/>'
+        '<selection pane="topRight" activeCell="F5" sqref="F5"/></sheetView></sheetViews>',
+    }
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    for name, xml in views.items():
+        parts[name] = re.sub(r"<sheetViews>.*</sheetViews>", xml, parts[name].decode()).encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    frozen, split = (sheet["view"] for sheet in model["sheets"])
+    assert frozen["freezePanes"] == "A2"
+    assert frozen["pane"]["topLeftCell"] == "A7"
+    assert frozen["selection"] == [{"pane": "bottomLeft", "activeCell": "C9", "sqref": "C9:D10"}]
+    assert "freezePanes" not in split
+    assert split == {"topLeftCell": "B3", "zoomScaleNormal": 85, "defaultGridColor": False, "colorId": 10,
+                     "pane": {"xSplit": 2400, "topLeftCell": "E3", "activePane": "topRight", "state": "split"},
+                     "selection": [{"pane": "topRight", "activeCell": "F5", "sqref": "F5"}]}
+    assert roundtrip_diff(model) == []
+
+    export_xlsx(path, tmp_path / "out")
+    again = tmp_path / "again.xlsx"
+    import_dir(tmp_path / "out", again)
+    restored = load_workbook(again)
+    view = restored["Frozen"].sheet_view
+    assert (view.pane.ySplit, view.pane.topLeftCell, view.pane.state) == (1, "A7", "frozen")
+    assert view.selection[0].activeCell == "C9"
+    view = restored["Split"].sheet_view
+    assert (view.pane.xSplit, view.pane.state, view.colorId, view.topLeftCell) == (2400, "split", 10, "B3")

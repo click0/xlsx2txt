@@ -1,7 +1,7 @@
 {
   "name": "Report",
   "tabColor": "FFC00000",
-  "view": {"zoomScale": 90, "showGridLines": false},
+  "view": {"zoomScale": 90, "showGridLines": false, "selection": [{"activeCell": "B3", "sqref": "B3"}]},
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
   "usedRange": "A1:B44",
   "dimensions": {"columns": {"A": {"width": 60.0}}, "rows": {}},

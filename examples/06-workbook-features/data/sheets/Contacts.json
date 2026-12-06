@@ -1,7 +1,17 @@
 {
   "name": "Contacts",
   "tabColor": "FF00B050",
-  "view": {"rightToLeft": true},
+  "view": {
+    "rightToLeft": true,
+    "defaultGridColor": false,
+    "colorId": 10,
+    "pane": {"xSplit": 3000, "ySplit": 900, "topLeftCell": "C4", "activePane": "bottomRight", "state": "split"},
+    "selection": [
+      {"pane": "topRight", "activeCell": "A1", "sqref": "A1"},
+      {"pane": "bottomLeft", "activeCell": "A1", "sqref": "A1"},
+      {"pane": "bottomRight", "activeCell": "A2", "sqref": "A2:B2"}
+    ]
+  },
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
   "usedRange": "A1:B2",
   "dimensions": {"columns": {}, "rows": {}},

@@ -1,6 +1,7 @@
 """Export an Excel workbook into the xlsx2txt model (a JSON-friendly dict)."""
 
 import datetime
+import functools
 import warnings as _warnings
 import re
 import tempfile
@@ -10,12 +11,13 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import Cell as OpenpyxlCell, MergedCell
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.packaging.core import DocumentProperties
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.views import SheetView
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.xml.functions import tostring
 
@@ -62,7 +64,11 @@ SHEET_FORMAT_ATTRS = [
 SHEET_VIEW_ATTRS = [
     "zoomScale", "showGridLines", "showRowColHeaders", "showZeros",
     "rightToLeft", "tabSelected", "view", "showFormulas", "showOutlineSymbols",
+    "topLeftCell", "zoomScaleNormal", "zoomScalePageLayoutView", "zoomScaleSheetLayoutView",
+    "defaultGridColor", "colorId", "windowProtection", "showRuler", "showWhiteSpace", "workbookViewId",
 ]
+PANE_ATTRS = ["xSplit", "ySplit", "topLeftCell", "activePane", "state"]
+SELECTION_ATTRS = ["pane", "activeCell", "activeCellId", "sqref"]
 PAGE_SETUP_ATTRS = [
     "orientation", "paperSize", "scale", "fitToWidth", "fitToHeight",
     "firstPageNumber", "useFirstPageNumber", "pageOrder", "blackAndWhite",
@@ -296,6 +302,49 @@ def _export_header_footer(ws) -> dict[str, Any]:
     return result
 
 
+@functools.lru_cache
+def _openpyxl_view(freeze: str | None):
+    """The sheet view openpyxl writes for panes frozen at ``freeze``, as read
+    back (a selection written without a cell is read as A1)."""
+    ws = Workbook().active
+    ws.freeze_panes = freeze
+    return SheetView.from_tree(ws.sheet_view.to_tree())
+
+
+def _numbers(data: dict[str, Any]) -> dict[str, Any]:
+    return {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in data.items()}
+
+
+def _export_sheet_view(sheet_view) -> dict[str, Any]:
+    """The sheet's view: zoom, gridlines and their color, the cell scrolled
+    to the top left, frozen or split panes and the selected cells.
+
+    ``freezePanes`` is the first cell below and right of the frozen panes
+    (openpyxl reports the top left cell of the scrolled pane instead). The
+    panes and the selection are written only when they differ from what
+    openpyxl makes of ``freezePanes``: a split window, a pane scrolled away
+    from the frozen rows, a selection other than A1."""
+    view = pick_attrs(sheet_view, SHEET_VIEW_ATTRS)
+    if view.get("workbookViewId") == 0:
+        del view["workbookViewId"]
+    pane = sheet_view.pane
+    freeze = None
+    if pane is not None and pane.state in ("frozen", "frozenSplit"):
+        freeze = f"{get_column_letter(int(pane.xSplit or 0) + 1)}{int(pane.ySplit or 0) + 1}"
+        if freeze == "A1":
+            freeze = None
+    if freeze:
+        view["freezePanes"] = freeze
+    expected = _openpyxl_view(freeze)
+    panes = [_numbers(pick_attrs(p, PANE_ATTRS)) if p is not None else None for p in (pane, expected.pane)]
+    if panes[0] != panes[1]:
+        view["pane"] = panes[0]
+    selections = [[pick_attrs(s, SELECTION_ATTRS) for s in v.selection] for v in (sheet_view, expected)]
+    if selections[0] != selections[1]:
+        view["selection"] = selections[0]
+    return view
+
+
 def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, Any] | None = None) -> dict[str, Any]:
     """``header_footer``: the sheet's headers and footers as written in the
     file (None: as openpyxl read them)."""
@@ -307,9 +356,7 @@ def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, An
     if tab_color is not None:
         sheet["tabColor"] = tab_color
 
-    view = pick_attrs(ws.sheet_view, SHEET_VIEW_ATTRS)
-    if ws.freeze_panes:
-        view["freezePanes"] = ws.freeze_panes
+    view = _export_sheet_view(ws.sheet_view)
     if view:
         sheet["view"] = view
 

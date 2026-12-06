@@ -25,7 +25,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Comments | ✅ |
 | Hyperlinks | ✅ |
 | Column widths / row heights, hidden & outline levels | ✅ |
-| Freeze panes, tab colors, hidden sheets | ✅ |
+| Freeze panes and split windows, the selected cells, scroll position, zoom, gridlines and their color, tab colors, hidden sheets | ✅ (`view` in the sheet file) |
 | Auto filter, print settings (area, titles, headers/footers, page breaks), sheet and workbook protection | ✅ |
 | Named styles (the cell styles gallery, incl. localized "Normal") | ✅ (`data/styles/namedStyles.json`) |
 | Custom table and slicer styles, the default style for new tables and pivot tables | ✅ (`data/styles/tableStyles.json`, slicer and timeline styles as the styles' `extLst`; `cat` lists the custom ones) |
