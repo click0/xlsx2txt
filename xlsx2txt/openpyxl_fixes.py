@@ -31,7 +31,8 @@ written back byte for byte: openpyxl writes a placeholder that
 ``package.patch_package`` replaces with the fragment.
 
 Comments lose their formatting (the bold author name Excel puts first, fonts,
-colors): the runs are kept as ``comment.rich`` and written back.
+colors): the runs are kept as ``comment.rich`` and written back. Their boxes
+(``comment.shape``) are written in place of the ones openpyxl makes.
 
 openpyxl also writes only the code name and the date system of the workbook
 options (``<workbookPr>``): the others are written from
@@ -50,6 +51,7 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import RichText, Text
 from openpyxl.comments import Comment
 from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
+from openpyxl.comments.shape_writer import ShapeWriter, vmlns as VML_NS
 from openpyxl.formatting.rule import Rule
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
 from openpyxl.reader import excel as _excel_reader
@@ -59,13 +61,16 @@ from openpyxl.styles.fills import Fill, PatternFill
 from openpyxl.styles.named_styles import _NamedCellStyle
 from openpyxl.styles.styleable import StyleableObject
 from openpyxl.styles.stylesheet import Stylesheet
-from openpyxl.utils.cell import absolute_coordinate, get_column_letter, quote_sheetname, range_boundaries
+from openpyxl.utils.cell import (
+    absolute_coordinate, coordinate_to_tuple, get_column_letter, quote_sheetname, range_boundaries,
+)
 from openpyxl.worksheet.cell_range import CellRange
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
-from openpyxl.xml.functions import Element, SubElement
+from openpyxl.xml.functions import Element, SubElement, tostring
 
+from xlsx2txt.comments import write_shape
 from xlsx2txt.xmlfrag import local_name, self_contained, split_children
 
 
@@ -374,11 +379,37 @@ def _comments(self):
         comment = Comment(record.content, authors[record.authorId], record.height, record.width)
         if any(run.rPr is not None for run in record.text.r):
             comment.rich = CellRichText.from_tree(record.text.to_tree())
+        comment.shape = getattr(record, "box", None)  # set by _comment_record when writing
         yield record.ref, comment
+
+
+_BOX_PLACEHOLDER = re.compile(rb"<[\w.:-]+ xlsx2txtBox=\"(\d+)\"\s*/>")
+
+
+def _write_comment_shapes(self, root):
+    """openpyxl's ``ShapeWriter.write``, writing the boxes kept with the
+    comments (``comment.shape``, see :mod:`xlsx2txt.comments`) as they were."""
+    if not hasattr(root, "findall"):
+        root = Element("xml")
+    for shape in root.findall(f"{{{VML_NS}}}shape[@type='#_x0000_t202']"):
+        root.remove(shape)
+    if root.find(f"{{{VML_NS}}}shapetype[@id='_x0000_t202']") is None:
+        self.add_comment_shapetype(root)
+    boxes = []
+    for index, (coord, comment) in enumerate(self.comments, 1026):
+        box = getattr(comment, "shape", None)
+        if box:
+            row, column = coordinate_to_tuple(coord)
+            boxes.append(write_shape(box, "_x0000_s%04d" % index, row - 1, column - 1).encode("utf-8"))
+            SubElement(root, f"{{{VML_NS}}}shape", {"xlsx2txtBox": str(len(boxes) - 1)})
+        else:
+            self.add_comment_shape(root, index, coord, comment.height, comment.width)
+    return _BOX_PLACEHOLDER.sub(lambda match: boxes[int(match.group(1))], tostring(root))
 
 
 def _comment_record(cls, cell):
     record = _comment_from_cell(cls, cell)
+    record.box = getattr(cell._comment, "shape", None)
     rich = getattr(cell._comment, "rich", None)
     if rich:
         record.text = Text(r=[RichText(rPr=run.font, t=run.text) if isinstance(run, TextBlock) else RichText(t=run)
@@ -409,3 +440,4 @@ StyleableObject.has_style = property(_has_style)
 WorkbookWriter.write_properties = _write_workbook_properties
 CommentSheet.comments = property(_comments)
 CommentRecord.from_cell = classmethod(_comment_record)
+ShapeWriter.write = _write_comment_shapes

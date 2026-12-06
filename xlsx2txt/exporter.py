@@ -774,6 +774,10 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["extensions"] = extras["extensions"]
         if extras.get("threadedComments"):
             sheet["threadedComments"] = extras["threadedComments"]
+        for ref, box in (extras.get("commentShapes") or {}).items():
+            comment = sheet["cells"].get(ref, {}).get("comment")
+            if comment is not None:
+                comment["shape"] = box
         if extras.get("xmlElements"):
             sheet["xmlElements"] = extras["xmlElements"]
         if extras.get("linkedElements"):
