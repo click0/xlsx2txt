@@ -466,3 +466,47 @@ def test_print_and_calculation_options(tmp_path):
     again = load_workbook(tmp_path / "again.xlsx")
     assert (again.active.page_setup.cellComments, again.active.page_setup.errors) == ("asDisplayed", "NA")
     assert again.calculation.fullPrecision is False
+
+
+def test_comment_formatting(tmp_path):
+    """openpyxl kept only the text of a comment: the bold author name Excel
+    writes first, fonts and colors were dropped."""
+    import re
+    import zipfile
+
+    path = tmp_path / "comments.xlsx"
+    wb = Workbook()
+    from openpyxl.comments import Comment
+    wb.active["B2"].comment = Comment("placeholder", "Olena")
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    name = next(n for n in parts if n.startswith("xl/comments/"))
+    parts[name] = re.sub(r"<text>.*</text>", '<text><r><rPr><b/><sz val="9"/><color indexed="81"/>'
+                         '<rFont val="Tahoma"/></rPr><t>Olena:</t></r><r><rPr><sz val="9"/><color rgb="FFFF0000"/>'
+                         '<rFont val="Tahoma"/></rPr><t xml:space="preserve">\ncheck this</t></r></text>',
+                         parts[name].decode(), flags=re.S).encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for part, data in parts.items():
+            archive.writestr(part, data)
+
+    model = export_model(path)
+    comment = model["sheets"][0]["cells"]["B2"]["comment"]
+    assert comment["text"] == "Olena:\ncheck this"
+    assert comment["runs"] == [
+        {"text": "Olena:", "font": {"rFont": "Tahoma", "sz": 9.0, "b": True, "color": {"indexed": 81}}},
+        {"text": "\ncheck this", "font": {"rFont": "Tahoma", "sz": 9.0, "color": "FFFF0000"}}]
+    assert roundtrip_diff(model) == []
+
+    # Edited text without its runs: the plain text wins.
+    model["sheets"][0]["cells"]["B2"]["comment"]["text"] = "Olena:\nchecked"
+    from xlsx2txt.importer import import_model
+    import_model(model, tmp_path / "edited.xlsx")
+    assert load_workbook(tmp_path / "edited.xlsx").active["B2"].comment.text == "Olena:\nchecked"
+
+    export_xlsx(path, tmp_path / "out")
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        xml = next(archive.read(n) for n in archive.namelist() if n.startswith("xl/comments/")).decode()
+    assert re.search(r"<r><rPr>.*<b val=\"1\" />.*<t>Olena:</t></r>", xml)
+    assert export_model(tmp_path / "again.xlsx")["sheets"][0]["cells"]["B2"]["comment"]["runs"] == comment["runs"]

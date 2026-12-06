@@ -129,6 +129,10 @@ def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -
     if "comment" in record:
         comment = record["comment"]
         cell.comment = Comment(comment.get("text", ""), comment.get("author") or "")
+        runs = comment.get("runs")
+        # Formatted runs, unless the text was edited without them.
+        if runs and "".join(run if isinstance(run, str) else run["text"] for run in runs) == cell.comment.text:
+            cell.comment.rich = rich_text_from_json(runs)
 
 
 def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:

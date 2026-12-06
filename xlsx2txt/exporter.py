@@ -205,6 +205,9 @@ def _encode_cell(cell: OpenpyxlCell, cached: Any, styles: StyleTable) -> dict[st
 
     if cell.comment is not None:
         record["comment"] = {"text": cell.comment.text, "author": cell.comment.author}
+        rich = getattr(cell.comment, "rich", None)  # read by openpyxl_fixes
+        if rich:
+            record["comment"]["runs"] = rich_text_to_json(rich)
 
     return record or None
 

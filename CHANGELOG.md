@@ -99,6 +99,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   "precision as displayed", multi-threaded calculation, "recalculate before
   saving". They are now kept in the sheet's `pageSetup` and the workbook's
   `calculation`. Examples 03 and 06 use some of them.
+- Comments lost their formatting: openpyxl keeps only the text, so the
+  author's name Excel writes in bold at the start of every comment, the
+  fonts, sizes and colors were dropped. The formatted runs are now kept
+  in the cell's `comment` as `runs` (as in rich text values) and written
+  back; when `text` is edited so it no longer matches them, the plain text
+  is imported. Example 03 has a formatted comment; the 2553 formatted runs
+  of the comments in the test files all come back.
 
 ## [0.9.7] - 2026-12-05
 

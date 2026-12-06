@@ -353,8 +353,8 @@ def formulas() -> Workbook:
     """Formulas of many kinds: arithmetic, lookups, conditional sums, text and
     date functions, cross-sheet and 3D references, an array formula, named
     ranges and constants (workbook and sheet scope), tables with totals and
-    structured references, a custom table style, a hidden sheet, comments and
-    hyperlinks; calculated with the precision as displayed, on one thread."""
+    structured references, a custom table style, a hidden sheet, comments (one
+    formatted) and hyperlinks; calculated with the precision as displayed, on one thread."""
     wb = _new_workbook("Formulas")
     wb.calculation.fullPrecision = False  # File → Options → Formulas: "Set precision as displayed"
     wb.calculation.concurrentCalc = False  # multi-threaded calculation off
@@ -391,7 +391,13 @@ def formulas() -> Workbook:
     ws.add_table(table)
 
     ws["A1"].comment = Comment("Product names come from the catalog", "Analyst")
-    ws["D1"].comment = Comment("Total = Quantity × Price\nVAT is added in the summary", "Finance", 120, 240)
+    ws["D1"].comment = Comment("Finance:\nTotal = Quantity × Price\nVAT is added in the summary", "Finance", 120, 240)
+    # Formatted as Excel writes a comment: the author's name in bold first.
+    import xlsx2txt.openpyxl_fixes  # noqa: F401  (writes comment.rich)
+    font = {"rFont": "Tahoma", "sz": 9, "color": Color(indexed=81)}
+    ws["D1"].comment.rich = CellRichText(TextBlock(InlineFont(b=True, **font), "Finance:"),
+                                         TextBlock(InlineFont(**font), "\nTotal = Quantity × Price\n"),
+                                         TextBlock(InlineFont(i=True, **font), "VAT is added in the summary"))
     ws[f"A{last + 7}"] = "Documentation"
     ws[f"A{last + 7}"].hyperlink = "https://github.com/click0/xlsx2txt"
     ws[f"A{last + 7}"].style = "Hyperlink"
