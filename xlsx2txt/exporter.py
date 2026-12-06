@@ -79,8 +79,11 @@ SELECTION_ATTRS = ["pane", "activeCell", "activeCellId", "sqref"]
 PAGE_SETUP_ATTRS = [
     "orientation", "paperSize", "scale", "fitToWidth", "fitToHeight",
     "firstPageNumber", "useFirstPageNumber", "pageOrder", "blackAndWhite",
-    "draft", "horizontalDpi", "verticalDpi",
+    "draft", "horizontalDpi", "verticalDpi", "paperHeight", "paperWidth",
+    "cellComments", "errors", "copies", "usePrinterDefaults",
 ]
+# Excel's defaults of the page setup attributes added later (not written to keep exports small).
+PAGE_SETUP_DEFAULTS = {"errors": "displayed", "copies": 1, "usePrinterDefaults": True}
 PAGE_MARGIN_ATTRS = ["left", "right", "top", "bottom", "header", "footer"]
 PRINT_OPTION_ATTRS = ["horizontalCentered", "verticalCentered", "headings", "gridLines"]
 PROTECTION_ATTRS = [
@@ -104,7 +107,10 @@ PROPERTY_ATTRS = [
     "lastModifiedBy", "language", "identifier", "version", "revision",
     "contentStatus", "created", "modified", "lastPrinted",
 ]
-CALC_ATTRS = ["calcMode", "fullCalcOnLoad", "iterate", "iterateCount", "iterateDelta", "refMode"]
+CALC_ATTRS = [
+    "calcMode", "fullCalcOnLoad", "iterate", "iterateCount", "iterateDelta", "refMode",
+    "fullPrecision", "calcOnSave", "concurrentCalc", "concurrentManualCount", "forceFullCalc", "calcCompleted",
+]
 # Workbook windows: the values openpyxl writes when a file has none.
 BOOK_VIEW_DEFAULTS = {
     "visibility": "visible", "minimized": False, "showHorizontalScroll": True, "showVerticalScroll": True,
@@ -411,7 +417,7 @@ def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, An
         printing["titleRows"] = ws.print_title_rows
     if ws.print_title_cols:
         printing["titleCols"] = ws.print_title_cols
-    page_setup = pick_attrs(ws.page_setup, PAGE_SETUP_ATTRS)
+    page_setup = pick_attrs(ws.page_setup, PAGE_SETUP_ATTRS, PAGE_SETUP_DEFAULTS)
     if page_setup:
         printing["pageSetup"] = page_setup
     margins = pick_attrs(ws.page_margins, PAGE_MARGIN_ATTRS)

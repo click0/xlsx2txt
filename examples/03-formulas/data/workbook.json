@@ -7,5 +7,5 @@
     {"name": "VAT", "value": "Settings!$B$1"},
     {"name": "OrderProducts", "value": "Orders!$A$2:$A$7"}
   ],
-  "calculation": {"fullCalcOnLoad": true}
+  "calculation": {"fullCalcOnLoad": true, "fullPrecision": false, "concurrentCalc": false}
 }
