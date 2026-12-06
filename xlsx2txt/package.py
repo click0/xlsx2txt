@@ -1110,7 +1110,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   sheet_kinds: dict[str, str] | None = None,
                   macro_enabled_workbook: bool = False,
                   root_relationships: list[dict] | None = None,
-                  chartsheet_elements: dict[str, list[str]] | None = None) -> None:
+                  chartsheet_elements: dict[str, list[str]] | None = None,
+                  stylesheet_extensions: str | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1155,14 +1156,16 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     have (openpyxl keeps only the first kind of ribbon customisation of a
     macro-enabled workbook);
     ``chartsheet_elements``: ``{chart sheet name: [XML fragment, ...]}``, put in
-    place of what openpyxl writes.
+    place of what openpyxl writes;
+    ``stylesheet_extensions``: the ``<extLst>`` of the styles part (custom
+    slicer and timeline styles).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
-             sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements]
+             sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions]
     path = Path(path)
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m) and not _has_placeholders(path):
         return
@@ -1171,8 +1174,11 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
         sheet_paths = _sheet_paths(source)
         drawings = _sheet_drawings(source, set(parts))
 
-    if "xl/styles.xml" in parts:  # kept extensions of cell formats (openpyxl_fixes)
-        parts["xl/styles.xml"] = restore_extensions(parts["xl/styles.xml"].decode("utf-8")).encode("utf-8")
+    if "xl/styles.xml" in parts:  # kept extensions of cell formats (openpyxl_fixes) and of the part
+        xml = restore_extensions(parts["xl/styles.xml"].decode("utf-8"))
+        if stylesheet_extensions:
+            xml = elements.write(xml, [stylesheet_extensions], ["extLst"])
+        parts["xl/styles.xml"] = xml.encode("utf-8")
     # First: the printer settings are linked from a chart sheet's <pageSetup>.
     for sheet_name, fragments in sorted((chartsheet_elements or {}).items()):
         if fragments and sheet_paths.get(sheet_name) in parts:

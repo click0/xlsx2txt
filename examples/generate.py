@@ -1056,7 +1056,7 @@ _R_NS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relation
 _X14_ROOT = (f'xmlns="{_X14_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
              'mc:Ignorable="x" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"')
 SLICER = f'{_XML_DECL}<slicers {_X14_ROOT}><slicer name="Category" cache="Slicer_Category" caption="Category" ' \
-         'rowHeight="241300"/></slicers>'
+         'style="Fruit slicer" rowHeight="241300"/></slicers>'
 SLICER_CACHE = (f'{_XML_DECL}<slicerCacheDefinition {_X14_ROOT} name="Slicer_Category" sourceName="Category">'
                 '<pivotTables><pivotTable tabId="1" name="Totals"/><pivotTable tabId="2" name="Counts"/></pivotTables>'
                 '<data><tabular pivotCacheId="1"><items count="2"><i x="0" s="1"/><i x="1" s="1"/></items></tabular>'
@@ -1081,7 +1081,8 @@ def _slicer_frame() -> str:
 def pivot_table() -> tuple[Workbook, dict]:
     """Two pivot tables built on one cache: amounts summed by category next to
     the data, and counted by category on another sheet, both filtered by a
-    slicer; a third one with a cache of its own (other data)."""
+    slicer with a custom style; a third one with a cache of its own (other
+    data)."""
     wb = _new_workbook("Pivot table")
     ws = wb.active
     ws.title = "Data"
@@ -1129,7 +1130,26 @@ def pivot_table() -> tuple[Workbook, dict]:
                  f'uri="{{725AE2AE-9491-48be-B2B4-4EB974FC3084}}" xmlns:x14="{_X14_NS}"><x14:pivotCacheDefinition '
                  'pivotCacheId="1"/></ext></extLst>')
     parts = {"xl/slicers/slicer1.xml": SLICER, "xl/slicerCaches/slicerCache1.xml": SLICER_CACHE}
+    # The slicer's custom style: a table style for neither tables nor pivot
+    # tables, and the slicer elements in the extensions of the styles part
+    # (with differential formats of their own).
+    line = Side(style="thin", color="FF548235")
+    elements = [TableStyleElement(type=kind, dxfId=wb._differential_styles.add(dxf)) for kind, dxf in (
+        ("wholeTable", DifferentialStyle(border=Border(left=line, right=line, top=line, bottom=line))),
+        ("headerRow", DifferentialStyle(font=Font(bold=True, color="FF375623"))))]
+    wb._table_styles = TableStyleList(tableStyle=[TableStyle(name="Fruit slicer", pivot=False, table=False,
+                                                             count=len(elements), tableStyleElement=elements)])
+    styles_ext = (
+        f'<extLst xmlns="{_SML}"><ext uri="{{46F421CA-312F-682f-3DD2-61675219B42D}}" xmlns:x14="{_X14_NS}">'
+        '<x14:dxfs count="2"><dxf><font><color rgb="FFFFFFFF"/></font><fill><patternFill><bgColor rgb="FF548235"/>'
+        '</patternFill></fill></dxf><dxf><font><color rgb="FF548235"/></font><fill><patternFill><bgColor '
+        'rgb="FFE2EFDA"/></patternFill></fill></dxf></x14:dxfs></ext><ext uri="{EB79DEF2-80B8-43e5-95BD-'
+        f'54CBDDF9020C}}" xmlns:x14="{_X14_NS}"><x14:slicerStyles defaultSlicerStyle="SlicerStyleLight1">'
+        '<x14:slicerStyle name="Fruit slicer"><x14:slicerStyleElements><x14:slicerStyleElement '
+        'type="selectedItemWithData" dxfId="0"/><x14:slicerStyleElement type="unselectedItemWithData" dxfId="1"/>'
+        '</x14:slicerStyleElements></x14:slicerStyle></x14:slicerStyles></ext></extLst>')
     return wb, {
+        "stylesheet_extensions": styles_ext,
         "pivot_extensions": {"Data": [{"cache": cache_ext}], "Summary": [{"cache": cache_ext}]},
         "sheet_extensions": {"Data": [{"type": "slicers", "xml": (
             f'<ext uri="{{A8765BA9-456A-4dab-B4F3-ACF838C121DE}}" xmlns:x14="{_X14_NS}" {_R_NS}>'

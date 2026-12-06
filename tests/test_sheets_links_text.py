@@ -257,3 +257,46 @@ def test_custom_table_styles(tmp_path):
     assert styles.defaultTableStyle == "TableStyleMedium2"
     (mine,) = styles.tableStyle
     assert [(e.type, e.size) for e in mine.tableStyleElement] == [("headerRow", None), ("firstRowStripe", 2)]
+
+
+def test_custom_slicer_styles(tmp_path):
+    """Custom slicer styles live in the extensions of the styles part; Excel
+    also writes the default slicer and timeline styles there, which are the
+    same as nothing."""
+    import re
+    import zipfile
+
+    x14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
+    defaults = (f'<extLst><ext uri="{{EB79DEF2-80B8-43e5-95BD-54CBDDF9020C}}" xmlns:x14="{x14}"><x14:slicerStyles '
+                'defaultSlicerStyle="SlicerStyleLight1"/></ext><ext uri="{9260A510-F301-46a8-8635-F512D64BE5F5}" '
+                'xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:timelineStyles '
+                'defaultTimelineStyle="TimeSlicerStyleLight1"/></ext></extLst>')
+    custom = (f'<extLst><ext uri="{{46F421CA-312F-682f-3DD2-61675219B42D}}" xmlns:x14="{x14}"><x14:dxfs count="1">'
+              '<dxf><fill><patternFill><bgColor rgb="FFC6EFCE"/></patternFill></fill></dxf></x14:dxfs></ext>'
+              f'<ext uri="{{EB79DEF2-80B8-43e5-95BD-54CBDDF9020C}}" xmlns:x14="{x14}"><x14:slicerStyles '
+              'defaultSlicerStyle="Mine"><x14:slicerStyle name="Mine"><x14:slicerStyleElements><x14:slicerStyleElement '
+              'type="selectedItemWithData" dxfId="0"/></x14:slicerStyleElements></x14:slicerStyle></x14:slicerStyles>'
+              '</ext></extLst>')
+    for ext_list, kept in ((defaults, False), (custom, True)):
+        path = tmp_path / "slicer.xlsx"
+        Workbook().save(path)
+        with zipfile.ZipFile(path) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        parts["xl/styles.xml"] = parts["xl/styles.xml"].replace(b"</styleSheet>", ext_list.encode() + b"</styleSheet>")
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, content in parts.items():
+                archive.writestr(name, content)
+        model = export_model(path)
+        if not kept:
+            assert "tableStyles" not in model["styles"]
+            continue
+        expected = custom.replace("<extLst>", '<extLst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">')
+        assert model["styles"]["tableStyles"] == {"extLst": expected}
+        assert roundtrip_diff(model) == []
+
+        from xlsx2txt.importer import import_model
+
+        import_model(model, tmp_path / "out.xlsx")
+        with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
+            written = archive.read("xl/styles.xml").decode()
+        assert re.search(r"</colors>" + re.escape(expected) + "</styleSheet>$", written)
