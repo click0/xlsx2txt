@@ -201,6 +201,42 @@ def _comment_shapes(archive: zipfile.ZipFile, names: set[str], sheet_path: str, 
     return comments.read_shapes(vml) if vml else {}
 
 
+def _loose_vml(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
+               sheet_xml: str) -> tuple[dict | None, dict[str, bytes], set[str]]:
+    """Shapes of the sheet's legacy drawing that are neither comments nor
+    used by its controls or embedded objects: buttons of files without
+    ``<controls>`` (XlsxWriter, older Excel), camera pictures...
+    ``({"vml": [shape types and shapes], "vmlRels": {id: picture}}, media,
+    parts)``, or ``(None, {}, set())``."""
+    rels_path = get_rels_path(sheet_path)
+    if not sheet_path.startswith("xl/worksheets/") or rels_path not in names:
+        return None, {}, set()
+    rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
+    vml, vml_rels = _legacy_vml(archive, names, sheet_xml, rels)
+    ids = controls.loose_shape_ids(vml) - controls.shape_ids(sheet_xml) if vml else set()
+    if not ids:
+        return None, {}, set()
+    pictures = {rel_id for rel_id, rel in vml_rels.items()
+                if rel.Type == IMAGE_REL and rel.TargetMode != "External" and rel.target in names}
+    found = controls.vml_shapes(vml, ids, pictures)
+    if found is None:
+        return None, {}, set()
+    shapes, links = found
+    mapping = {rel_id: f"rId{number}" for number, rel_id in enumerate(links, start=1)}
+    media: dict[str, bytes] = {}
+    files = {}
+    for rel_id, new_id in mapping.items():
+        target = vml_rels[rel_id].target
+        content = archive.read(target)
+        name = media_name(content, posixpath.splitext(target)[1].lstrip(".") or "png")
+        media[name] = content
+        files[new_id] = name
+    data = {"vml": [controls.rewrite_vml_rel_ids(shape, mapping) for shape in shapes]}
+    if files:
+        data["vmlRels"] = files
+    return data, media, {vml_rels[rel_id].target for rel_id in mapping}
+
+
 def embedding_name(content: bytes, extension: str) -> str:
     """Content-addressed file name of an embedded object."""
     return f"object_{hashlib.sha256(content).hexdigest()[:16]}.{extension.lower()}"
@@ -825,6 +861,17 @@ def _add_form_controls(parts, sheet_paths, form_controls: dict[str, dict], embed
                         media)
 
 
+def _add_loose_vml(parts, sheet_paths, loose: dict[str, dict], media: dict[str, bytes]) -> None:
+    for sheet_name, data in sorted(loose.items()):
+        if not data or not data.get("vml"):
+            continue
+        sheet_path = sheet_paths.get(sheet_name)
+        if sheet_path is None:
+            raise ValueError(f"no sheet named {sheet_name!r} for its legacy shapes")
+        _add_vml_shapes(parts, sheet_path, data["vml"], controls.vml_ids(data["vml"]), data.get("vmlRels") or {},
+                        media)
+
+
 def _add_media_part(parts, content: bytes, name: str, pattern: str = "xl/media/image{}.") -> str:
     extension = posixpath.splitext(name)[1].lstrip(".") or "png"
     part = _free_part(parts, pattern + extension)
@@ -1099,6 +1146,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   charts: dict[str, list[dict]] | None = None,
                   chart_parts: dict[str, bytes] | None = None,
                   form_controls: dict[str, dict] | None = None,
+                  vml_shapes: dict[str, dict] | None = None,
                   rich_data: list[dict] | None = None,
                   rich_data_files: dict[str, str] | None = None,
                   ole_objects: dict[str, dict] | None = None,
@@ -1138,7 +1186,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     "rels": {...}}}``; ``charts``: ``{sheet name: [chart, ...]}`` as exported
     (the chart XML replaces what openpyxl wrote) with ``chart_parts``, the
     files they use; ``form_controls``: ``{sheet name: {"xml", "props",
-    "vml"}}`` (see :mod:`xlsx2txt.controls`); ``rich_data``: the
+    "vml"}}`` (see :mod:`xlsx2txt.controls`); ``vml_shapes``: ``{sheet name:
+    {"vml", "vmlRels"}}``, other shapes of the legacy drawing; ``rich_data``: the
     ``xl/richData/`` parts (``[{"file", "type", "contentType", "rels"}]``)
     with ``rich_data_files``, their XML; ``ole_objects``: ``{sheet name:
     {"xml", "rels", "vml", "vmlRels"}}`` with ``embeddings``, the objects;
@@ -1170,7 +1219,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     slicer and timeline styles).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
-                 zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls,
+                 zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
@@ -1218,6 +1267,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_kept_parts(parts, kept_parts or {}, part_files or {}, sheet_paths)
     _add_root_relationships(parts, root_relationships or [])
     _add_linked_elements(parts, sheet_paths, linked_elements or {}, extension_parts or {})
+    # After the parts kept as they are: they keep their names.
+    _add_loose_vml(parts, sheet_paths, vml_shapes or {}, media or {})
     if pivot_caches:
         _pivot_records(parts)
         _pivot_caches(parts)
@@ -1336,6 +1387,7 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
                 "background": _background(archive, names, sheet_path, sheet_xml),
                 "headerFooterPictures": _header_footer_pictures(archive, names, sheet_path, sheet_xml),
                 "formControls": _form_controls(archive, names, sheet_path, sheet_xml)[0],
+                "vmlShapes": _loose_vml(archive, names, sheet_path, sheet_xml)[:2],
                 "oleObjects": _ole_objects(archive, names, sheet_path, sheet_xml)[:3],
                 "extensions": exts,
                 "linkedElements": linked_elements,
@@ -1692,7 +1744,7 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                 form, parts = _form_controls(archive, set(names), sheet_path, xml)
                 ole, _, _, ole_parts = _ole_objects(archive, set(names), sheet_path, xml)
                 sheet_controls[sheet_name] = (form, ole)
-                kept_parts = set(kept_parts) | parts | ole_parts
+                kept_parts = set(kept_parts) | parts | ole_parts | _loose_vml(archive, set(names), sheet_path, xml)[2]
         kept_parts = set(kept_parts) | linked | _drawing_add_ins(archive, names) | _pivot_cache_parts(archive, names)
         core = core_part(archive)
         if core:

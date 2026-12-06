@@ -136,6 +136,15 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   has a palette of its own and recent colors; found on 30 test files with
   their own palette (Apache POI, LibreOffice, ClosedXML) and 31 with recent
   colors.
+- Buttons written as shapes of the legacy drawing only, without
+  `<controls>` (XlsxWriter writes them so, and so did older Excel; the button
+  runs a macro), and camera pictures (a live picture of a range) were
+  dropped without a warning. They are now kept as `vmlShapes` in the sheet
+  file (the VML shapes, their pictures in `data/media/`) and written back
+  into the sheet's legacy drawing, next to the comments' boxes; `cat` shows
+  the macro a button runs. Example 11 has a button running its macro; found
+  on 9 test files with buttons (XlsxWriter, Apache POI) and one with camera
+  pictures (LibreOffice).
 
 ## [0.9.7] - 2026-12-05
 

@@ -143,6 +143,8 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             lines.append(f"embedded object {prog_id}: {file}")
         for name in controls.names(sheet.get("formControls") or {}):
             lines.append(f"form control {html.unescape(name)!r}")
+        for name in controls.loose_names(sheet.get("vmlShapes") or {}):
+            lines.append(f"legacy {html.unescape(name)}")
         for rel in (sheet.get("headerFooterPictures") or {}).get("rels", {}).values():
             lines.append(f"header/footer picture: {rel.get('file')}")
         for image in sheet.get("images", []):
