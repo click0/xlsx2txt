@@ -266,6 +266,27 @@ def style_extensions(xml: str) -> tuple[dict[int, str], dict[int, str]]:
     return found["cellXfs"], found["dxfs"]
 
 
+# What Excel writes in every styles part: the default slicer and timeline
+# styles, the same as having none.
+_DEFAULT_STYLE_EXTENSION = re.compile(
+    r'<(?:\w+:)?(?:slicerStyles\s+defaultSlicerStyle="SlicerStyleLight1"'
+    r'|timelineStyles\s+defaultTimelineStyle="TimeSlicerStyleLight1")\s*/>')
+
+
+def stylesheet_extensions(xml: str) -> str | None:
+    """The ``<extLst>`` of a styles part (custom slicer and timeline styles,
+    their formats), self-contained; None when it holds only the defaults."""
+    root, children = split_children(xml)
+    ext_list = next((child for child in children if local_name(child) == "extLst"), None)
+    if ext_list is None:
+        return None
+    for ext in split_children(ext_list)[1]:
+        inner = split_children(ext)[1]
+        if not (len(inner) == 1 and _DEFAULT_STYLE_EXTENSION.fullmatch(inner[0].strip())):
+            return self_contained(ext_list, root)
+    return None
+
+
 _apply_stylesheet = _excel_reader.apply_stylesheet
 
 

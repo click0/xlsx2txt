@@ -478,6 +478,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         backgrounds={s["name"]: s["background"] for s in model["sheets"] + chartsheets if s.get("background")},
         header_footer_pictures={s["name"]: s["headerFooterPictures"] for s in model["sheets"] + chartsheets
                                 if s.get("headerFooterPictures")},
+        stylesheet_extensions=(model["styles"].get("tableStyles") or {}).get("extLst"),
         chartsheet_elements={s["name"]: s["xmlElements"] for s in chartsheets if s.get("xmlElements")},
         charts={s["name"]: s.get("charts", []) for s in model["sheets"] + model["workbook"].get("chartsheets", [])},
         chart_parts=model.get("chartParts") or {},

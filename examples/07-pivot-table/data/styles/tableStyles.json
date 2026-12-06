@@ -1,0 +1,24 @@
+{
+  "styles": [
+    {
+      "name": "Fruit slicer",
+      "pivot": false,
+      "table": false,
+      "elements": [
+        {
+          "type": "wholeTable",
+          "dxf": {
+            "border": {
+              "left": {"style": "thin", "color": "FF548235"},
+              "right": {"style": "thin", "color": "FF548235"},
+              "top": {"style": "thin", "color": "FF548235"},
+              "bottom": {"style": "thin", "color": "FF548235"}
+            }
+          }
+        },
+        {"type": "headerRow", "dxf": {"font": {"bold": true, "color": "FF375623"}}}
+      ]
+    }
+  ],
+  "extLst": "<extLst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><ext uri=\"{46F421CA-312F-682f-3DD2-61675219B42D}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:dxfs count=\"2\"><dxf><font><color rgb=\"FFFFFFFF\"/></font><fill><patternFill><bgColor rgb=\"FF548235\"/></patternFill></fill></dxf><dxf><font><color rgb=\"FF548235\"/></font><fill><patternFill><bgColor rgb=\"FFE2EFDA\"/></patternFill></fill></dxf></x14:dxfs></ext><ext uri=\"{EB79DEF2-80B8-43e5-95BD-54CBDDF9020C}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:slicerStyles defaultSlicerStyle=\"SlicerStyleLight1\"><x14:slicerStyle name=\"Fruit slicer\"><x14:slicerStyleElements><x14:slicerStyleElement type=\"selectedItemWithData\" dxfId=\"0\"/><x14:slicerStyleElement type=\"unselectedItemWithData\" dxfId=\"1\"/></x14:slicerStyleElements></x14:slicerStyle></x14:slicerStyles></ext></extLst>"
+}

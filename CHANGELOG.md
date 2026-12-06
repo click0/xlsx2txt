@@ -57,6 +57,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   custom style with its formatting; `cat` lists the custom styles and
   `diff` compares them. Example 03's budget table has a custom style; checked
   on the 19 test files with custom table styles (Apache POI, ClosedXML).
+- Custom slicer and timeline styles were dropped with the extensions of
+  the styles part (`<styleSheet><extLst>`: the slicer elements and their
+  formats; the table style part of a custom slicer style is kept with the
+  table styles above). The extensions are now kept as they are in
+  `tableStyles.json` (`extLst`) when they hold more than the defaults Excel
+  writes in every file. Example 07's slicer has a custom style.
 
 ## [0.9.7] - 2026-12-05
 

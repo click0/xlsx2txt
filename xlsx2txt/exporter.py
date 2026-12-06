@@ -39,6 +39,7 @@ from xlsx2txt.package import (
 )
 from xlsx2txt.pivots import export_pivots
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name
+from xlsx2txt.openpyxl_fixes import stylesheet_extensions
 from xlsx2txt.styles import (
     StyleTable,
     color_to_json,
@@ -762,7 +763,13 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     }
 
     style_table = styles.to_json()
-    table_styles = table_styles_to_json(wb._table_styles, wb._differential_styles)
+    table_styles = table_styles_to_json(wb._table_styles, wb._differential_styles) or {}
+    with zipfile.ZipFile(path) as archive:
+        if "xl/styles.xml" in archive.namelist():
+            # Custom slicer and timeline styles: the extensions of the styles part.
+            ext_list = stylesheet_extensions(archive.read("xl/styles.xml").decode("utf-8"))
+            if ext_list:
+                table_styles["extLst"] = ext_list
     if table_styles:
         style_table["tableStyles"] = table_styles
     return {

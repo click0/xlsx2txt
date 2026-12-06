@@ -285,7 +285,9 @@ DEFAULT_TABLE_STYLES = {"defaultTableStyle": "TableStyleMedium9", "defaultPivotS
 def table_styles_to_json(table_styles, differential_styles) -> dict[str, Any] | None:
     """``{"defaultTableStyle", "defaultPivotStyle", "styles": [{"name",
     "pivot", "table", "elements": [{"type", "size", "dxf"}]}]}`` without
-    what openpyxl writes anyway; None when nothing is left."""
+    what openpyxl writes anyway; None when nothing is left. (The exporter
+    adds ``"extLst"``, the styles part's extensions: custom slicer and
+    timeline styles.)"""
     if table_styles is None:
         return None
     result: dict[str, Any] = {}

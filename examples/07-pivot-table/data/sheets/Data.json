@@ -22,7 +22,7 @@
       "type": "slicers",
       "xml": "<ext uri=\"{A8765BA9-456A-4dab-B4F3-ACF838C121DE}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><x14:slicerList><x14:slicer r:id=\"rId3\"/></x14:slicerList></ext>",
       "parts": {
-        "rId3": {"type": "http://schemas.microsoft.com/office/2007/relationships/slicer", "file": "slicer_d009b0739acdd1d4.xml", "part": "xl/slicers/slicer1.xml", "contentType": "application/vnd.ms-excel.slicer+xml"}
+        "rId3": {"type": "http://schemas.microsoft.com/office/2007/relationships/slicer", "file": "slicer_f54399b3472996c8.xml", "part": "xl/slicers/slicer1.xml", "contentType": "application/vnd.ms-excel.slicer+xml"}
       }
     }
   ],
