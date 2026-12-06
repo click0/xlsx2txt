@@ -44,6 +44,7 @@ from xlsx2txt.styles import (
     rich_text_from_json,
     border_from_json,
     color_from_json,
+    colors_from_json,
     dxf_from_json,
     fill_from_json,
     font_from_json,
@@ -329,6 +330,7 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     styles = model["styles"]
     _apply_default_style(wb, styles)
     table_styles_from_json(styles.get("tableStyles"), wb)
+    colors_from_json(styles.get("colors"), wb)
     applier = StyleApplier(styles)
     applier.register_named(wb)
     pivots = PivotBuilder(model.get("pivots") or {})

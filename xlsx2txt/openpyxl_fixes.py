@@ -34,7 +34,8 @@ Comments lose their formatting (the bold author name Excel puts first, fonts,
 colors): the runs are kept as ``comment.rich`` and written back. Their boxes
 (``comment.shape``) are written in place of the ones openpyxl makes, and so
 are pictures kept as stored (``image.pic_xml``: name, alternative text,
-hyperlink, cropping, outline...).
+hyperlink, cropping, outline...). The colors used last in the color pickers
+(``<mruColors>``, ``wb.recent_colors``) are written with the palette.
 
 openpyxl also writes only the code name and the date system of the workbook
 options (``<workbookPr>``): the others are written from
@@ -71,6 +72,8 @@ from openpyxl.worksheet.cell_range import CellRange
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
+from openpyxl.styles.colors import ColorList
+from openpyxl.writer import excel as _excel_writer
 from openpyxl.writer.excel import ExcelWriter
 from openpyxl.xml.constants import DRAWING_NS, REL_NS, SHEET_DRAWING_NS
 from openpyxl.xml.functions import Element, SubElement, tostring
@@ -476,6 +479,23 @@ def _write_drawing(self, drawing) -> None:
     self.manifest.append(drawing)
 
 
+def _write_stylesheet(wb):
+    """openpyxl's ``write_stylesheet``, also writing the colors used last in
+    the color pickers (``wb.recent_colors``, set by the importer)."""
+    tree = _openpyxl_write_stylesheet(wb)
+    recent = getattr(wb, "recent_colors", None)
+    if recent:
+        colors = ColorList(indexedColors=wb._colors, mruColors=recent).to_tree()
+        for index, child in enumerate(tree):
+            if child.tag.rsplit("}", 1)[-1] == "colors":
+                tree[index] = colors
+                break
+    return tree
+
+
+_openpyxl_write_stylesheet = _excel_writer.write_stylesheet
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -498,3 +518,4 @@ CommentSheet.comments = property(_comments)
 CommentRecord.from_cell = classmethod(_comment_record)
 ShapeWriter.write = _write_comment_shapes
 ExcelWriter._write_drawing = _write_drawing
+_excel_writer.write_stylesheet = _write_stylesheet

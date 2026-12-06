@@ -2,17 +2,18 @@
   "algorithm": "sha256",
   "files": {
     "data/parts/featurePropertyBag_a2b721db54958237.xml": "a2b721db549582370ea25eb34d585c0e01d42989b19ae640966eb89997a3bf22",
-    "data/sheets/Styles.json": "a01586319575653a08abce82a084507cd83f26771c86258a75c5e437e166123c",
+    "data/sheets/Styles.json": "38db565edc2839cfbcd2d1e21ddfec32ce595ad2e13228186ce7b9cd6b8d4df1",
     "data/sheets/_index.json": "de1a3834384ef5718c375034ad76ab9bfc9c64d27c6db24d939032bd871d78a9",
     "data/styles/alignments.json": "d7776c0afecf0da28f165f7b6003c9effdbaa82a8f68cf376881a66794a12c23",
     "data/styles/borders.json": "556e9490e4c5d69ca33fec608cdea5328eb12238213eeca92cc8cf4f26beb38f",
-    "data/styles/cellStyles.json": "da5ee3b8c8c0ff7cd49c7a31ca89bfc721cc5628355ca4bae2f7928af61f1d4f",
+    "data/styles/cellStyles.json": "885f4203bd8e1f148f0ef41ef7c808f1965c53e436af9b31eac0ce3376079716",
+    "data/styles/colors.json": "d8440cc9fb7fe7f87bc2eeada46031c20a0112dec9624a7007241dd662603443",
     "data/styles/fills.json": "28099d122cc8122655a2d65d02dfb19b3bd1aeb2a54224ebbb7463a7bdc0fca4",
-    "data/styles/fonts.json": "6be31a8ba6d63ade87b335d0c0b0d32e9ef8b0d9ea854f93b40d9910518dd56f",
+    "data/styles/fonts.json": "bb4ea003d43c2463b073cac39a22c000f826ca6d5b801e89a629408277acf4b0",
     "data/styles/namedStyles.json": "e667e081e134105bfca623872489ccec09ac6945046b77e59ccf51afa08da93f",
     "data/styles/protections.json": "1fb78fc2c6cac1dfddf322280f2b5547fc076d54abf544a9f7e7918cc91d7409",
     "data/theme/theme1.xml": "d15e8ebf78ef7b9720839d7ae8fdc81a7df5bc24706d8e137df61a5683c358d9",
     "data/workbook.json": "11607fe291f15eae6958d6279032574d42839f8107c2cc44a8d42b74e7210064",
-    "manifest.json": "e249f0e08e0323c1034ce78a59b51bbef4e26f419062061e2668574869c4a704"
+    "manifest.json": "83c52b99bacc3000137a16dfb56944f076856681e3219db8c2a00b7ead98c617"
   }
 }

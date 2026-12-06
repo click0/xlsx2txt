@@ -29,6 +29,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Freeze panes and split windows, the selected cells, scroll position, zoom, gridlines and their color, tab colors, hidden sheets | ✅ (`view` in the sheet file) |
 | Auto filter, print settings (area, titles, headers/footers, page breaks, printing of comments and errors, copies, paper size), calculation options, sheet and workbook protection | ✅ |
 | Named styles (the cell styles gallery, incl. localized "Normal") | ✅ (`data/styles/namedStyles.json`) |
+| A color palette of its own (what indexed colors mean), the colors used last in the color pickers | ✅ (`data/styles/colors.json`: `indexed`, `recent`) |
 | Custom table and slicer styles, the default style for new tables and pivot tables | ✅ (`data/styles/tableStyles.json`, slicer and timeline styles as the styles' `extLst`; `cat` lists the custom ones) |
 | Tables (ListObjects) | ✅ |
 | Conditional formatting | ✅ |
@@ -142,7 +143,8 @@ report/
 │   │   ├── protections.json
 │   │   ├── cellStyles.json # Combinations referenced by cells ("s")
 │   │   ├── namedStyles.json # Named styles other than the default (optional)
-│   │   └── tableStyles.json # Default and custom table styles (optional)
+│   │   ├── tableStyles.json # Default and custom table styles (optional)
+│   │   └── colors.json     # Color palette of its own, recent colors (optional)
 │   ├── theme/theme1.xml    # Workbook theme (theme colors)
 │   ├── media/              # Images, named by content hash
 │   ├── charts/             # Chart styles, colors, themes, shapes, embedded data

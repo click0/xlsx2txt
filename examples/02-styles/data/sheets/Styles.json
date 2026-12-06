@@ -1,7 +1,7 @@
 {
   "name": "Styles",
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
-  "usedRange": "A1:G21",
+  "usedRange": "A1:G23",
   "dimensions": {
     "columns": {
       "A": {"width": 24.0},
@@ -143,6 +143,7 @@
     "A18": {"v": "Diagonal border", "t": "s", "s": 32},
     "A19": {"v": "Indented, shrink to fit", "t": "s", "s": 33},
     "A20": {"v": "Justified, bottom", "t": "s", "s": 34},
-    "A21": {"v": "Vertical text", "t": "s", "s": 35}
+    "A21": {"v": "Vertical text", "t": "s", "s": 35},
+    "A23": {"v": "Brand color (palette entry 18)", "t": "s", "s": 36}
   }
 }

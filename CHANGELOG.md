@@ -128,6 +128,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   they were. Example 04 has a picture with alternative text, a hyperlink,
   cropping and an outline; 330 of the 331 pictures in the test files come
   back as they were (one has an HD photo part and keeps openpyxl's frame).
+- A workbook's own color palette (`<indexedColors>`) was replaced by
+  openpyxl's, so cells, fonts and borders with an indexed color came back
+  in other colors; the colors used last in the color pickers
+  (`<mruColors>`) were dropped. Both are now kept in
+  `data/styles/colors.json` (`indexed`, `recent`) and written back. Example 02
+  has a palette of its own and recent colors; found on 30 test files with
+  their own palette (Apache POI, LibreOffice, ClosedXML) and 31 with recent
+  colors.
 
 ## [0.9.7] - 2026-12-05
 

@@ -9,6 +9,7 @@ Layout::
     data/styles/{fonts,fills,borders,alignments,protections,cellStyles}.json
     data/styles/namedStyles.json   (optional, named styles other than Normal)
     data/styles/tableStyles.json   (optional, default and custom table styles)
+    data/styles/colors.json        (optional, the color palette and recent colors)
     data/theme/theme1.xml          (optional)
     data/media/image_<hash>.<ext>  (optional, images)
     data/pivots/*.xml              (optional, pivot tables and their caches)
@@ -173,6 +174,8 @@ def write_model(model: dict[str, Any], out_dir: str | Path, force: bool = False)
         put_json(f"{STYLES_DIR}/namedStyles.json", styles["namedStyles"])
     if styles.get("tableStyles"):
         put_json(f"{STYLES_DIR}/tableStyles.json", styles["tableStyles"])
+    if styles.get("colors"):
+        put_json(f"{STYLES_DIR}/colors.json", styles["colors"])
 
     if model.get("theme"):
         files[THEME] = model["theme"].encode("utf-8")
@@ -270,6 +273,8 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
         styles["namedStyles"] = _load_json(in_dir / STYLES_DIR / "namedStyles.json")
     if (in_dir / STYLES_DIR / "tableStyles.json").exists():
         styles["tableStyles"] = _load_json(in_dir / STYLES_DIR / "tableStyles.json")
+    if (in_dir / STYLES_DIR / "colors.json").exists():
+        styles["colors"] = _load_json(in_dir / STYLES_DIR / "colors.json")
 
     theme_path = in_dir / THEME
     # Bytes, not read_text(): keep the original line endings of the theme XML.

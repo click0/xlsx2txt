@@ -274,6 +274,49 @@ def dxf_from_json(data: dict[str, Any] | None) -> DifferentialStyle | None:
 
 
 # ---------------------------------------------------------------------------
+# The color palette (styles.xml <colors>): indexed colors ({"indexed": 10})
+# mean the palette's colors, and the colors used last in the color pickers
+# ---------------------------------------------------------------------------
+
+_MRU_COLORS = re.compile(r"<(?:\w+:)?mruColors\b[^>]*>(.*?)</(?:\w+:)?mruColors>", re.S)
+
+
+def colors_to_json(palette, styles_xml: str | None) -> dict[str, Any] | None:
+    """``{"indexed": [ARGB, ...], "recent": [color, ...]}``: the workbook's
+    own palette (``wb._colors``, when it is not openpyxl's) and the recent
+    colors read from the styles part; None when neither is there."""
+    from openpyxl.styles.colors import COLOR_INDEX
+    from openpyxl.xml.functions import fromstring
+    result: dict[str, Any] = {}
+    palette = list(palette or [])
+    if palette and palette != list(COLOR_INDEX[:len(palette)]):
+        result["indexed"] = palette
+    found = _MRU_COLORS.search(styles_xml or "")
+    if found:
+        inner = re.sub(r"<(/?)[\w.-]+:", r"<\1", found.group(1))  # the main namespace, under any prefix
+        try:
+            elements = list(fromstring(f"<mruColors>{inner}</mruColors>".encode("utf-8")))
+        except Exception:
+            elements = []
+        recent = [color_to_json(Color.from_tree(element)) for element in elements]
+        recent = [color for color in recent if color is not None]
+        if recent:
+            result["recent"] = recent
+    return result or None
+
+
+def colors_from_json(data: dict[str, Any] | None, wb) -> None:
+    """Set the palette and keep the recent colors (``wb.recent_colors``,
+    written by openpyxl_fixes)."""
+    if not data:
+        return
+    if data.get("indexed"):
+        wb._colors = list(data["indexed"])
+    if data.get("recent"):
+        wb.recent_colors = [color_from_json(color) for color in data["recent"]]
+
+
+# ---------------------------------------------------------------------------
 # Table styles (styles.xml <tableStyles>): the default table and pivot table
 # styles and custom styles, whose elements refer to differential formats
 # ---------------------------------------------------------------------------

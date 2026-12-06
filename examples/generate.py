@@ -222,8 +222,8 @@ def basic_data() -> tuple[Workbook, dict]:
 def styles() -> tuple[Workbook, dict]:
     """Fonts, fills (solid, pattern, gradient), borders of every style,
     alignment, protection, number formats, a named style, merged cells,
-    conditional formatting, data validation of many kinds and checkboxes in
-    cells."""
+    conditional formatting, data validation of many kinds, checkboxes in
+    cells, a color palette of its own and recent colors."""
     from xlsx2txt.openpyxl_fixes import ExtStyleArray
 
     wb = _new_workbook("Styles")
@@ -341,6 +341,15 @@ def styles() -> tuple[Workbook, dict]:
         cell = ws.cell(row, 7, done)
         cell.protection = Protection(locked=False)  # can be ticked on the protected sheet
         cell._style = ExtStyleArray(cell._style, CHECKBOX_FORMAT)  # openpyxl has no checkboxes
+
+    # A palette of its own: color 18 (dark blue in Excel's palette) is the
+    # brand's teal, used by an indexed font color; and the colors used last.
+    from openpyxl.styles.colors import COLOR_INDEX
+    wb._colors = list(COLOR_INDEX[:64])
+    wb._colors[18] = "00008C8C"
+    ws["A23"] = "Brand color (palette entry 18)"
+    ws["A23"].font = Font(bold=True, color=Color(indexed=18))
+    wb.recent_colors = [Color(rgb="FF008C8C"), Color(rgb="FFF4B183")]  # written by xlsx2txt.openpyxl_fixes
 
     for column, width in zip("ABCDEFG", (24, 16, 16, 14, 12, 14, 8)):
         ws.column_dimensions[column].width = width

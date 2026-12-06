@@ -294,6 +294,7 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
     _diff_values("workbook.properties", props_a, props_b, out)
     _diff_values("workbook", wb_a, wb_b, out)
     _diff_values("tableStyles", a["styles"].get("tableStyles") or {}, b["styles"].get("tableStyles") or {}, out)
+    _diff_values("colors", a["styles"].get("colors") or {}, b["styles"].get("colors") or {}, out)
     named_a = _named_styles(a["styles"])
     named_b = _named_styles(b["styles"])
     for name in list(named_a) + [n for n in named_b if n not in named_a]:
