@@ -17,6 +17,7 @@ from openpyxl.cell.rich_text import CellRichText
 from openpyxl.packaging.core import DocumentProperties
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.protection import SheetProtection
 from openpyxl.worksheet.views import SheetView
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.xml.functions import tostring
@@ -444,8 +445,10 @@ def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, An
     if printing:
         sheet["print"] = printing
 
-    if ws.protection.sheet:
-        sheet["protection"] = pick_attrs(ws.protection, PROTECTION_ATTRS)
+    protection = pick_attrs(ws.protection, PROTECTION_ATTRS)
+    if ws.protection.sheet or protection != pick_attrs(SheetProtection(), PROTECTION_ATTRS):
+        # Not protected: what is allowed, which Excel keeps for the next time it is.
+        sheet["protection"] = protection
 
     validations = _export_data_validations(ws)
     if validations:

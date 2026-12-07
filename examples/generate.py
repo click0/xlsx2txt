@@ -980,7 +980,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     pane, a ribbon tab, workbook options (update links, keep a backup) and
     the window's position, size and tab bar width, the selected cell, red
     gridlines and a window split in four, a sheet code name for VBA, an XML
-    map with two cells mapped to it."""
+    map with two cells mapped to it, what a sheet that is not protected
+    allows."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"
@@ -1058,6 +1059,9 @@ def workbook_features() -> tuple[Workbook, dict]:
     contacts.sheet_view.pane = Pane(xSplit=3000, ySplit=900, topLeftCell="C4", activePane="bottomRight", state="split")
     contacts.sheet_view.selection = [Selection(pane="topRight"), Selection(pane="bottomLeft"),
                                      Selection(pane="bottomRight", activeCell="A2", sqref="A2:B2")]
+    # Not protected, but rows may be added and deleted once it is (Excel
+    # keeps what is allowed for the next time).
+    contacts.protection.insertRows = contacts.protection.deleteRows = False
     contacts.append(["Name", "Phone"])
     contacts.append(["Olena", "+380 44 000 0000"])
     contacts.defined_names["FirstContact"] = DefinedName("FirstContact", attr_text="Contacts!$A$2")
