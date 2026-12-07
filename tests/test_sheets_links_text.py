@@ -652,3 +652,40 @@ def test_color_palette(tmp_path):
     plain = tmp_path / "plain.xlsx"
     Workbook().save(plain)
     assert "colors" not in export_model(plain)["styles"]  # openpyxl's palette
+
+
+def test_protection_options_of_unprotected_sheet(tmp_path):
+    """What a sheet allows (``<sheetProtection deleteRows="0"/>``) is kept
+    for the next time it is protected: openpyxl wrote it only for protected
+    sheets."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+
+    from xlsx2txt import export_model
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.importer import import_model
+
+    plain = tmp_path / "plain.xlsx"
+    Workbook().save(plain)
+    assert "protection" not in export_model(plain)["sheets"][0]
+    with zipfile.ZipFile(plain) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    assert b"sheetProtection" not in parts["xl/worksheets/sheet1.xml"]
+    # As Excel writes it for a sheet that is not protected.
+    parts["xl/worksheets/sheet1.xml"] = parts["xl/worksheets/sheet1.xml"].replace(
+        b"<pageMargins", b'<sheetProtection deleteRows="0" sort="0"/><pageMargins')
+    path = tmp_path / "options.xlsx"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    protection = model["sheets"][0]["protection"]
+    assert protection["sheet"] is False and protection["deleteRows"] is False and protection["sort"] is False
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        written = re.search(r"<sheetProtection [^>]*>", archive.read("xl/worksheets/sheet1.xml").decode()).group(0)
+    assert 'sheet="0"' in written and 'deleteRows="0"' in written and 'sort="0"' in written

@@ -39,7 +39,9 @@ hyperlink, cropping, outline...). The colors used last in the color pickers
 
 openpyxl also writes only the code name and the date system of the workbook
 options (``<workbookPr>``): the others are written from
-``wb.workbook_properties`` when the importer sets it.
+``wb.workbook_properties`` when the importer sets it. And it writes the
+protection of a sheet only when the sheet is protected: what a sheet that is
+not protected allows (``<sheetProtection deleteRows="0"/>``) is written too.
 """
 
 import html
@@ -70,7 +72,9 @@ from openpyxl.utils.cell import (
     absolute_coordinate, coordinate_to_tuple, get_column_letter, quote_sheetname, range_boundaries,
 )
 from openpyxl.worksheet.cell_range import CellRange
+from openpyxl.worksheet._writer import WorksheetWriter
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
+from openpyxl.worksheet.protection import SheetProtection
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
 from openpyxl.styles.colors import ColorList
@@ -522,6 +526,19 @@ def _write_stylesheet(wb):
 _openpyxl_write_stylesheet = _excel_writer.write_stylesheet
 
 
+def _write_protection(self) -> None:
+    """openpyxl's ``WorksheetWriter.write_protection``, also writing what is
+    allowed on a sheet that is not protected (Excel keeps it for the next
+    time it is): openpyxl writes ``<sheetProtection>`` only when the sheet is
+    protected."""
+    protection = self.ws.protection
+    if protection.sheet or protection.to_tree().attrib != _DEFAULT_PROTECTION:
+        self.xf.send(protection.to_tree())
+
+
+_DEFAULT_PROTECTION = SheetProtection().to_tree().attrib
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -545,3 +562,4 @@ CommentRecord.from_cell = classmethod(_comment_record)
 ShapeWriter.write = _write_comment_shapes
 ExcelWriter._write_drawing = _write_drawing
 _excel_writer.write_stylesheet = _write_stylesheet
+WorksheetWriter.write_protection = _write_protection

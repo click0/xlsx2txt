@@ -150,6 +150,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   sets of values for input cells) were dropped without a warning. They are
   now kept with the sheet's `xmlElements`. Example 06 has two scenarios;
   found on 3 test files (LibreOffice, ClosedXML).
+- What a sheet that is not protected allows (Review > Protect Sheet: the
+  actions users may take once it is; Excel keeps them after the protection
+  is removed) was dropped: openpyxl writes `<sheetProtection>` only for
+  protected sheets. It is now exported as the sheet's `protection` with
+  `"sheet": false` and written back. Example 06 has a sheet allowing rows
+  to be added and deleted; found on 13 test files (Apache POI, LibreOffice).
 
 ## [0.9.7] - 2026-12-05
 

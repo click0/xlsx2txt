@@ -19,6 +19,7 @@
   "print": {
     "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
   },
+  "protection": {"sheet": false, "objects": false, "scenarios": false, "formatCells": true, "formatRows": true, "formatColumns": true, "insertColumns": true, "insertRows": false, "insertHyperlinks": true, "deleteColumns": true, "deleteRows": false, "selectLockedCells": false, "selectUnlockedCells": false, "sort": true, "autoFilter": true, "pivotTables": true},
   "definedNames": [{"name": "FirstContact", "value": "Contacts!$A$2"}],
   "background": "image_876a396b3176fb74.png",
   "cells": {
