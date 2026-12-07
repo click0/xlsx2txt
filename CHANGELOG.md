@@ -146,6 +146,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   the macro a button runs. Example 11 has a button running its macro; found
   on 9 test files with buttons (XlsxWriter, Apache POI) and one with camera
   pictures (LibreOffice).
+- What-If scenarios (Data > What-If Analysis > Scenario Manager: named
+  sets of values for input cells) were dropped without a warning. They are
+  now kept with the sheet's `xmlElements`. Example 06 has two scenarios;
+  found on 3 test files (LibreOffice, ClosedXML).
 
 ## [0.9.7] - 2026-12-05
 

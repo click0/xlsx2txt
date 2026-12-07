@@ -973,7 +973,7 @@ def workbook_features() -> tuple[Workbook, dict]:
     sheet and workbook protection, printing (area of whole columns, titles,
     headers/footers, page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
     very hidden sheets, a sheet-scoped name, an editable range with its own
-    password, a custom view with its own printer settings, data consolidated
+    password and two scenarios for it, a custom view with its own printer settings, data consolidated
     from another workbook, a sheet background picture, a logo in the page
     header, "open as read-only" recommended, a web query (data
     connection, query table, custom XML part), an Office add-in in a task
@@ -1088,6 +1088,10 @@ def workbook_features() -> tuple[Workbook, dict]:
             '<protectedRanges><protectedRange sqref="B3" name="Input" algorithmName="SHA-512" '
             'hashValue="Dg5gGu0VbAqKeUzRz6dHo9nJ0mkPzqtNUnvWIBNExmuYrfgjeRUvePjPH8zhL2CrYhhlymzCP9Pyo6EZAwN7Vw==" '
             'saltValue="yMNjgUq6n7Hs2cRldfQ+Bg==" spinCount="100000"/></protectedRanges>',
+            # What-If Analysis > Scenario Manager: values for B3 to switch between.
+            '<scenarios current="0" show="0"><scenario name="Low" locked="1" count="1" user="xlsx2txt" '
+            'comment="The smallest input"><inputCells r="B3" val="10"/></scenario><scenario name="High" locked="1" '
+            'count="1" user="xlsx2txt"><inputCells r="B3" val="90"/></scenario></scenarios>',
         ]},
         # The custom view prints with its own printer settings; the
         # consolidated data comes from the workbook linked above.

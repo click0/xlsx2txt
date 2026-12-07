@@ -32,7 +32,7 @@ SHEET_ORDER = [
 ]
 # Worksheet elements openpyxl drops that stand on their own.
 SHEET_KEPT = {
-    "sheetCalcPr", "protectedRanges", "sortState", "dataConsolidate", "customSheetViews", "phoneticPr",
+    "sheetCalcPr", "protectedRanges", "scenarios", "sortState", "dataConsolidate", "customSheetViews", "phoneticPr",
     "cellWatches", "ignoredErrors", "smartTags", "webPublishItems",
 }
 # Worksheet elements openpyxl drops that use relationships.
