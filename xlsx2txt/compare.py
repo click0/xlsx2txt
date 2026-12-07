@@ -42,7 +42,7 @@ def _named_styles(styles: dict[str, Any]) -> dict[str, dict[str, Any]]:
     for entry in styles.get("namedStyles") or []:
         resolved = {key: styles[part][entry[key]] for part, key in _PART_KEYS.items()}
         resolved["numFmt"] = entry.get("numFmt", "General")
-        for key in ("builtinId", "hidden"):
+        for key in ("builtinId", "hidden", "customBuiltin"):
             if key in entry:
                 resolved[key] = entry[key]
         result[entry["name"]] = resolved

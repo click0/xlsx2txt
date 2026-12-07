@@ -156,6 +156,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   protected sheets. It is now exported as the sheet's `protection` with
   `"sheet": false` and written back. Example 06 has a sheet allowing rows
   to be added and deleted; found on 13 test files (Apache POI, LibreOffice).
+- Built-in cell styles changed in Excel (Home > Cell Styles > Modify) lost
+  their mark (`customBuiltin`): openpyxl drops it when it reads and writes
+  the styles. It is now kept as `customBuiltin` in `namedStyles.json` and
+  written back. Example 02 has Heading 1 in green; found on 63 test files.
 
 ## [0.9.7] - 2026-12-05
 

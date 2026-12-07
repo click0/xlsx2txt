@@ -221,9 +221,10 @@ def basic_data() -> tuple[Workbook, dict]:
 
 def styles() -> tuple[Workbook, dict]:
     """Fonts, fills (solid, pattern, gradient), borders of every style,
-    alignment, protection, number formats, a named style, merged cells,
-    conditional formatting, data validation of many kinds, checkboxes in
-    cells, a color palette of its own and recent colors."""
+    alignment, protection, number formats, a named style and a changed
+    built-in one, merged cells, conditional formatting, data validation of
+    many kinds, checkboxes in cells, a color palette of its own and recent
+    colors."""
     from xlsx2txt.openpyxl_fixes import ExtStyleArray
 
     wb = _new_workbook("Styles")
@@ -301,6 +302,13 @@ def styles() -> tuple[Workbook, dict]:
     wb.add_named_style(highlight)
     ws["F6"] = "Named style"
     ws["F6"].style = "Highlight"
+    # A built-in style changed (Home > Cell Styles > Modify): Heading 1 in green.
+    heading = NamedStyle(name="Heading 1", builtinId=16, font=Font(bold=True, size=15, color="FF00B050"),
+                         border=Border(bottom=Side(style="thick", color="FF00B050")))
+    heading.customBuiltin = True  # written by xlsx2txt.openpyxl_fixes
+    wb.add_named_style(heading)
+    ws["F7"] = "Changed built-in style"
+    ws["F7"].style = "Heading 1"
 
     ws.conditional_formatting.add("D3:D6", CellIsRule(operator="lessThan", formula=["0"],
                                                        font=Font(color="FF9C0006"),
