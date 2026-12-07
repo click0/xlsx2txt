@@ -302,3 +302,33 @@ def test_localized_default_style(tmp_path):
     import_model(model, restored)
     assert load_workbook(restored).named_styles == ["Звичайний"]
     assert diff_models(model, export_model(restored), ignore_cached=True) == []
+
+
+def test_changed_builtin_style(tmp_path):
+    """A built-in cell style changed in Excel (Heading 1 in another color) is
+    marked ``customBuiltin``: openpyxl dropped the mark."""
+    import re
+    import zipfile
+
+    from openpyxl.styles import Font, NamedStyle
+
+    source = tmp_path / "heading.xlsx"
+    wb = Workbook()
+    heading = NamedStyle(name="Heading 1", builtinId=16, font=Font(bold=True, size=15, color="FF00B050"))
+    heading.customBuiltin = True
+    wb.add_named_style(heading)
+    wb.active["A1"] = "Title"
+    wb.active["A1"].style = "Heading 1"
+    wb.save(source)
+    with zipfile.ZipFile(source) as archive:
+        assert re.search(r'<cellStyle name="Heading 1"[^>]*customBuiltin="1"', archive.read("xl/styles.xml").decode())
+
+    model = export_model(source)
+    (entry,) = [s for s in model["styles"]["namedStyles"] if s["name"] == "Heading 1"]
+    assert entry["customBuiltin"] is True and entry["builtinId"] == 16
+    restored = tmp_path / "restored.xlsx"
+    export_xlsx(source, tmp_path / "out")
+    import_dir(tmp_path / "out", restored)
+    with zipfile.ZipFile(restored) as archive:
+        assert re.search(r'<cellStyle name="Heading 1"[^>]*customBuiltin="1"', archive.read("xl/styles.xml").decode())
+    assert diff_models(model, export_model(restored), ignore_cached=True) == []

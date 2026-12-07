@@ -463,6 +463,8 @@ class StyleTable:
                 entry["builtinId"] = named.builtinId
             if named.hidden:
                 entry["hidden"] = True
+            if getattr(named, "customBuiltin", None):  # a built-in style that was changed
+                entry["customBuiltin"] = True
             entry.update(self._parts(named))
             self._named.append(entry)
 
@@ -510,16 +512,19 @@ class StyleApplier:
                  default.number_format) = self._build(entry)
                 default.name = entry["name"]
                 default.builtinId = entry.get("builtinId")
+                default.customBuiltin = entry.get("customBuiltin")
                 existing = set(wb.named_styles)
                 continue
             if entry["name"] in existing:
                 continue
             font, fill, border, alignment, protection, num_fmt = self._build(entry)
-            wb.add_named_style(NamedStyle(
+            named = NamedStyle(
                 name=entry["name"], font=font, fill=fill, border=border, alignment=alignment,
                 protection=protection, number_format=num_fmt, builtinId=entry.get("builtinId"),
                 hidden=entry.get("hidden", False),
-            ))
+            )
+            named.customBuiltin = entry.get("customBuiltin")  # written by openpyxl_fixes
+            wb.add_named_style(named)
 
     def apply(self, obj, index: int) -> None:
         from copy import copy

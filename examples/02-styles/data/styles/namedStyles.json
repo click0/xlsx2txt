@@ -1,3 +1,4 @@
 [
-  {"name": "Highlight", "font": 0, "fill": 0, "border": 0, "alignment": 0, "protection": 0, "numFmt": "General"}
+  {"name": "Highlight", "font": 0, "fill": 0, "border": 0, "alignment": 0, "protection": 0, "numFmt": "General"},
+  {"name": "Heading 1", "builtinId": 16, "customBuiltin": true, "font": 1, "fill": 1, "border": 1, "alignment": 0, "protection": 0, "numFmt": "General"}
 ]

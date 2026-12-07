@@ -2,18 +2,18 @@
   "algorithm": "sha256",
   "files": {
     "data/parts/featurePropertyBag_a2b721db54958237.xml": "a2b721db549582370ea25eb34d585c0e01d42989b19ae640966eb89997a3bf22",
-    "data/sheets/Styles.json": "38db565edc2839cfbcd2d1e21ddfec32ce595ad2e13228186ce7b9cd6b8d4df1",
+    "data/sheets/Styles.json": "910ea7d69a2fc03c2c59490ca07384261c703c903f795d52cf05452c1e69fe6a",
     "data/sheets/_index.json": "de1a3834384ef5718c375034ad76ab9bfc9c64d27c6db24d939032bd871d78a9",
     "data/styles/alignments.json": "d7776c0afecf0da28f165f7b6003c9effdbaa82a8f68cf376881a66794a12c23",
-    "data/styles/borders.json": "556e9490e4c5d69ca33fec608cdea5328eb12238213eeca92cc8cf4f26beb38f",
-    "data/styles/cellStyles.json": "885f4203bd8e1f148f0ef41ef7c808f1965c53e436af9b31eac0ce3376079716",
+    "data/styles/borders.json": "12cc7e9c16ef44f8ed64d94137b41eacf75e1385f64a7abcd38009d26a0fc3af",
+    "data/styles/cellStyles.json": "264042b098a27c8555ccb24fafc7d0e62748ab86c3728c1bda71eb339d7d31a8",
     "data/styles/colors.json": "d8440cc9fb7fe7f87bc2eeada46031c20a0112dec9624a7007241dd662603443",
     "data/styles/fills.json": "28099d122cc8122655a2d65d02dfb19b3bd1aeb2a54224ebbb7463a7bdc0fca4",
-    "data/styles/fonts.json": "bb4ea003d43c2463b073cac39a22c000f826ca6d5b801e89a629408277acf4b0",
-    "data/styles/namedStyles.json": "e667e081e134105bfca623872489ccec09ac6945046b77e59ccf51afa08da93f",
+    "data/styles/fonts.json": "cd651894aab5c69401b48ca261957f1cb49e11fc865feacb6d5c4cc572ee2aff",
+    "data/styles/namedStyles.json": "af3b1574307be854aec5216343a41b53629ba8101dd545c07bb402c29ac47d18",
     "data/styles/protections.json": "1fb78fc2c6cac1dfddf322280f2b5547fc076d54abf544a9f7e7918cc91d7409",
     "data/theme/theme1.xml": "d15e8ebf78ef7b9720839d7ae8fdc81a7df5bc24706d8e137df61a5683c358d9",
     "data/workbook.json": "11607fe291f15eae6958d6279032574d42839f8107c2cc44a8d42b74e7210064",
-    "manifest.json": "83c52b99bacc3000137a16dfb56944f076856681e3219db8c2a00b7ead98c617"
+    "manifest.json": "5c7940377802334ae5eee782996400c414e38c677f72100852cfc82852632e7d"
   }
 }

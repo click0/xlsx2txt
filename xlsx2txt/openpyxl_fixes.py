@@ -14,7 +14,8 @@ a workbook as a whole when one of these is in it:
   (``operator="expression"``, written by LibreOffice): the operator only
   matters for "cell value" rules; it is dropped with a warning.
 - Cell styles without a name (the name is optional; Excel knows a built-in
-  style by its number): named after the built-in style.
+  style by its number): named after the built-in style. Whether a built-in
+  style was changed (``customBuiltin``) is kept: openpyxl dropped it.
 - Print areas of whole rows or columns (``Sheet1!$1:$3``, ``Sheet1!$A:$C``):
   openpyxl reads ranges of cells only and dropped the print area with a
   warning. They are read as ranges over all columns or rows and written back
@@ -65,7 +66,7 @@ from openpyxl.reader import excel as _excel_reader
 from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.fills import Fill, PatternFill
-from openpyxl.styles.named_styles import _NamedCellStyle
+from openpyxl.styles.named_styles import NamedStyle, _NamedCellStyle
 from openpyxl.styles.styleable import StyleableObject
 from openpyxl.styles.stylesheet import Stylesheet
 from openpyxl.utils.cell import (
@@ -187,6 +188,25 @@ def _named_style(self, name=None, xfId=None, builtinId=None, *args, **kwargs):
         number = int(builtinId) if str(builtinId).isdigit() else None
         name = BUILTIN_STYLE_NAMES.get(number) or f"Style {builtinId if builtinId is not None else xfId}"
     _named_style_init(self, name, xfId, builtinId, *args, **kwargs)
+
+
+def _expand_named_style(self, style_ref):
+    """openpyxl's ``Stylesheet._expand_named_style``, keeping whether a
+    built-in style was changed (``customBuiltin``)."""
+    named = _openpyxl_expand_named_style(self, style_ref)
+    named.customBuiltin = style_ref.customBuiltin
+    return named
+
+
+def _as_name(self):
+    """openpyxl's ``NamedStyle.as_name``, writing ``customBuiltin``."""
+    named = _openpyxl_as_name(self)
+    named.customBuiltin = getattr(self, "customBuiltin", None)
+    return named
+
+
+_openpyxl_expand_named_style = Stylesheet._expand_named_style
+_openpyxl_as_name = NamedStyle.as_name
 
 
 # ---------------------------------------------------------------------------
@@ -549,6 +569,8 @@ _replace(Consolidation, "pages", NestedSequence(expected_type=Page, count=True))
 _replace(Rule, "operator", _KnownOperator(values=Rule.operator.values))
 _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
 _NamedCellStyle.__init__ = _named_style
+Stylesheet._expand_named_style = _expand_named_style
+NamedStyle.as_name = _as_name
 PrintArea.from_string = classmethod(_print_area_from_string)
 PrintArea.__str__ = _print_area_text
 CellStyleList._to_array = lambda self: _CellFormats(_cell_formats(self))

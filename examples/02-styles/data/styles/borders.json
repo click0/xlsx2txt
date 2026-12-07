@@ -1,5 +1,6 @@
 [
   {"bottom": {"style": "thin", "color": "FF999999"}},
+  {"bottom": {"style": "thick", "color": "FF00B050"}},
   {},
   {
     "left": {"style": "thin", "color": "FF999999"},
