@@ -201,7 +201,8 @@ A formula cell with `"cm": 1` is a dynamic array formula: it spills over
 `fRef` in Excel 365 (without `cm` it is a legacy `{=...}` array formula).
 `xmlElements` (in a sheet file and in `workbook.json`) keeps, as XML, the
 elements openpyxl has no model for — e.g. `<ignoredErrors>` (switched-off
-error checks), `<protectedRanges>`, `<customSheetViews>`, `<sortState>`,
+error checks), `<protectedRanges>`, `<scenarios>` (What-If Analysis >
+Scenario Manager), `<customSheetViews>`, `<sortState>`,
 `<fileSharing>` — and `extensions` in `workbook.json` the workbook's own
 Excel extensions. Elements that refer to other parts are in `linkedElements`
 with what they refer to: a custom view with its own printer settings (the

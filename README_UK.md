@@ -204,7 +204,8 @@ Excel, VML-фігура, відсутня, якщо це поле, яке пиш
 вона розливається на `fRef` (без `cm` це стара формула масиву `{=...}`).
 `xmlElements` (у файлі аркуша та в `workbook.json`) зберігає як XML елементи,
 для яких в openpyxl немає моделі, — наприклад `<ignoredErrors>` (вимкнені
-перевірки помилок), `<protectedRanges>`, `<customSheetViews>`, `<sortState>`,
+перевірки помилок), `<protectedRanges>`, `<scenarios>` (Аналіз «що як» >
+Диспетчер сценаріїв), `<customSheetViews>`, `<sortState>`,
 `<fileSharing>`, — а `extensions` у `workbook.json` — власні розширення
 Excel на рівні книги. Елементи, що посилаються на інші частини, лежать у
 `linkedElements` разом із тим, на що вони посилаються: представлення з

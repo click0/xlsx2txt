@@ -18,6 +18,8 @@ SHEET_ELEMENTS = {
     "protectedRanges": '<protectedRanges><protectedRange sqref="A1:A3" name="Inputs" '
                        'algorithmName="SHA-512" hashValue="abc=" saltValue="def=" spinCount="100000"/>'
                        '</protectedRanges>',
+    "scenarios": '<scenarios current="0"><scenario name="High" locked="1" count="1" user="Olena">'
+                 '<inputCells r="A1" val="90"/></scenario></scenarios>',
     "sortState": '<sortState ref="A1:A3"><sortCondition descending="1" ref="A1:A3"/></sortState>',
     "dataConsolidate": '<dataConsolidate function="sum"/>',
     "customSheetViews": '<customSheetViews><customSheetView guid="{11111111-1111-1111-1111-111111111111}" '
