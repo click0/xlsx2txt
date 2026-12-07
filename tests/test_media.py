@@ -347,3 +347,63 @@ def test_picture_as_stored(tmp_path):
     wb.active.add_image(Image(BytesIO(_png((200, 30, 30)))), "B2")
     wb.save(plain)
     assert "pic" not in export_model(plain)["sheets"][0]["images"][0]
+
+
+def test_picture_with_svg(tmp_path):
+    """An icon Excel inserts is an SVG picture with a PNG for older readers:
+    the SVG (a picture of its own) was lost, and so was an HD photo."""
+    import re
+    import zipfile
+
+    from xlsx2txt.converter import roundtrip_diff
+
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3"/></svg>'
+    path = tmp_path / "icon.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.add_image(Image(BytesIO(_png((30, 30, 200)))), "B2")
+    wb.save(path)
+    pic = ('<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Graphic 1" descr="A dot"/><xdr:cNvPicPr>'
+           '<a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip '
+           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"><a:extLst>'
+           '<a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip '
+           'xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId2"/></a:ext>'
+           '</a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm>'
+           '<a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/>'
+           '</a:prstGeom></xdr:spPr></xdr:pic>')
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    drawing = parts["xl/drawings/drawing1.xml"].decode()
+    drawing = re.sub(r"<pic>.*</pic>", pic, drawing, flags=re.S).replace(
+        "<wsDr ", '<wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ', 1)
+    parts["xl/drawings/drawing1.xml"] = drawing.encode()
+    parts["xl/drawings/_rels/drawing1.xml.rels"] = parts["xl/drawings/_rels/drawing1.xml.rels"].replace(
+        b"</Relationships>", b'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+        b'relationships/image" Target="../media/image2.svg"/></Relationships>')
+    parts["xl/media/image2.svg"] = svg
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        b"<Default ", b'<Default Extension="svg" ContentType="image/svg+xml"/><Default ', 1)
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    (image,) = model["sheets"][0]["images"]
+    assert "svgBlip" in image["pic"]
+    (name,) = [rel["file"] for rel in image["rels"].values()]
+    assert name.endswith(".svg") and model["media"][name] == svg
+    assert roundtrip_diff(model) == []
+
+    out = tmp_path / "out"
+    export_xlsx(path, out)
+    assert (out / "data" / "media" / name).read_bytes() == svg
+    import_dir(out, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        written = archive.read("xl/drawings/drawing1.xml").decode()
+        rels = archive.read("xl/drawings/_rels/drawing1.xml.rels").decode()
+        types = archive.read("[Content_Types].xml").decode()
+        link = re.search(r'<asvg:svgBlip [^>]*r:embed="(rId\d+)"', written).group(1)
+        target = re.search(rf'<Relationship [^>]*Target="/(xl/media/[^"]+)"[^>]*Id="{link}"', rels).group(1)
+        assert archive.read(target) == svg
+    assert 'Extension="svg" ContentType="image/svg+xml"' in types
+    assert export_model(tmp_path / "again.xlsx")["sheets"][0]["images"] == model["sheets"][0]["images"]

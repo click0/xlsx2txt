@@ -19,6 +19,12 @@
     {
       "file": "image_d3eb31aae48ad28c.jpeg",
       "anchor": {"type": "oneCell", "from": {"cell": "K1", "offset": [95250, 0]}, "size": [571500, 571500]}
+    },
+    {
+      "file": "image_b8095db36358d8cb.png",
+      "anchor": {"type": "oneCell", "from": {"cell": "M1"}, "size": [457200, 457200]},
+      "pic": "<xdr:pic xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\"><xdr:nvPicPr><xdr:cNvPr id=\"\" name=\"Graphic 1\" descr=\"Done: a check mark\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed=\"\"><a:extLst><a:ext uri=\"{96DAC541-7B7A-43D3-8B79-37D633B846F1}\"><asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"rId1\"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"457200\" cy=\"457200\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>",
+      "rels": {"rId1": {"type": "image", "file": "image_182913804d3ba9e3.svg"}}
     }
   ],
   "charts": [

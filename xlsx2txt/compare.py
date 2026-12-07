@@ -526,6 +526,9 @@ def validate_model(model: dict[str, Any]) -> list[str]:
         for image in sheet.get("images", []):
             if image.get("file") not in media:
                 errors.append(f"[{sheet.get('name')}] image file not found: data/media/{image.get('file')}")
+            for rel in (image.get("rels") or {}).values():
+                if "file" in rel and rel["file"] not in media:
+                    errors.append(f"[{sheet.get('name')}] picture file not found: data/media/{rel['file']}")
         for coord, record in sheet.get("cells", {}).items():
             where = f"[{sheet.get('name')}] {coord}"
             index = record.get("s", 0)

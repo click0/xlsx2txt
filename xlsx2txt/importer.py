@@ -255,6 +255,12 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
         picture = build_image(media[image["file"]], image["anchor"])
         if image.get("pic"):  # the picture as stored, written by openpyxl_fixes
             picture.pic_xml, picture.pic_rels = image["pic"], image.get("rels") or {}
+            picture.pic_media = {}
+            for rel in picture.pic_rels.values():
+                if "file" in rel:
+                    if rel["file"] not in media:
+                        raise ValueError(f"Sheet '{sheet['name']}': missing image file media/{rel['file']}")
+                    picture.pic_media[rel["file"]] = media[rel["file"]]
         ws.add_image(picture)
 
     for chart in sheet.get("charts", []):

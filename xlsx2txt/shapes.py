@@ -27,6 +27,7 @@ from xlsx2txt.xmlfrag import self_contained as _self_contained
 from xlsx2txt.xmlfrag import split_children as drawing_children
 
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+HDPHOTO = "http://schemas.microsoft.com/office/2007/relationships/hdphoto"  # a picture's HD photo (.wdp)
 
 _ANCHORS = {"twoCellAnchor", "oneCellAnchor", "absoluteAnchor", "AlternateContent"}
 # The first graphic object in an anchor decides what it is.
@@ -189,7 +190,7 @@ def _shape_rels(fragment: str, rels: dict, read: Callable[[str], bytes],
             if entry is None:
                 return None
             result[rel_id] = entry
-        elif rel_type == "image":
+        elif rel_type in ("image", HDPHOTO):
             try:
                 content = read(rel.target)
             except KeyError:
