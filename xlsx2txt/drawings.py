@@ -208,8 +208,8 @@ def picture_xml(pic: str, rels: dict, read, media: dict[str, bytes]) -> dict[str
     if _default_picture(pic):
         return {}
     links = picture_rels(pic, rels, read, media)
-    if links is None or any("file" in link for link in links.values()):
-        return {}  # parts of its own (a linked picture, an HD photo...): openpyxl's frame
+    if links is None:
+        return {}  # links what cannot be kept: openpyxl's frame
     if not links:
         return {"pic": pic}
     # Numbered in order: the ids are the writer's.

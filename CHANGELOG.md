@@ -123,11 +123,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   alternative text, hyperlink (Insert > Link on a picture), cropping,
   outline, rotation, locks and effects were dropped without a warning. The
   picture as stored (its `pic` element) is now kept with the image in the
-  sheet file, with `rels` for its hyperlink, and written back in place of
-  openpyxl's frame; pictures that are openpyxl's frame anyway are left as
-  they were. Example 04 has a picture with alternative text, a hyperlink,
-  cropping and an outline; 330 of the 331 pictures in the test files come
-  back as they were (one has an HD photo part and keeps openpyxl's frame).
+  sheet file, with `rels` for its hyperlink and the other pictures it uses
+  (the SVG of an icon, an HD photo; in `data/media/`), and written back in
+  place of openpyxl's frame; pictures that are openpyxl's frame anyway are
+  left as they were. Example 04 has a picture with alternative text, a
+  hyperlink, cropping and an outline, and an SVG icon; all 331 pictures in
+  the test files come back as they were.
 - A workbook's own color palette (`<indexedColors>`) was replaced by
   openpyxl's, so cells, fonts and borders with an indexed color came back
   in other colors; the colors used last in the color pickers

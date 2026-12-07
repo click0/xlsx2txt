@@ -605,9 +605,26 @@ PICTURE_XML = (
 )
 
 
+# An icon as Excel inserts it: an SVG picture (rId1) with a PNG for programs
+# that cannot show SVG.
+ICON_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" '
+            b'fill="#2E7D32"/><path d="M14 25l7 7 13-15" fill="none" stroke="#fff" stroke-width="5"/></svg>')
+ICON_XML = (
+    '<xdr:pic xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:nvPicPr>'
+    '<xdr:cNvPr id="" name="Graphic 1" descr="Done: a check mark"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/>'
+    '</xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed=""><a:extLst>'
+    '<a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip '
+    'xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId1"/></a:ext></a:extLst>'
+    '</a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/>'
+    '<a:ext cx="457200" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+)
+
+
 def images_and_charts() -> tuple[Workbook, dict]:
     """Images (PNG and JPEG, different anchors; one with alternative text, a
-    hyperlink, cropping and an outline) and charts of many types:
+    hyperlink, cropping and an outline; an SVG icon) and charts of many types:
     clustered and stacked bars, lines with markers, area, scatter, doughnut,
     a bar/line combination with a secondary axis; a chart sheet with its own
     tab color, zoom, page setup and footer. The first
@@ -640,6 +657,11 @@ def images_and_charts() -> tuple[Workbook, dict]:
     photo.anchor = OneCellAnchor(_from=AnchorMarker(col=10, row=0, colOff=95250, rowOff=0),
                                  ext=XDRPositiveSize2D(cx=571500, cy=571500))
     ws.add_image(photo)
+    icon = Image(io.BytesIO(_png((46, 125, 50), (48, 48))))
+    icon.pic_xml = ICON_XML
+    icon.pic_rels = {"rId1": {"type": "image", "file": "icon.svg"}}
+    icon.pic_media = {"icon.svg": ICON_SVG}
+    ws.add_image(icon, "M1")
 
     categories = Reference(ws, min_col=1, min_row=2, max_row=last)
     bar = BarChart()

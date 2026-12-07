@@ -56,6 +56,7 @@ from openpyxl.comments import Comment
 from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
 from openpyxl.comments.shape_writer import ShapeWriter, vmlns as VML_NS
 from openpyxl.formatting.rule import Rule
+from openpyxl.packaging import manifest as _manifest
 from openpyxl.packaging.relationship import Relationship, get_rels_path
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
 from openpyxl.reader import excel as _excel_reader
@@ -436,10 +437,31 @@ _BLIP = f"{{{DRAWING_NS}}}blip"
 _EMBED = f"{{{REL_NS}}}embed"
 
 
+def _picture_part(writer, name: str, content: bytes) -> str:
+    """Write a file a picture uses besides its image (once per writer); its
+    part name, as a relationship target."""
+    parts = writer.__dict__.setdefault("xlsx2txt_media", {})
+    if name not in parts:
+        from xlsx2txt.package import _IMAGE_TYPES
+        extension = name.rsplit(".", 1)[-1] if "." in name else "bin"
+        names = set(writer._archive.namelist())
+        number = 1
+        while f"xl/media/picture{number}.{extension}" in names:
+            number += 1
+        part = f"xl/media/picture{number}.{extension}"
+        writer._archive.writestr(part, content)
+        if f".{extension}" not in _manifest.mimetypes.types_map[True]:  # openpyxl declares the extensions it finds
+            _manifest.mimetypes.add_type(_IMAGE_TYPES.get(extension.lower(), "application/octet-stream"),
+                                         f".{extension}")
+        parts[name] = "/" + part
+    return parts[name]
+
+
 def _write_drawing(self, drawing) -> None:
     """openpyxl's ``ExcelWriter._write_drawing``, writing pictures kept as
     stored (``image.pic_xml``, see :func:`xlsx2txt.drawings.picture_xml`) in
-    place of the frames openpyxl makes, with their hyperlinks."""
+    place of the frames openpyxl makes, with their hyperlinks and other
+    pictures (``image.pic_media``: an SVG, an HD photo)."""
     self._drawings.append(drawing)
     drawing._id = len(self._drawings)
     for chart in drawing.charts:
@@ -464,7 +486,11 @@ def _write_drawing(self, drawing) -> None:
                 continue
             mapping = {}
             for old_id, rel in obj.pic_rels.items():
-                drawing._rels.append(Relationship(Type=full_type(rel["type"]), Target=rel["target"],
+                if "file" in rel:  # another picture of its own: an SVG, an HD photo
+                    target = _picture_part(self, rel["file"], obj.pic_media[rel["file"]])
+                else:
+                    target = rel["target"]
+                drawing._rels.append(Relationship(Type=full_type(rel["type"]), Target=target,
                                                   TargetMode="External" if rel.get("external") else None))
                 mapping[old_id] = f"rId{len(drawing._rels)}"  # the ids _write_rels() gives
             shape_id = int(embed[3:])
