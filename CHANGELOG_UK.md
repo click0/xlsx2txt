@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-08
+
 ### Додано
 - Прапорці в клітинках (Excel 2024: Вставлення → Прапорець). Прапорець — це
   формат клітинки з розширенням (`<xf><extLst>`), яке посилається на
@@ -594,7 +596,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.7...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.8...HEAD
+[0.9.8]: https://github.com/click0/xlsx2txt/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/click0/xlsx2txt/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/click0/xlsx2txt/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/click0/xlsx2txt/compare/v0.9.4...v0.9.5
