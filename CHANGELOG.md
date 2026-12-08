@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-08
+
 ### Added
 - Checkboxes in cells (Excel 2024: Insert → Checkbox). A checkbox is a cell
   format with an extension (`<xf><extLst>`) pointing to
@@ -566,7 +568,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.7...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.8...HEAD
+[0.9.8]: https://github.com/click0/xlsx2txt/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/click0/xlsx2txt/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/click0/xlsx2txt/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/click0/xlsx2txt/compare/v0.9.4...v0.9.5
