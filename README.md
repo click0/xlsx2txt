@@ -22,6 +22,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Checkboxes in cells (Excel 2024: Insert → Checkbox) | ✅ (`extLst` of the cell's style in `cellStyles.json`, the feature property bag in `parts` of `workbook.json`; `cat` shows `[checkbox]`) |
 | Merged cells | ✅ |
 | Named ranges (workbook and sheet scope), macro names with their shortcut keys | ✅ |
+| Document properties (title, author, tags...; company, manager, hyperlink base) and custom properties | ✅ (`properties`, `extendedProperties` and `customProperties` in `workbook.json`) |
 | Comments, with their formatting (the bold author name, fonts, colors) and their boxes (size, place, shown all the time) | ✅ (`comment` of the cell: `text`, `author`, `runs`, `shape`) |
 | Hyperlinks | ✅ |
 | Column widths / row heights, hidden & outline levels | ✅ |

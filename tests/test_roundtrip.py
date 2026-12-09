@@ -200,6 +200,42 @@ def test_custom_properties_roundtrip(tmp_path):
     assert again["workbook"]["customProperties"] == model["workbook"]["customProperties"]
 
 
+def test_extended_properties_roundtrip(tmp_path):
+    """File > Info > Properties: the company, the manager and the base of
+    relative hyperlinks are in docProps/app.xml, which openpyxl writes anew."""
+    import zipfile
+
+    source = tmp_path / "company.xlsx"
+    Workbook().save(source)
+    with zipfile.ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["docProps/app.xml"] = (
+        b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.'
+        b'org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application><Manager>Olena'
+        b'</Manager><Company>Smith &amp; Sons</Company><Template></Template><HyperlinkBase>https://example.com/docs/'
+        b'</HyperlinkBase><AppVersion>16.0300</AppVersion></Properties>')
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(source)
+    assert model["workbook"]["extendedProperties"] == {
+        "manager": "Olena", "company": "Smith & Sons", "hyperlinkBase": "https://example.com/docs/"}
+    assert roundtrip_diff(model) == []
+    from xlsx2txt.importer import import_model
+
+    restored = tmp_path / "restored.xlsx"
+    import_model(model, restored)
+    assert export_model(restored)["workbook"]["extendedProperties"] == model["workbook"]["extendedProperties"]
+    with zipfile.ZipFile(restored) as archive:
+        app = archive.read("docProps/app.xml").decode()
+    assert "<Company>Smith &amp; Sons</Company>" in app and "<Template>" not in app
+
+    plain = tmp_path / "plain.xlsx"
+    Workbook().save(plain)
+    assert "extendedProperties" not in export_model(plain)["workbook"]
+
+
 def test_hidden_zero_width_column_roundtrip(tmp_path):
     import zipfile
 
