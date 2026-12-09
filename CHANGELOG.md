@@ -32,13 +32,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   it writes, so it was written 0 × 0. The anchor stored in the drawing is
   now exported and written back. Example 04 has a chart sheet with the size
   Excel stores; found on 31 test files.
-- Formats of conditional formatting rules (and of tables) that switch
-  something off — bold or italic off, no underline, no fill, no border —
+- Formats of conditional formatting rules (and of tables and pivot tables)
+  that switch something off — bold or italic off, no underline, no fill, no
+  border (also a border side without a style) —
   were written as if they changed nothing, and "no fill" became a solid
   fill: openpyxl reads `patternType="none"` as no pattern (solid in such a
   format) and writes nothing for False. These formats are now kept as XML
   (`xml` in the format) and written back as they were. Example 02 has a
-  rule that switches bold and the fill off; found on 45 test files.
+  rule that switches bold and the fill off; found on 52 test files.
 - The formatting of pivot tables (cells formatted in a pivot table: a
   green grand total, bold subtotals...) pointed at the wrong formats after
   import, or at formats that did not exist: a pivot table refers to its

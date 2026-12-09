@@ -228,9 +228,10 @@ def test_print_area_of_whole_rows_and_columns(tmp_path):
 
 @pytest.mark.parametrize("prefix", ["", "x:"])
 def test_differential_format_switching_off(tmp_path, prefix):
-    """A conditional format that switches bold off and removes the fill
-    (<b val="0"/>, patternType="none"): openpyxl reads "none" as no fill
-    (solid in a differential format) and writes nothing for False."""
+    """A conditional format that switches bold off and removes the fill and a
+    border (<b val="0"/>, patternType="none", <right/>): openpyxl reads "none"
+    as no fill (solid in a differential format) and writes nothing for False
+    or for a side without a style."""
     import re
     import zipfile
 
@@ -255,7 +256,7 @@ def test_differential_format_switching_off(tmp_path, prefix):
     p = prefix
     dxf = (f'<{p}dxf{" xmlns:x=" + chr(34) + "http://schemas.openxmlformats.org/spreadsheetml/2006/main" + chr(34) if p else ""}>'
            f'<{p}font><{p}b val="0"/><{p}color rgb="FFFF0000"/></{p}font><{p}fill><{p}patternFill patternType="none"/>'
-           f'</{p}fill></{p}dxf>')
+           f'</{p}fill><{p}border><{p}right/></{p}border></{p}dxf>')
     styles = re.sub(r"<dxf>.*?</dxf>", dxf, parts["xl/styles.xml"].decode(), count=1, flags=re.S)
     parts["xl/styles.xml"] = styles.encode()
     with zipfile.ZipFile(path, "w") as archive:
@@ -271,6 +272,6 @@ def test_differential_format_switching_off(tmp_path, prefix):
         written = archive.read("xl/styles.xml").decode()
     ElementTree.fromstring(written)  # well-formed
     dxfs = re.search(r"<dxfs.*</dxfs>", written, re.S).group(0)
-    assert f'<{p}b val="0"' in dxfs and 'patternType="none"' in dxfs
+    assert f'<{p}b val="0"' in dxfs and 'patternType="none"' in dxfs and f"<{p}right" in dxfs
     assert export_model(tmp_path / "again.xlsx")["sheets"][0]["conditionalFormatting"] == \
         model["sheets"][0]["conditionalFormatting"]

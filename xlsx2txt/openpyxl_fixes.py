@@ -321,18 +321,20 @@ def style_extensions(xml: str) -> tuple[dict[int, str], dict[int, str]]:
 
 # What a differential format switches off and openpyxl cannot write: bold,
 # italic... off (it writes nothing for False), no underline, no fill (in a
-# differential format a fill without a pattern is solid), no border.
+# differential format a fill without a pattern is solid), no border (a side
+# with style="none" or without a style: openpyxl writes <border/>).
+_SIDE = r"<(?:\w+:)?(?:left|right|top|bottom|diagonal|vertical|horizontal|start|end)\b"
 _DXF_OFF = re.compile(
     r'<(?:\w+:)?(?:b|i|strike|outline|shadow|condense|extend)\s+val="(?:0|false)"'
     r'|<(?:\w+:)?u\s+val="none"|\bpatternType="none"'
-    r'|<(?:\w+:)?(?:left|right|top|bottom|diagonal|vertical|horizontal|start|end)\b[^>]*\bstyle="none"')
+    rf'|{_SIDE}[^>]*\bstyle="none"|{_SIDE}(?![^>]*\bstyle=)[^>]*?/>')
 
 
 def raw_dxfs(xml: str) -> dict[int, str]:
     """``{position: <dxf>}`` of the differential formats of a styles part
     that switch off what openpyxl cannot write (see ``_DXF_OFF``), as
     self-contained fragments."""
-    if "dxf" not in xml or not _DXF_OFF.search(xml):
+    if "dxf" not in xml:
         return {}
     root, children = split_children(xml)
     found = {}
@@ -370,8 +372,9 @@ class RawDifferentialStyle(ExtDifferentialStyle):
     def to_tree(self, tagname=None, idx=None, namespace=None):
         node = Element("dxf")
         root, children = split_children(self.xml)
-        # Each child declares the namespaces it inherits (the format may be prefixed: <x:dxf>).
-        node.append(RawExtensions("".join(self_contained(child, root) for child in children)).to_tree())
+        # Prefixed children declare their namespace (see _canonical_dxf); the
+        # others are in the main namespace, the styles part's default one.
+        node.append(RawExtensions("".join(children)).to_tree())
         return node
 
     def __eq__(self, other):
