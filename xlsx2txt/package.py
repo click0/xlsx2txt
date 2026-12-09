@@ -1486,6 +1486,20 @@ def sheet_ids(path) -> dict[str, int]:
     return ids if list(ids.values()) != list(range(1, len(ids) + 1)) else {}
 
 
+def sheet_states(path) -> dict[str, str]:
+    """``{sheet name: "hidden"/"veryHidden"}`` of the sheets that are not
+    visible (openpyxl reads it for worksheets only)."""
+    with zipfile.ZipFile(path) as archive:
+        xml = archive.read("xl/workbook.xml").decode("utf-8", errors="replace")
+    states = {}
+    for tag in _SHEET_TAG.findall(xml):
+        name = re.search(r'\bname="([^"]*)"', tag)
+        state = re.search(r'\bstate="([^"]*)"', tag)
+        if name and state and state.group(1) != "visible":
+            states[html.unescape(name.group(1))] = state.group(1)
+    return states
+
+
 def _set_sheet_ids(parts, ids: dict[str, int]) -> None:
     if not ids or len(set(ids.values())) != len(ids):
         return

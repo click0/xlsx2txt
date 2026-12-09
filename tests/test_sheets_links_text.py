@@ -760,3 +760,38 @@ def test_quote_prefix_and_pivot_button(tmp_path):
     assert again["A1"].quotePrefix and not again["A1"].pivotButton and again["B1"].pivotButton
     text = render_text(model)
     assert "quote prefix" in text and "pivot button" in text
+
+
+def test_hidden_chartsheet(tmp_path):
+    """openpyxl reads whether a sheet is hidden for worksheets only: a hidden
+    chart sheet came back visible."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, Reference
+
+    from xlsx2txt import export_model
+    from xlsx2txt.importer import import_model
+
+    path = tmp_path / "hidden.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    for value in (1, 2, 3):
+        ws.append([value])
+    for name, state in (("Hidden chart", "hidden"), ("Very hidden chart", "veryHidden")):
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=1, min_row=1, max_row=3))
+        sheet = wb.create_chartsheet(name)
+        sheet.add_chart(chart)
+        sheet.sheet_state = state
+    wb.save(path)
+
+    model = export_model(path)
+    assert [(c["name"], c.get("state")) for c in model["workbook"]["chartsheets"]] == [
+        ("Hidden chart", "hidden"), ("Very hidden chart", "veryHidden")]
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        workbook = archive.read("xl/workbook.xml").decode()
+    assert re.search(r'<sheet name="Hidden chart"[^>]*state="hidden"', workbook)
+    assert re.search(r'<sheet name="Very hidden chart"[^>]*state="veryHidden"', workbook)

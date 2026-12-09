@@ -23,6 +23,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   table field on its header cell (`pivotButton`). They are now kept as
   `quotePrefix` and `pivotButton` in `cellStyles.json`; `cat` shows them.
   Examples 02 and 07 have one each; found on 35 and 128 test files.
+- Hidden chart sheets came back visible: openpyxl reads whether a sheet is
+  hidden for worksheets only. The state of a chart sheet is now read from
+  the workbook part. Example 04 has a hidden chart sheet; found on one test
+  file (XlsxWriter).
 
 ## [0.9.8] - 2026-12-08
 
