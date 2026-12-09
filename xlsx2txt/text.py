@@ -79,6 +79,10 @@ def describe_style(style: dict[str, Any], default: dict[str, Any]) -> str:
         parts.append("protection " + " ".join(f"{k}={v}" for k, v in protection.items()))
     if style.get("extLst"):  # a cell control (xl/featurePropertyBag) or another extension
         parts.append("checkbox" if "xfComplement" in style["extLst"] else "extensions")
+    if style.get("quotePrefix"):
+        parts.append("quote prefix")
+    if style.get("pivotButton"):
+        parts.append("pivot button")
     return "; ".join(parts)
 
 

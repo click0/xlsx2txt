@@ -17,6 +17,7 @@
   {"font": 2, "fill": 1, "border": 2, "alignment": 4, "protection": 0, "numFmt": "General"},
   {"font": 6, "fill": 1, "border": 2, "alignment": 0, "protection": 0, "numFmt": "General"},
   {"font": 2, "fill": 3, "border": 2, "alignment": 0, "protection": 0, "numFmt": "General"},
+  {"font": 2, "fill": 1, "border": 2, "alignment": 0, "protection": 0, "numFmt": "General", "quotePrefix": true},
   {"font": 7, "fill": 1, "border": 2, "alignment": 0, "protection": 0, "numFmt": "General"},
   {"font": 2, "fill": 1, "border": 2, "alignment": 0, "protection": 0, "numFmt": "d mmmm yyyy"},
   {"font": 8, "fill": 1, "border": 2, "alignment": 0, "protection": 0, "numFmt": "General"},

@@ -729,3 +729,34 @@ def test_table_alternative_text(tmp_path):
     with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
         written = archive.read("xl/tables/table1.xml").decode()
     assert re.search(r'<x14:table altText="Prices" altTextSummary="Price per item"\s*/></ext></extLst></table>$', written)
+
+
+def test_quote_prefix_and_pivot_button(tmp_path):
+    """Two flags of a cell format openpyxl reads but xlsx2txt dropped: text
+    typed after an apostrophe ('00123) and a pivot table field's button."""
+    from openpyxl import Workbook, load_workbook
+
+    from xlsx2txt import export_model
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.importer import import_model
+    from xlsx2txt.text import render_text
+
+    path = tmp_path / "flags.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"], ws["B1"] = "00123", "Row Labels"
+    ws["A1"].quotePrefix = True
+    ws["B1"].pivotButton = True
+    wb.save(path)
+
+    model = export_model(path)
+    styles = model["styles"]["cellStyles"]
+    cells = model["sheets"][0]["cells"]
+    assert styles[cells["A1"]["s"]].get("quotePrefix") is True and "pivotButton" not in styles[cells["A1"]["s"]]
+    assert styles[cells["B1"]["s"]].get("pivotButton") is True
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "again.xlsx")
+    again = load_workbook(tmp_path / "again.xlsx").active
+    assert again["A1"].quotePrefix and not again["A1"].pivotButton and again["B1"].pivotButton
+    text = render_text(model)
+    assert "quote prefix" in text and "pivot button" in text

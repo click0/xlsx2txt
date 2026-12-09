@@ -224,7 +224,7 @@ def styles() -> tuple[Workbook, dict]:
     alignment, protection, number formats, a named style and a changed
     built-in one, merged cells, conditional formatting, data validation of
     many kinds, checkboxes in cells, a color palette of its own and recent
-    colors."""
+    colors, text typed after an apostrophe."""
     from xlsx2txt.openpyxl_fixes import ExtStyleArray
 
     wb = _new_workbook("Styles")
@@ -309,6 +309,9 @@ def styles() -> tuple[Workbook, dict]:
     wb.add_named_style(heading)
     ws["F7"] = "Changed built-in style"
     ws["F7"].style = "Heading 1"
+    # Typed as '00123: text that looks like a number, with the apostrophe kept.
+    ws["F8"] = "00123"
+    ws["F8"].quotePrefix = True
 
     ws.conditional_formatting.add("D3:D6", CellIsRule(operator="lessThan", formula=["0"],
                                                        font=Font(color="FF9C0006"),
@@ -1236,7 +1239,7 @@ def pivot_table() -> tuple[Workbook, dict]:
     """Two pivot tables built on one cache: amounts summed by category next to
     the data, and counted by category on another sheet, both filtered by a
     slicer with a custom style; a third one with a cache of its own (other
-    data)."""
+    data). The row field's button is shown on its header cell."""
     wb = _new_workbook("Pivot table")
     ws = wb.active
     ws.title = "Data"
@@ -1246,6 +1249,7 @@ def pivot_table() -> tuple[Workbook, dict]:
     for coord, value in {"D1": "Row Labels", "E1": "Sum of Amount", "D2": "Fruit", "E2": 4,
                          "D3": "Veg", "E3": 6, "D4": "Grand Total", "E4": 10}.items():
         ws[coord] = value
+    ws["D1"].pivotButton = True  # the button of the row field (filter and sort)
 
     cache = CacheDefinition.from_tree(fromstring(PIVOT_CACHE))
     cache.records = RecordList.from_tree(fromstring(PIVOT_RECORDS))
