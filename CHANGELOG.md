@@ -18,6 +18,11 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   table (`<extLst>`), which openpyxl does not read. The table's `<extLst>` is
   now kept at the end of its XML in the sheet file and written back. Example
   03 has a table with alternative text; found on 7 test files (LibreOffice).
+- Two flags of cell formats were dropped: text typed after an apostrophe
+  (`'00123`: a number kept as text, `quotePrefix`) and the button of a pivot
+  table field on its header cell (`pivotButton`). They are now kept as
+  `quotePrefix` and `pivotButton` in `cellStyles.json`; `cat` shows them.
+  Examples 02 and 07 have one each; found on 35 and 128 test files.
 
 ## [0.9.8] - 2026-12-08
 

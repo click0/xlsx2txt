@@ -400,6 +400,11 @@ class _Pool:
         return self._index[key]
 
 
+# Flags of a cell format: the text was typed after an apostrophe ('00123), the
+# cell shows the button of a pivot table field.
+CELL_FLAGS = ("quotePrefix", "pivotButton")
+
+
 class StyleTable:
     """Collects cell styles while exporting.
 
@@ -427,6 +432,9 @@ class StyleTable:
         ext = getattr(getattr(obj, "_style", None), "extLst", None)
         if ext:  # the format's extensions, e.g. a checkbox in the cell
             parts["extLst"] = ext
+        for flag in CELL_FLAGS:  # text typed after an apostrophe; a pivot table field's button
+            if getattr(obj, flag, None):
+                parts[flag] = True
         return parts
 
     def add(self, obj) -> int:
@@ -542,6 +550,9 @@ class StyleApplier:
         obj.alignment = alignment
         obj.protection = protection
         obj.number_format = num_fmt
+        for flag in CELL_FLAGS:
+            if self._styles["cellStyles"][index].get(flag):
+                setattr(obj, flag, True)
         ext = self._styles["cellStyles"][index].get("extLst")
         if ext:
             obj._style = ExtStyleArray(obj._style, ext)

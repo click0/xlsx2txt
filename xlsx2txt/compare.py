@@ -34,6 +34,9 @@ def resolve_style(styles: dict[str, Any], index: int | None) -> dict[str, Any]:
         result["namedStyle"] = style["style"]
     if style.get("extLst"):  # e.g. a checkbox in the cell
         result["extLst"] = style["extLst"]
+    for flag in ("quotePrefix", "pivotButton"):
+        if style.get(flag):
+            result[flag] = True
     return result
 
 

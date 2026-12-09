@@ -18,7 +18,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Feature | Status |
 |---------|--------|
 | Cell values & formulas (incl. array formulas) | ✅ |
-| Styles (fonts, fills, borders, alignment, number formats, protection) | ✅ |
+| Styles (fonts, fills, borders, alignment, number formats, protection; text typed after an apostrophe, pivot table field buttons) | ✅ |
 | Checkboxes in cells (Excel 2024: Insert → Checkbox) | ✅ (`extLst` of the cell's style in `cellStyles.json`, the feature property bag in `parts` of `workbook.json`; `cat` shows `[checkbox]`) |
 | Merged cells | ✅ |
 | Named ranges (workbook and sheet scope), macro names with their shortcut keys | ✅ |

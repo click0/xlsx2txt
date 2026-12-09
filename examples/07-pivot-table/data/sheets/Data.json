@@ -29,7 +29,7 @@
   "cells": {
     "A1": {"v": "Category", "t": "s"},
     "B1": {"v": "Amount", "t": "s"},
-    "D1": {"v": "Row Labels", "t": "s"},
+    "D1": {"v": "Row Labels", "t": "s", "s": 1},
     "E1": {"v": "Sum of Amount", "t": "s"},
     "G1": {"v": "Category", "t": "s"},
     "H1": {"v": "Amount", "t": "s"},
