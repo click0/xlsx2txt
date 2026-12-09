@@ -689,3 +689,43 @@ def test_protection_options_of_unprotected_sheet(tmp_path):
     with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
         written = re.search(r"<sheetProtection [^>]*>", archive.read("xl/worksheets/sheet1.xml").decode()).group(0)
     assert 'sheet="0"' in written and 'deleteRows="0"' in written and 'sort="0"' in written
+
+
+def test_table_alternative_text(tmp_path):
+    """Table Design > Alt Text is an extension of the table (``<extLst>``),
+    which openpyxl drops."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+    from openpyxl.worksheet.table import Table
+
+    from xlsx2txt import export_model
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.importer import import_model
+
+    alt = ('<extLst><ext uri="{504A1905-F514-4f6f-8877-14C23A59335A}" xmlns:x14="http://schemas.microsoft.com/'
+           'office/spreadsheetml/2009/9/main"><x14:table altText="Prices" altTextSummary="Price per item"/></ext>'
+           '</extLst>')
+    path = tmp_path / "table.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Item", "Price"])
+    ws.append(["Tea", 3])
+    ws.add_table(Table(displayName="Prices", ref="A1:B2"))
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["xl/tables/table1.xml"] = parts["xl/tables/table1.xml"].replace(b"</table>", alt.encode() + b"</table>")
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    (table,) = model["sheets"][0]["tables"]
+    assert 'altTextSummary="Price per item"' in table and table.endswith("</extLst></table>")
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        written = archive.read("xl/tables/table1.xml").decode()
+    assert re.search(r'<x14:table altText="Prices" altTextSummary="Price per item"\s*/></ext></extLst></table>$', written)

@@ -399,6 +399,18 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     return wb
 
 
+def _table_extensions(model: dict[str, Any]) -> dict[str, str]:
+    """``{table name: <extLst>}`` kept with the tables' XML (openpyxl drops it)."""
+    result = {}
+    for sheet in model["sheets"]:
+        for xml in sheet.get("tables", []):
+            name = re.search(r'\bdisplayName="([^"]*)"', xml)
+            extension = re.search(r"<(?:\w+:)?extLst\b.*</(?:\w+:)?extLst>(?=\s*</(?:\w+:)?table>\s*$)", xml, re.S)
+            if name and extension:
+                result[html.unescape(name.group(1))] = extension.group(0)
+    return result
+
+
 def _table_ids(model: dict[str, Any]) -> dict[str, str]:
     ids = {}
     for sheet in model["sheets"]:
@@ -544,5 +556,6 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         macro_enabled_workbook=bool(model["workbook"].get("macroEnabled")),
         root_relationships=ribbon_relationships((model.get("vba") or {}).get("_rels/.rels")),
         extended_properties=model["workbook"].get("extendedProperties"),
+        table_extensions=_table_extensions(model),
     )
     return output

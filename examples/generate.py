@@ -381,12 +381,21 @@ NOTE_BOX = (
 )
 
 
-def formulas() -> Workbook:
+TABLE_ALT_TEXT = (
+    '<extLst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ext '
+    'uri="{504A1905-F514-4f6f-8877-14C23A59335A}" '
+    'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:table altText="Orders" '
+    'altTextSummary="One row per order: product, quantity, price, total and category"/></ext></extLst>'
+)
+
+
+def formulas() -> tuple[Workbook, dict]:
     """Formulas of many kinds: arithmetic, lookups, conditional sums, text and
     date functions, cross-sheet and 3D references, an array formula, named
     ranges and constants (workbook and sheet scope), tables with totals and
-    structured references, a custom table style, a hidden sheet, comments (one
-    formatted and always shown in a green box) and hyperlinks; calculated with the precision as displayed, on one thread."""
+    structured references (one with alternative text), a custom table style, a
+    hidden sheet, comments (one formatted and always shown in a green box) and
+    hyperlinks; calculated with the precision as displayed, on one thread."""
     wb = _new_workbook("Formulas")
     wb.calculation.fullPrecision = False  # File → Options → Formulas: "Set precision as displayed"
     wb.calculation.concurrentCalc = False  # multi-threaded calculation off
@@ -521,7 +530,8 @@ def formulas() -> Workbook:
     summary["B4"] = "=SUM(OrderList[Total])"
     summary["A5"] = "Quarter budget"
     summary["B5"] = "=Budget!B1"
-    return wb
+    # Table Design > Alt Text (openpyxl has no model for it): added to the saved file.
+    return wb, {"table_extensions": {"OrderList": TABLE_ALT_TEXT}}
 
 
 def _chart_theme() -> str:

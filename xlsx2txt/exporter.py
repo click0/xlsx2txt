@@ -3,6 +3,7 @@
 import datetime
 import functools
 import warnings as _warnings
+import html
 import re
 import tempfile
 import zipfile
@@ -30,6 +31,7 @@ from xlsx2txt.package import (
     sheet_kinds,
     read_core_properties,
     read_extended_properties,
+    read_table_extensions,
     extract_kept_parts,
     pivot_extensions,
     sheet_ids,
@@ -822,6 +824,16 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["printerSettings"] = name
         sheet["cells"] = sheet.pop("cells")
         sheets.append(sheet)
+
+    # The tables' extensions (alternative text), which openpyxl drops, are
+    # kept with their XML: <extLst> comes last in a table.
+    table_extensions = read_table_extensions(path)
+    for sheet in sheets:
+        for index, xml in enumerate(sheet.get("tables", [])):
+            name = re.search(r'\bdisplayName="([^"]*)"', xml)
+            extension = table_extensions.get(html.unescape(name.group(1))) if name else None
+            if extension and xml.endswith("</table>"):
+                sheet["tables"][index] = xml[:-len("</table>")] + extension + "</table>"
 
     # openpyxl fills in a creator and dates a file may not have.
     core_present = set(PROPERTY_ATTRS) - {"creator", "created", "modified"} | core_properties(path)
