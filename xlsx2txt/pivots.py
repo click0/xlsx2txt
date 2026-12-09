@@ -18,6 +18,7 @@ from openpyxl.pivot.cache import CacheDefinition
 from openpyxl.pivot.record import RecordList
 from openpyxl.pivot.table import TableDefinition
 from openpyxl.xml.functions import fromstring, tostring
+from xlsx2txt.styles import renumber_dxfs
 
 _NAMESPACES = {
     "": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
@@ -97,8 +98,9 @@ class PivotBuilder:
             self._caches[name] = cache
         return self._caches[name]
 
-    def table(self, entry: dict[str, str]) -> TableDefinition:
-        pivot = TableDefinition.from_tree(fromstring(self._read(entry["table"])))
+    def table(self, entry: dict[str, str], dxf_ids: dict[str, int] | None = None) -> TableDefinition:
+        """``dxf_ids``: ``{exported id: new id}`` of the formats the table uses."""
+        pivot = TableDefinition.from_tree(fromstring(renumber_dxfs(self._read(entry["table"]), dxf_ids or {})))
         if entry.get("cache"):
             pivot.cache = self.cache(entry["cache"])
         return pivot

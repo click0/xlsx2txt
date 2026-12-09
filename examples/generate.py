@@ -1255,7 +1255,8 @@ def pivot_table() -> tuple[Workbook, dict]:
     """Two pivot tables built on one cache: amounts summed by category next to
     the data, and counted by category on another sheet, both filtered by a
     slicer with a custom style; a third one with a cache of its own (other
-    data). The row field's button is shown on its header cell."""
+    data). The row field's button is shown on its header cell, and the
+    first table has a green grand total row (a format of the table)."""
     wb = _new_workbook("Pivot table")
     ws = wb.active
     ws.title = "Data"
@@ -1267,9 +1268,19 @@ def pivot_table() -> tuple[Workbook, dict]:
         ws[coord] = value
     ws["D1"].pivotButton = True  # the button of the row field (filter and sort)
 
+    # Amounts over 3 in bold: this rule's format comes first in the workbook
+    # (format numbers change on import).
+    bold = DifferentialStyle(font=Font(b=True))
+    wb._differential_styles.add(bold)
+    ws.conditional_formatting.add("B2:B5", Rule(type="cellIs", operator="greaterThan", formula=["3"], dxf=bold))
+    # The grand total row of the pivot table in green (a format of the table, <format dxfId>).
+    total = wb._differential_styles.add(DifferentialStyle(fill=PatternFill("solid", bgColor="FFC6EFCE")))
+    formats = (f'<formats count="1"><format dxfId="{total}"><pivotArea dataOnly="0" grandRow="1" outline="0" '
+               'fieldPosition="0"/></format></formats>')
+
     cache = CacheDefinition.from_tree(fromstring(PIVOT_CACHE))
     cache.records = RecordList.from_tree(fromstring(PIVOT_RECORDS))
-    pivot = TableDefinition.from_tree(fromstring(PIVOT_TABLE))
+    pivot = TableDefinition.from_tree(fromstring(PIVOT_TABLE.replace("</dataFields>", "</dataFields>" + formats)))
     pivot.cache = cache
     ws.add_pivot(pivot)
 
