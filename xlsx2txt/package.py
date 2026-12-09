@@ -1000,6 +1000,40 @@ def _outline_levels(parts, sheet_paths, levels: dict[str, dict[str, int]]) -> No
         parts[sheet_path] = (xml[:found.start()] + tag + xml[found.end():]).encode("utf-8")
 
 
+def read_table_extensions(path) -> dict[str, str]:
+    """``{table name: <extLst>}`` of the tables (their alternative text...),
+    which openpyxl drops."""
+    result = {}
+    with zipfile.ZipFile(path) as archive:
+        for part in archive.namelist():
+            if not re.match(r"xl/tables/[^/]+\.xml$", part):
+                continue
+            xml = archive.read(part).decode("utf-8", errors="replace")
+            try:
+                root, children = split_children(xml)
+            except (AttributeError, ValueError):
+                continue
+            name = re.search(r'\bdisplayName="([^"]*)"', root)
+            found = [child for child in children if local_name(child) == "extLst"]
+            if name and found:
+                result[html.unescape(name.group(1))] = self_contained(found[0], root)
+    return result
+
+
+def _table_extensions(parts, extensions: dict[str, str]) -> None:
+    """Put the kept ``<extLst>`` of tables back (it comes last in a table)."""
+    if not extensions:
+        return
+    for part in [p for p in parts if p.startswith("xl/tables/") and p.endswith(".xml")]:
+        xml = parts[part].decode("utf-8")
+        root = re.search(r"<(?:\w+:)?table\b[^>]*>", xml)
+        name = re.search(r'\bdisplayName="([^"]*)"', root.group(0)) if root else None
+        extension = extensions.get(html.unescape(name.group(1))) if name else None
+        end = re.search(r"</(?:\w+:)?table>\s*$", xml)
+        if extension and end and not re.search(r"<(?:\w+:)?extLst\b", xml):
+            parts[part] = (xml[:end.start()] + extension + xml[end.start():]).encode("utf-8")
+
+
 def _table_ids(parts, ids: dict[str, str]) -> None:
     """openpyxl numbers tables 1, 2...; keep the ids they had."""
     for part in [p for p in parts if p.startswith("xl/tables/") and p.endswith(".xml")]:
@@ -1169,7 +1203,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   root_relationships: list[dict] | None = None,
                   chartsheet_elements: dict[str, list[str]] | None = None,
                   stylesheet_extensions: str | None = None,
-                  extended_properties: dict[str, str] | None = None) -> None:
+                  extended_properties: dict[str, str] | None = None,
+                  table_extensions: dict[str, str] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1219,7 +1254,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     ``stylesheet_extensions``: the ``<extLst>`` of the styles part (custom
     slicer and timeline styles);
     ``extended_properties``: document properties of ``docProps/app.xml``
-    openpyxl does not write (company, manager...; see ``EXTENDED_PROPERTIES``).
+    openpyxl does not write (company, manager...; see ``EXTENDED_PROPERTIES``);
+    ``table_extensions``: ``{table name: <extLst>}`` of tables (their
+    alternative text).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
@@ -1227,7 +1264,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
              sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions,
-             extended_properties]
+             extended_properties, table_extensions]
     path = Path(path)
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m) and not _has_placeholders(path):
         return
@@ -1268,6 +1305,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
         _empty_strings(parts, sheet_paths)
     _outline_levels(parts, sheet_paths, outline_levels or {})
     _table_ids(parts, table_ids or {})
+    _table_extensions(parts, table_extensions or {})
     _set_sheet_ids(parts, sheet_ids or {})
     _add_kept_parts(parts, kept_parts or {}, part_files or {}, sheet_paths)
     _add_root_relationships(parts, root_relationships or [])

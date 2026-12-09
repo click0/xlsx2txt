@@ -13,6 +13,11 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   are now kept as `extendedProperties` in `workbook.json` and written back.
   Example 06 has a manager, a company and a hyperlink base; found on 263
   test files with a company, 3 with a manager.
+- The alternative text of tables (Table Design > Alt Text: a title and a
+  description for screen readers) was dropped: it is an extension of the
+  table (`<extLst>`), which openpyxl does not read. The table's `<extLst>` is
+  now kept at the end of its XML in the sheet file and written back. Example
+  03 has a table with alternative text; found on 7 test files (LibreOffice).
 
 ## [0.9.8] - 2026-12-08
 
