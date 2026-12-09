@@ -33,7 +33,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | A color palette of its own (what indexed colors mean), the colors used last in the color pickers | ✅ (`data/styles/colors.json`: `indexed`, `recent`) |
 | Custom table and slicer styles, the default style for new tables and pivot tables | ✅ (`data/styles/tableStyles.json`, slicer and timeline styles as the styles' `extLst`; `cat` lists the custom ones) |
 | Tables (ListObjects), with their alternative text | ✅ |
-| Conditional formatting | ✅ |
+| Conditional formatting (incl. rules that switch bold, italic, the fill or borders off) | ✅ |
 | Data validation | ✅ |
 | VBA macros (.xlsm) | ✅ (binary `vbaProject.bin` preserved, source code in `vba/modules/` for review) |
 | Excel 4.0 macro sheets (XLM) | ✅ (a sheet file with `"type": "macrosheet"`: the macros are cells with formulas) |

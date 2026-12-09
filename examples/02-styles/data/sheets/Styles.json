@@ -77,6 +77,21 @@
     {
       "range": "E3:E6",
       "rules": [{"type": "duplicateValues", "priority": 7, "dxf": {"font": {"italic": true}}}]
+    },
+    {
+      "range": "F6:F7",
+      "rules": [
+        {
+          "type": "expression",
+          "priority": 8,
+          "formula": ["F6=\"plain\""],
+          "dxf": {
+            "font": {},
+            "fill": {"patternType": null},
+            "xml": "<dxf xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><font><b val=\"0\"/><i val=\"0\"/></font><fill><patternFill patternType=\"none\"/></fill></dxf>"
+          }
+        }
+      ]
     }
   ],
   "cells": {

@@ -5,6 +5,7 @@ import re
 import zipfile
 from xml.etree.ElementTree import fromstring, tostring
 
+import pytest
 from openpyxl import Workbook
 from openpyxl.pivot.cache import CacheField, Consolidation
 
@@ -223,3 +224,53 @@ def test_print_area_of_whole_rows_and_columns(tmp_path):
     with zipfile.ZipFile(tmp_path / "out.xlsx") as archive:
         assert "'Sheet'!$4:$6,'Sheet'!$D:$E</definedName>" in archive.read("xl/workbook.xml").decode()
     assert load_workbook(tmp_path / "out.xlsx").active.print_area == "'Sheet'!$A$1:$B$2,'Sheet'!$4:$6,'Sheet'!$D:$E"
+
+
+@pytest.mark.parametrize("prefix", ["", "x:"])
+def test_differential_format_switching_off(tmp_path, prefix):
+    """A conditional format that switches bold off and removes the fill
+    (<b val="0"/>, patternType="none"): openpyxl reads "none" as no fill
+    (solid in a differential format) and writes nothing for False."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.styles import Font
+    from xml.etree import ElementTree
+
+    from xlsx2txt import export_model
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.importer import import_model
+
+    path = tmp_path / "off.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = 5
+    ws["A1"].font = Font(b=True)
+    ws.conditional_formatting.add("A1", CellIsRule(operator="greaterThan", formula=["1"], font=Font(color="FFFF0000")))
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    p = prefix
+    dxf = (f'<{p}dxf{" xmlns:x=" + chr(34) + "http://schemas.openxmlformats.org/spreadsheetml/2006/main" + chr(34) if p else ""}>'
+           f'<{p}font><{p}b val="0"/><{p}color rgb="FFFF0000"/></{p}font><{p}fill><{p}patternFill patternType="none"/>'
+           f'</{p}fill></{p}dxf>')
+    styles = re.sub(r"<dxf>.*?</dxf>", dxf, parts["xl/styles.xml"].decode(), count=1, flags=re.S)
+    parts["xl/styles.xml"] = styles.encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    rule = model["sheets"][0]["conditionalFormatting"][0]["rules"][0]
+    assert '<b val="0"/>' in rule["dxf"]["xml"].replace(p, "") and 'patternType="none"' in rule["dxf"]["xml"]
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        written = archive.read("xl/styles.xml").decode()
+    ElementTree.fromstring(written)  # well-formed
+    dxfs = re.search(r"<dxfs.*</dxfs>", written, re.S).group(0)
+    assert f'<{p}b val="0"' in dxfs and 'patternType="none"' in dxfs
+    assert export_model(tmp_path / "again.xlsx")["sheets"][0]["conditionalFormatting"] == \
+        model["sheets"][0]["conditionalFormatting"]

@@ -222,7 +222,8 @@ def basic_data() -> tuple[Workbook, dict]:
 def styles() -> tuple[Workbook, dict]:
     """Fonts, fills (solid, pattern, gradient), borders of every style,
     alignment, protection, number formats, a named style and a changed
-    built-in one, merged cells, conditional formatting, data validation of
+    built-in one, merged cells, conditional formatting (one rule switching
+    bold and the fill off), data validation of
     many kinds, checkboxes in cells, a color palette of its own and recent
     colors, text typed after an apostrophe."""
     from xlsx2txt.openpyxl_fixes import ExtStyleArray
@@ -326,6 +327,11 @@ def styles() -> tuple[Workbook, dict]:
         fill=PatternFill("solid", bgColor="FFC6EFCE"))))
     ws.conditional_formatting.add("E3:E6", Rule(type="duplicateValues", dxf=DifferentialStyle(
         font=Font(italic=True))))
+    # A rule that switches formatting off: not bold, no fill (openpyxl cannot write "off").
+    from xlsx2txt.styles import dxf_from_json
+    plain = dxf_from_json({"xml": '<dxf xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><font>'
+                                  '<b val="0"/><i val="0"/></font><fill><patternFill patternType="none"/></fill></dxf>'})
+    ws.conditional_formatting.add("F6:F7", Rule(type="expression", formula=['F6="plain"'], dxf=plain))
 
     status = DataValidation(type="list", formula1='"open,closed,archived"', allow_blank=False,
                             showErrorMessage=True, error="Choose a status from the list")
