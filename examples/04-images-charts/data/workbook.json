@@ -31,6 +31,20 @@
         "<pageSetup orientation=\"landscape\" paperSize=\"9\"  xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>",
         "<headerFooter xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><oddHeader /><oddFooter>&amp;C&amp;A, page &amp;P</oddFooter><evenHeader /><evenFooter /><firstHeader /><firstFooter /></headerFooter>"
       ]
+    },
+    {
+      "name": "Old chart",
+      "position": 2,
+      "state": "hidden",
+      "charts": [
+        {
+          "anchor": {"type": "absolute", "position": [0, 0], "size": [0, 0]},
+          "xml": "<chartSpace xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><chart><title><tx><rich><a:bodyPr /><a:p><a:pPr><a:defRPr /></a:pPr><a:r><a:t>Visitors (old layout)</a:t></a:r></a:p></rich></tx></title><plotArea><barChart><barDir val=\"col\" /><grouping val=\"clustered\" /><ser><idx val=\"0\" /><order val=\"0\" /><tx><strRef><f>'Data'!D1</f></strRef></tx><spPr><a:ln><a:prstDash val=\"solid\" /></a:ln></spPr><cat><numRef><f>'Data'!$A$2:$A$7</f></numRef></cat><val><numRef><f>'Data'!$D$2:$D$7</f></numRef></val></ser><gapWidth val=\"150\" /><axId val=\"10\" /><axId val=\"100\" /></barChart><catAx><axId val=\"10\" /><scaling><orientation val=\"minMax\" /></scaling><axPos val=\"l\" /><majorTickMark val=\"none\" /><minorTickMark val=\"none\" /><crossAx val=\"100\" /><lblOffset val=\"100\" /></catAx><valAx><axId val=\"100\" /><scaling><orientation val=\"minMax\" /></scaling><axPos val=\"l\" /><majorGridlines /><majorTickMark val=\"none\" /><minorTickMark val=\"none\" /><crossAx val=\"10\" /></valAx></plotArea><legend><legendPos val=\"r\" /></legend><plotVisOnly val=\"1\" /><dispBlanksAs val=\"gap\" /></chart></chartSpace>"
+        }
+      ],
+      "xmlElements": [
+        "<sheetViews xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetView workbookViewId=\"0\" zoomToFit=\"1\" /></sheetViews>"
+      ]
     }
   ],
   "calculation": {"fullCalcOnLoad": true}

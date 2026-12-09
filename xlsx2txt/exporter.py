@@ -35,6 +35,7 @@ from xlsx2txt.package import (
     extract_kept_parts,
     pivot_extensions,
     sheet_ids,
+    sheet_states,
     extract_metadata,
     extract_rich_data,
     extract_printer_settings,
@@ -550,17 +551,19 @@ def _charts_to_json(sheet, sources: dict[str, list[dict[str, Any]]]) -> list[dic
 
 def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]], extras: dict[str, dict],
                         media: dict[str, bytes], printer: dict[str, bytes],
-                        printer_files: dict[str, bytes]) -> list[dict[str, Any]]:
+                        printer_files: dict[str, bytes], path) -> list[dict[str, Any]]:
     """Chart sheets: their chart and, as XML fragments, their other elements
     (page setup, header/footer, protection, views...: openpyxl writes the
     chart only)."""
     result = []
+    states = sheet_states(path) if wb.chartsheets else {}  # openpyxl does not read it for chart sheets
     for position, sheet in enumerate(wb._sheets):
         if sheet not in wb.chartsheets:
             continue
         data: dict[str, Any] = {"name": sheet.title, "position": position}
-        if sheet.sheet_state != "visible":
-            data["state"] = sheet.sheet_state
+        state = sheet.sheet_state if sheet.sheet_state != "visible" else states.get(sheet.title)
+        if state:
+            data["state"] = state
         data["charts"] = _charts_to_json(sheet, chart_sources)
         found = extras.get(sheet.title, {})
         if found.get("xmlElements"):
@@ -869,7 +872,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     custom = _export_custom_properties(wb)
     if custom:
         workbook["customProperties"] = custom
-    chartsheets = _export_chartsheets(wb, chart_sources, sheet_extras, media, printer, printer_files)
+    chartsheets = _export_chartsheets(wb, chart_sources, sheet_extras, media, printer, printer_files, path)
     if chartsheets:
         workbook["chartsheets"] = chartsheets
     external_links = _export_external_links(wb)

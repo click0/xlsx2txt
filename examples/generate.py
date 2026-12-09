@@ -648,7 +648,7 @@ def images_and_charts() -> tuple[Workbook, dict]:
     hyperlink, cropping and an outline; an SVG icon) and charts of many types:
     clustered and stacked bars, lines with markers, area, scatter, doughnut,
     a bar/line combination with a secondary axis; a chart sheet with its own
-    tab color, zoom, page setup and footer. The first
+    tab color, zoom, page setup and footer, and a hidden one. The first
     chart has what Excel stores and openpyxl does not read: a colors part, its
     own theme colors (a theme override), the Excel 2010 style and an Excel
     2016 extension. Sheet "In cells": pictures
@@ -756,6 +756,14 @@ def images_and_charts() -> tuple[Workbook, dict]:
     pie_sheet.pageMargins = PageMargins(left=0.4, right=0.4, top=0.6, bottom=0.6, header=0.3, footer=0.3)
     pie_sheet.pageSetup = PrintPageSetup(orientation="landscape", paperSize=9)
     pie_sheet.headerFooter.oddFooter.center.text = "&A, page &P"
+    # A chart sheet hidden from the tabs (right-click a tab > Hide).
+    old_chart = BarChart()
+    old_chart.title = "Visitors (old layout)"
+    old_chart.add_data(Reference(ws, min_col=4, min_row=1, max_row=last), titles_from_data=True)
+    old_chart.set_categories(categories)
+    hidden_sheet = wb.create_chartsheet("Old chart")
+    hidden_sheet.add_chart(old_chart)
+    hidden_sheet.sheet_state = "hidden"
 
     doughnut = DoughnutChart()
     doughnut.title = "Costs share"
