@@ -27,6 +27,11 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   hidden for worksheets only. The state of a chart sheet is now read from
   the workbook part. Example 04 has a hidden chart sheet; found on one test
   file (XlsxWriter).
+- The chart of a chart sheet lost its size (used when it is not zoomed to
+  fit the window): openpyxl gives it an empty anchor when it reads and when
+  it writes, so it was written 0 × 0. The anchor stored in the drawing is
+  now exported and written back. Example 04 has a chart sheet with the size
+  Excel stores; found on 31 test files.
 
 ## [0.9.8] - 2026-12-08
 

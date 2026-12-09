@@ -795,3 +795,38 @@ def test_hidden_chartsheet(tmp_path):
         workbook = archive.read("xl/workbook.xml").decode()
     assert re.search(r'<sheet name="Hidden chart"[^>]*state="hidden"', workbook)
     assert re.search(r'<sheet name="Very hidden chart"[^>]*state="veryHidden"', workbook)
+
+
+def test_chartsheet_chart_size(tmp_path):
+    """The size Excel stores for the chart of a chart sheet (used when the
+    chart is not zoomed to fit the window): openpyxl gives the chart an empty
+    anchor when it reads and when it writes."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
+    from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
+
+    from xlsx2txt import export_model
+    from xlsx2txt.importer import import_model
+
+    path = tmp_path / "sized.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    for value in (1, 2, 3):
+        ws.append([value])
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=1, min_row=1, max_row=3))
+    wb.create_chartsheet("Chart").add_chart(chart)
+    chart.anchor = AbsoluteAnchor(pos=XDRPoint2D(x=0, y=0), ext=XDRPositiveSize2D(cx=8661400, cy=6286500))
+    wb.save(path)
+
+    model = export_model(path)
+    (sheet,) = model["workbook"]["chartsheets"]
+    assert sheet["charts"][0]["anchor"] == {"type": "absolute", "position": [0, 0], "size": [8661400, 6286500]}
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        drawing = archive.read("xl/drawings/drawing1.xml").decode()
+    assert re.search(r'<ext cx="8661400" cy="6286500"\s*/>', drawing)

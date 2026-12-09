@@ -33,8 +33,8 @@ from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chartsheet.properties import ChartsheetProperties
 from openpyxl.comments import Comment
 from openpyxl.drawing.image import Image
-from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
-from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor, AnchorMarker, OneCellAnchor
+from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
 from openpyxl.formatting.rule import (
     CellIsRule,
     ColorScaleRule,
@@ -750,6 +750,8 @@ def images_and_charts() -> tuple[Workbook, dict]:
     pie.set_categories(categories)
     pie_sheet = wb.create_chartsheet("Pie chart")
     pie_sheet.add_chart(pie)
+    # The size Excel stores for the chart of a chart sheet (add_chart() leaves it empty).
+    pie.anchor = AbsoluteAnchor(pos=XDRPoint2D(x=0, y=0), ext=XDRPositiveSize2D(cx=8661400, cy=6286500))
     # The chart sheet's own settings: tab color, zoom, page setup and footer.
     pie_sheet.sheetPr = ChartsheetProperties(tabColor=Color("FF2E7D32"))
     pie_sheet.sheetViews.sheetView[0].zoomScale = 90
