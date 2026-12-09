@@ -30,5 +30,10 @@
   <dataFields count="1">
     <dataField name="Sum of Amount" fld="1" subtotal="sum" showDataAs="normal" baseField="0" baseItem="0" />
   </dataFields>
+  <formats count="1">
+    <format action="formatting" dxfId="1">
+      <pivotArea type="normal" dataOnly="0" grandRow="1" outline="0" fieldPosition="0" />
+    </format>
+  </formats>
   <pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1" />
 </pivotTableDefinition>

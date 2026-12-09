@@ -268,7 +268,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
         ws.add_chart(chart_from_json(chart))
 
     for entry in sheet.get("pivotTables", []):
-        ws.add_pivot(pivots.table(entry))
+        ws.add_pivot(pivots.table(entry, dxf_ids))
 
     for xml in sheet.get("tables", []):
         ws.add_table(Table.from_tree(fromstring(renumber_dxfs(xml, dxf_ids))))

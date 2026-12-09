@@ -210,17 +210,30 @@ def _normalized_links(value: Any) -> Any:
 _DXF_REF = re.compile(r'\b(\w*[dD]xfId)="(\d+)"')
 
 
-def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
-    """Tables and the auto filter with their differential formats written in
-    place of the ids, which change on import (equal formats are merged and
-    custom number format ids renumbered)."""
-    dxfs = sheet.get("dxfs") or {}
-
+def _dxf_content(dxfs: dict[str, Any]):
+    """A replacement for ``_DXF_REF`` matches: the format in place of its id."""
     def content(match: re.Match) -> str:
         dxf = json.loads(json.dumps(dxfs.get(match.group(2))))
         if dxf and "numFmt" in dxf:
             dxf["numFmt"].pop("id", None)
         return f"{match.group(1)}={json.dumps(dxf, sort_keys=True)!r}"
+    return content
+
+
+def _pivots_with_dxfs(model: dict[str, Any]) -> dict[str, str]:
+    """The pivot files with the formats of the tables (``<format dxfId>``,
+    stored in their sheet's ``dxfs``) in place of the ids."""
+    owners = {entry.get("table"): sheet.get("dxfs") or {}
+              for sheet in model.get("sheets", []) for entry in sheet.get("pivotTables", [])}
+    return {name: _without_records_id(_DXF_REF.sub(_dxf_content(owners[name]), xml) if name in owners else xml)
+            for name, xml in (model.get("pivots") or {}).items()}
+
+
+def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
+    """Tables and the auto filter with their differential formats written in
+    place of the ids, which change on import (equal formats are merged and
+    custom number format ids renumbered)."""
+    content = _dxf_content(sheet.get("dxfs") or {})
 
     result = {k: v for k, v in sheet.items() if k != "dxfs"}
     if "linkedElements" in result:
@@ -367,8 +380,7 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
             state = "added" if name not in rich_a else "removed" if name not in rich_b else "changed"
             out.append(f"richData/{name}: {state}")
 
-    pivots_a = {k: _without_records_id(v) for k, v in (a.get("pivots") or {}).items()}
-    pivots_b = {k: _without_records_id(v) for k, v in (b.get("pivots") or {}).items()}
+    pivots_a, pivots_b = _pivots_with_dxfs(a), _pivots_with_dxfs(b)
     for name in sorted(set(pivots_a) | set(pivots_b)):
         if pivots_a.get(name) != pivots_b.get(name):
             state = "added" if name not in pivots_a else "removed" if name not in pivots_b else "changed"

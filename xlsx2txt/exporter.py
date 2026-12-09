@@ -775,6 +775,13 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
                     entry["extLst"] = exts["table"]
                 if exts.get("cache"):
                     entry["cacheExtLst"] = exts["cache"]
+            # The formats of the pivot tables (<format dxfId>), renumbered on import like the tables'.
+            dxfs = dict(sheet.get("dxfs") or {})
+            for entry in sheet["pivotTables"]:
+                dxfs.update(referenced_dxfs(pivots["files"][entry["table"]], wb._differential_styles))
+            if dxfs:
+                sheet["dxfs"] = dict(sorted(dxfs.items(), key=lambda item: int(item[0])))
+                sheet["cells"] = sheet.pop("cells")  # cells last: the largest part of the file
         extras = sheet_extras.get(ws.title, {})
         cf_ids = extras.get("cfIds") or {}
         for block in sheet.get("conditionalFormatting", []):

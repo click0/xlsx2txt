@@ -39,6 +39,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   format) and writes nothing for False. These formats are now kept as XML
   (`xml` in the format) and written back as they were. Example 02 has a
   rule that switches bold and the fill off; found on 45 test files.
+- The formatting of pivot tables (cells formatted in a pivot table: a
+  green grand total, bold subtotals...) pointed at the wrong formats after
+  import, or at formats that did not exist: a pivot table refers to its
+  formats by number, and the numbers change on import. These formats are
+  now stored in the sheet's `dxfs` like those of tables and renumbered;
+  `diff` compares them by content. Example 07 has a green grand total row;
+  found on all 40 test files with formatted pivot tables.
 
 ## [0.9.8] - 2026-12-08
 

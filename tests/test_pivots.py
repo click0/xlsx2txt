@@ -192,3 +192,29 @@ def test_sheet_ids_are_kept(tmp_path):
     import_model(model, restored)
     with zipfile.ZipFile(restored) as archive:
         assert re.findall(r'sheetId="(\d+)"', archive.read("xl/workbook.xml").decode()) == ["4", "7"]
+
+
+def test_pivot_table_formats_follow_their_differential_formats(tmp_path):
+    """A pivot table's formats (<format dxfId>) point at differential formats
+    by number, and the numbers change on import: the green grand total of
+    example 07 must stay green, not take the bold of a conditional format."""
+    import re
+    import zipfile
+
+    from xlsx2txt import export_model
+    from xlsx2txt.importer import import_model
+
+    source = EXAMPLES_DIR / "07-pivot-table.xlsx"
+
+    def grand_total_format(path):
+        with zipfile.ZipFile(path) as archive:
+            styles = archive.read("xl/styles.xml").decode()
+            pivot = archive.read("xl/pivotTables/pivotTable1.xml").decode()
+        dxfs = re.findall(r"<dxf>.*?</dxf>", re.search(r"<dxfs.*?</dxfs>", styles, re.S).group(0), re.S)
+        return dxfs[int(re.search(r'<format [^>]*dxfId="(\d+)"', pivot).group(1))]
+
+    assert "FFC6EFCE" in grand_total_format(source)
+    model = export_model(source)
+    assert any(d.get("fill", {}).get("bgColor") == "FFC6EFCE" for d in model["sheets"][0]["dxfs"].values())
+    import_model(model, tmp_path / "again.xlsx")
+    assert "FFC6EFCE" in grand_total_format(tmp_path / "again.xlsx")

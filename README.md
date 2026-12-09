@@ -211,9 +211,10 @@ file in `data/extensions/`), data consolidated from other workbooks (the
 paths of those workbooks).
 
 `autoFilter` is the filtered range, or `{"ref", "xml"}` when the filter has
-criteria, colour filters or a sort. Formats that tables and the filter refer
-to by number (a bold table header, a colour filter) are stored in the
-sheet's `dxfs`, so they still match after import.
+criteria, colour filters or a sort. Formats that tables, the filter and
+pivot tables refer to by number (a bold table header, a colour filter, a
+pivot table's own formatting) are stored in the sheet's `dxfs`, so they still
+match after import.
 
 ## Git integration
 
