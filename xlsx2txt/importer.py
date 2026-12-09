@@ -32,6 +32,7 @@ from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.pagebreak import Break
+from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
 from openpyxl.worksheet.table import Table
 from openpyxl.xml.functions import fromstring
 
@@ -348,7 +349,11 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
         chartsheet = wb.create_chartsheet(data["name"], data["position"])
         chartsheet.sheet_state = data.get("state", "visible")
         for chart in data.get("charts", []):
-            chartsheet.add_chart(chart_from_json(chart))
+            built = chart_from_json(chart)
+            anchor = built.anchor
+            chartsheet.add_chart(built)  # gives the chart an empty anchor
+            if isinstance(anchor, AbsoluteAnchor) and anchor.ext is not None and anchor.ext.cx:
+                built.anchor = anchor  # the size stored for the chart
 
     for data in workbook.get("customProperties", []):
         wb.custom_doc_props.append(_custom_property(data))

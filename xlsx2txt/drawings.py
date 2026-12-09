@@ -313,8 +313,9 @@ def build_image(content: bytes, anchor: dict[str, Any]):
 def chart_to_json(chart, source: dict[str, Any] | None = None) -> dict[str, Any]:
     """``source``: the chart as stored in the file (see extract_charts());
     without it the chart is written as openpyxl understands it."""
+    anchor = (source or {}).get("anchor") or chart.anchor
     if source and "xml" in source:
-        result = {"anchor": anchor_to_json(chart.anchor), "xml": source["xml"]}
+        result = {"anchor": anchor_to_json(anchor), "xml": source["xml"]}
         if source["rels"]:
             result["rels"] = source["rels"]
         return result
@@ -322,7 +323,7 @@ def chart_to_json(chart, source: dict[str, Any] | None = None) -> dict[str, Any]
         chart.style = source["style"]
         chart.roundedCorners = source["roundedCorners"]
     return {
-        "anchor": anchor_to_json(chart.anchor),
+        "anchor": anchor_to_json(anchor),
         "xml": tostring(chart._write()).decode("utf-8"),
     }
 
@@ -357,8 +358,8 @@ def chart_part_name(kind: str, content: bytes, extension: str) -> str:
 
 
 def _sheet_charts(archive: zipfile.ZipFile):
-    """Yield ``(sheet name, chart part, ChartSpace)`` for every chart, in the
-    order openpyxl reads them."""
+    """Yield ``(sheet name, chart part, ChartSpace, anchor)`` for every chart,
+    in the order openpyxl reads them."""
     names = set(archive.namelist())
     parser = WorkbookParser(archive, "xl/workbook.xml")
     parser.parse()
@@ -381,7 +382,7 @@ def _sheet_charts(archive: zipfile.ZipFile):
                     read_chart(space)
                 except TypeError:
                     continue  # openpyxl skips such charts too (they are kept with the shapes)
-                yield sheet.name, deps.get(chart_rel.id).target, space
+                yield sheet.name, deps.get(chart_rel.id).target, space, chart_rel.anchor
 
 
 def chart_readable(content: bytes) -> bool:
@@ -429,7 +430,7 @@ def extract_charts(path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, byt
 
     Returns ``({sheet name: [chart info, ...]}, chart parts, media, parts
     kept, warnings)`` with one entry per chart, in the order openpyxl reads
-    them: ``{"xml", "rels"}`` (the chart XML byte for byte and the style,
+    them, each with its ``anchor`` as stored: ``{"xml", "rels"}`` (the chart XML byte for byte and the style,
     colors, theme override, shapes, embedded data and pictures it uses), or ``{"style",
     "roundedCorners"}`` for a chart that is exported as openpyxl reads it
     (its reader drops both settings; without roundedCorners="0" Excel draws
@@ -442,17 +443,19 @@ def extract_charts(path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, byt
     warnings: list[str] = []
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-        for sheet_name, part, space in _sheet_charts(archive):
+        for sheet_name, part, space, anchor in _sheet_charts(archive):
             charts = result.setdefault(sheet_name, [])
             source, reason = chart_source(archive, names, part, parts, media)
             if source is None:
                 warnings.append(f"Sheet '{sheet_name}': chart {len(charts) + 1} is exported as openpyxl reads it "
                                 f"({reason}); features openpyxl does not know are lost")
-                charts.append({"style": space.style, "roundedCorners": space.roundedCorners})
-                continue
-            rels_path = get_rels_path(part)
-            if rels_path in names:
-                kept.update(rel.target for rel in get_dependents(archive, rels_path))
+                source = {"style": space.style, "roundedCorners": space.roundedCorners}
+            else:
+                rels_path = get_rels_path(part)
+                if rels_path in names:
+                    kept.update(rel.target for rel in get_dependents(archive, rels_path))
+            # As stored: openpyxl gives the chart of a chart sheet an empty anchor.
+            source["anchor"] = anchor
             charts.append(source)
     return result, parts, media, kept, warnings
 
