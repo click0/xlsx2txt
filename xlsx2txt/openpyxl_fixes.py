@@ -319,6 +319,76 @@ def style_extensions(xml: str) -> tuple[dict[int, str], dict[int, str]]:
     return found["cellXfs"], found["dxfs"]
 
 
+# What a differential format switches off and openpyxl cannot write: bold,
+# italic... off (it writes nothing for False), no underline, no fill (in a
+# differential format a fill without a pattern is solid), no border.
+_DXF_OFF = re.compile(
+    r'<(?:\w+:)?(?:b|i|strike|outline|shadow|condense|extend)\s+val="(?:0|false)"'
+    r'|<(?:\w+:)?u\s+val="none"|\bpatternType="none"'
+    r'|<(?:\w+:)?(?:left|right|top|bottom|diagonal|vertical|horizontal|start|end)\b[^>]*\bstyle="none"')
+
+
+def raw_dxfs(xml: str) -> dict[int, str]:
+    """``{position: <dxf>}`` of the differential formats of a styles part
+    that switch off what openpyxl cannot write (see ``_DXF_OFF``), as
+    self-contained fragments."""
+    if "dxf" not in xml or not _DXF_OFF.search(xml):
+        return {}
+    root, children = split_children(xml)
+    found = {}
+    for child in children:
+        if local_name(child) != "dxfs" or not _DXF_OFF.search(child):
+            continue
+        for index, item in enumerate(split_children(child)[1]):
+            if _DXF_OFF.search(item):
+                found[index] = _canonical_dxf(item, [re.match(r"<[^>]*>", child).group(0), root])
+    return found
+
+
+_MAIN_DECL = ' xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+
+
+def _canonical_dxf(item: str, owners: list[str]) -> str:
+    """``<dxf>`` in the main namespace with its children self-contained (the
+    same text however the part was written: prefixed or not)."""
+    start, children = split_children(item)
+    parts = []
+    for child in children:
+        for owner in [start] + owners:  # namespaces declared on the format, the list, the root
+            child = self_contained(child, owner)
+        if not re.match(r"<\w+:", child):  # unprefixed: in the main namespace like the format
+            child = child.replace(_MAIN_DECL, "", 1)
+        parts.append(child)
+    return f"<dxf{_MAIN_DECL}>" + "".join(parts) + "</dxf>"
+
+
+class RawDifferentialStyle(ExtDifferentialStyle):
+    """A ``<dxf>`` written as it was stored (``xml``); its parsed parts are
+    kept for comparisons and summaries. openpyxl writes a placeholder that
+    ``restore_extensions`` replaces with the format's children."""
+
+    def to_tree(self, tagname=None, idx=None, namespace=None):
+        node = Element("dxf")
+        root, children = split_children(self.xml)
+        # Each child declares the namespaces it inherits (the format may be prefixed: <x:dxf>).
+        node.append(RawExtensions("".join(self_contained(child, root) for child in children)).to_tree())
+        return node
+
+    def __eq__(self, other):
+        return isinstance(other, RawDifferentialStyle) and other.xml == self.xml
+
+    def __hash__(self):
+        return hash(self.xml)
+
+
+def with_xml(dxf: DifferentialStyle, xml: str) -> RawDifferentialStyle:
+    result = RawDifferentialStyle(font=dxf.font, numFmt=dxf.numFmt, fill=dxf.fill, alignment=dxf.alignment,
+                                  border=dxf.border, protection=dxf.protection)
+    result.extLst = getattr(dxf, "extLst", None)
+    result.xml = xml
+    return result
+
+
 # What Excel writes in every styles part: the default slicer and timeline
 # styles, the same as having none.
 _DEFAULT_STYLE_EXTENSION = re.compile(
@@ -349,6 +419,10 @@ def _apply_stylesheet_with_extensions(archive, wb):
         xml = archive.read("xl/styles.xml").decode("utf-8")  # the part openpyxl reads
     except KeyError:
         return result
+    differential = wb._differential_styles.styles
+    for index, fragment in raw_dxfs(xml).items():
+        if index < len(differential):
+            differential[index] = with_xml(differential[index], fragment)
     if "extLst" not in xml:
         return result
     xfs, dxfs = style_extensions(xml)
@@ -358,9 +432,8 @@ def _apply_stylesheet_with_extensions(archive, wb):
             if index < len(formats):
                 formats[index] = ExtStyleArray(formats[index], ext)
         wb._cell_styles = _CellFormats(formats)
-    differential = wb._differential_styles.styles
     for index, ext in dxfs.items():
-        if index < len(differential):
+        if index < len(differential) and not isinstance(differential[index], RawDifferentialStyle):
             differential[index] = with_extensions(differential[index], ext)
     return result
 

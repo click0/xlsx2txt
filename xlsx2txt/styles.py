@@ -10,7 +10,7 @@ from openpyxl.styles.colors import Color
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.fills import Stop
 
-from xlsx2txt.openpyxl_fixes import ExtDifferentialStyle, ExtStyleArray, RawExtensions
+from xlsx2txt.openpyxl_fixes import ExtDifferentialStyle, ExtStyleArray, RawDifferentialStyle, RawExtensions
 
 # ---------------------------------------------------------------------------
 # Colors
@@ -225,6 +225,8 @@ def dxf_to_json(dxf: DifferentialStyle | None) -> dict[str, Any] | None:
         result["protection"] = protection_to_json(dxf.protection)
     if isinstance(getattr(dxf, "extLst", None), RawExtensions):
         result["extLst"] = dxf.extLst.xml  # e.g. a checkbox (xl/featurePropertyBag)
+    if isinstance(dxf, RawDifferentialStyle):  # switches off what openpyxl cannot write
+        result["xml"] = dxf.xml
     return result
 
 
@@ -266,6 +268,11 @@ def dxf_from_json(data: dict[str, Any] | None) -> DifferentialStyle | None:
         kwargs["numFmt"] = NumberFormat(numFmtId=data["numFmt"]["id"], formatCode=data["numFmt"]["code"])
     if "protection" in data:
         kwargs["protection"] = protection_from_json(data["protection"])
+    if "xml" in data:  # written as stored
+        dxf = RawDifferentialStyle(**kwargs)
+        dxf.extLst = RawExtensions(data["extLst"]) if "extLst" in data else None
+        dxf.xml = data["xml"]
+        return dxf
     if "extLst" in data:
         dxf = ExtDifferentialStyle(**kwargs)
         dxf.extLst = RawExtensions(data["extLst"])
