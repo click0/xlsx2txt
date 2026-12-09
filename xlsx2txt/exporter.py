@@ -29,6 +29,7 @@ from xlsx2txt.package import (
     macro_enabled,
     sheet_kinds,
     read_core_properties,
+    read_extended_properties,
     extract_kept_parts,
     pivot_extensions,
     sheet_ids,
@@ -850,6 +851,9 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         workbook["extensions"] = workbook_extras["extensions"]
     if not is_macro and macro_enabled(path):  # with a VBA project the workbook is macro-enabled anyway
         workbook["macroEnabled"] = True
+    extended = read_extended_properties(path)  # company, manager...: openpyxl does not read them
+    if extended:
+        workbook["extendedProperties"] = extended
     custom = _export_custom_properties(wb)
     if custom:
         workbook["customProperties"] = custom

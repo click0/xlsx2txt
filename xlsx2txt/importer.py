@@ -543,5 +543,6 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         sheet_kinds={s["name"]: s["type"] for s in model["sheets"] if s.get("type")},
         macro_enabled_workbook=bool(model["workbook"].get("macroEnabled")),
         root_relationships=ribbon_relationships((model.get("vba") or {}).get("_rels/.rels")),
+        extended_properties=model["workbook"].get("extendedProperties"),
     )
     return output

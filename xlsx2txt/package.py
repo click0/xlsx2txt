@@ -1168,7 +1168,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   macro_enabled_workbook: bool = False,
                   root_relationships: list[dict] | None = None,
                   chartsheet_elements: dict[str, list[str]] | None = None,
-                  stylesheet_extensions: str | None = None) -> None:
+                  stylesheet_extensions: str | None = None,
+                  extended_properties: dict[str, str] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1216,14 +1217,17 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     ``chartsheet_elements``: ``{chart sheet name: [XML fragment, ...]}``, put in
     place of what openpyxl writes;
     ``stylesheet_extensions``: the ``<extLst>`` of the styles part (custom
-    slicer and timeline styles).
+    slicer and timeline styles);
+    ``extended_properties``: document properties of ``docProps/app.xml``
+    openpyxl does not write (company, manager...; see ``EXTENDED_PROPERTIES``).
     """
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
-             sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions]
+             sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions,
+             extended_properties]
     path = Path(path)
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m) and not _has_placeholders(path):
         return
@@ -1257,6 +1261,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_form_controls(parts, sheet_paths, form_controls or {}, embeddings or {}, media or {})
     _add_rich_data(parts, rich_data or [], rich_data_files or {}, media or {})
     _remove_core_properties(parts, absent_properties or [])
+    _add_extended_properties(parts, extended_properties or {})
     if no_theme:
         _remove_theme(parts)
     if empty_strings:
@@ -1540,6 +1545,44 @@ def read_core_properties(path) -> bytes | None:
     with zipfile.ZipFile(path) as archive:
         part = core_part(archive)
         return archive.read(part) if part and part != "docProps/core.xml" else None
+
+
+# Document properties openpyxl does not write into docProps/app.xml (File >
+# Info > Properties), in the order Excel writes them: key in the model.
+EXTENDED_PROPERTIES = {"Template": "template", "Manager": "manager", "Company": "company",
+                       "HyperlinkBase": "hyperlinkBase"}
+
+
+def read_extended_properties(path) -> dict[str, str]:
+    """``{key: text}`` of the document properties in ``docProps/app.xml``
+    that openpyxl drops (see ``EXTENDED_PROPERTIES``); empty ones left out."""
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        part = next((rel["part"] for rel in _rels_of(archive, names, "_rels/.rels", "")
+                     if rel["type"].endswith("/extended-properties") and rel.get("part") in names),
+                    "docProps/app.xml" if "docProps/app.xml" in names else None)
+        if part is None:
+            return {}
+        try:
+            root = ElementTree.fromstring(archive.read(part))
+        except ElementTree.ParseError:
+            return {}
+    result = {}
+    for child in root:
+        key = EXTENDED_PROPERTIES.get(child.tag.rsplit("}", 1)[-1])
+        if key and (child.text or "").strip():
+            result[key] = child.text
+    return result
+
+
+def _add_extended_properties(parts, properties: dict[str, str]) -> None:
+    if not properties or "docProps/app.xml" not in parts:
+        return
+    added = "".join(f"<{name}>{html.escape(properties[key], quote=False)}</{name}>"
+                    for name, key in EXTENDED_PROPERTIES.items() if properties.get(key))
+    xml = parts["docProps/app.xml"].decode("utf-8")
+    xml = re.sub(r"(<Properties\b[^>]*>)", lambda m: m.group(1) + added, xml, count=1)
+    parts["docProps/app.xml"] = xml.encode("utf-8")
 
 
 def core_properties(path) -> set[str]:

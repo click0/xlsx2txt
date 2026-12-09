@@ -977,7 +977,8 @@ WEB_QUERY_PARTS = {
 
 
 def workbook_features() -> tuple[Workbook, dict]:
-    """Link to another workbook, document and custom properties of every type,
+    """Link to another workbook, document properties (with a manager, a
+    company and a hyperlink base) and custom properties of every type,
     sheet and workbook protection, printing (area of whole columns, titles,
     headers/footers, page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
     very hidden sheets, a sheet-scoped name, an editable range with its own
@@ -1096,6 +1097,9 @@ def workbook_features() -> tuple[Workbook, dict]:
     # openpyxl has no model for these; they are added to the saved file. The
     # password hash of the range is a placeholder, not a real password.
     return wb, {
+        # File > Info > Properties: relative hyperlinks start from the base.
+        "extended_properties": {"manager": "Olena Kovalenko", "company": "xlsx2txt examples",
+                                "hyperlinkBase": "https://github.com/click0/xlsx2txt/"},
         "sheet_elements": {"Report": [
             '<protectedRanges><protectedRange sqref="B3" name="Input" algorithmName="SHA-512" '
             'hashValue="Dg5gGu0VbAqKeUzRz6dHo9nJ0mkPzqtNUnvWIBNExmuYrfgjeRUvePjPH8zhL2CrYhhlymzCP9Pyo6EZAwN7Vw==" '

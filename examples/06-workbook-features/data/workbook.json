@@ -40,6 +40,7 @@
   "xmlElements": [
     "<fileSharing readOnlyRecommended=\"1\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>"
   ],
+  "extendedProperties": {"manager": "Olena Kovalenko", "company": "xlsx2txt examples", "hyperlinkBase": "https://github.com/click0/xlsx2txt/"},
   "customProperties": [
     {"name": "Department", "type": "StringProperty", "value": "Finance"},
     {"name": "Approved", "type": "BoolProperty", "value": true},

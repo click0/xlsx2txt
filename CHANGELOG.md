@@ -6,6 +6,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- Document properties in `docProps/app.xml` (File > Info > Properties: the
+  company, the manager, the hyperlink base relative links start from, the
+  template) were dropped: openpyxl writes that part anew without them. They
+  are now kept as `extendedProperties` in `workbook.json` and written back.
+  Example 06 has a manager, a company and a hyperlink base; found on 263
+  test files with a company, 3 with a manager.
+
 ## [0.9.8] - 2026-12-08
 
 ### Added
