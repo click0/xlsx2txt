@@ -205,7 +205,8 @@ elements openpyxl has no model for — e.g. `<ignoredErrors>` (switched-off
 error checks), `<protectedRanges>`, `<scenarios>` (What-If Analysis >
 Scenario Manager), `<customSheetViews>`, `<sortState>`,
 `<fileSharing>` — and `extensions` in `workbook.json` the workbook's own
-Excel extensions. Elements that refer to other parts are in `linkedElements`
+Excel extensions. The font of phonetic guides (`<phoneticPr>`, furigana) is
+kept by content as the sheet's `phoneticFont`: its number changes on import. Elements that refer to other parts are in `linkedElements`
 with what they refer to: a custom view with its own printer settings (the
 file in `data/extensions/`), data consolidated from other workbooks (the
 paths of those workbooks).

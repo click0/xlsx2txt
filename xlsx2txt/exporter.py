@@ -53,11 +53,13 @@ from xlsx2txt.styles import (
     color_to_json,
     colors_to_json,
     dxf_to_json,
+    font_to_json,
     referenced_dxfs,
     rich_text_to_json,
     table_styles_to_json,
 )
 from xlsx2txt.vba import extract_vba_sources
+from xlsx2txt.xmlfrag import local_name
 
 FORMAT_NAME = "xlsx2txt"
 FORMAT_VERSION = 1
@@ -80,6 +82,7 @@ SHEET_PROPERTY_ATTRS = [
 ]
 OUTLINE_ATTRS = ["summaryBelow", "summaryRight", "applyStyles", "showOutlineSymbols"]
 OUTLINE_DEFAULTS = {"summaryBelow": True, "summaryRight": True}
+_PHONETIC_FONT = re.compile(r'\s+fontId="(\d+)"')
 PANE_ATTRS = ["xSplit", "ySplit", "topLeftCell", "activePane", "state"]
 SELECTION_ATTRS = ["pane", "activeCell", "activeCellId", "sqref"]
 PAGE_SETUP_ATTRS = [
@@ -798,7 +801,14 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             if comment is not None:
                 comment["shape"] = box
         if extras.get("xmlElements"):
-            sheet["xmlElements"] = extras["xmlElements"]
+            sheet["xmlElements"] = list(extras["xmlElements"])
+            # The font of phonetic guides (furigana) is a font of the styles
+            # part, by number, which changes on import: kept by content.
+            for index, fragment in enumerate(sheet["xmlElements"]):
+                found = _PHONETIC_FONT.search(fragment) if local_name(fragment) == "phoneticPr" else None
+                if found and int(found.group(1)) < len(wb._fonts):
+                    sheet["phoneticFont"] = font_to_json(wb._fonts[int(found.group(1))])
+                    sheet["xmlElements"][index] = fragment[:found.start()] + fragment[found.end():]
         if extras.get("linkedElements"):
             sheet["linkedElements"] = extras["linkedElements"]
         if extras.get("background"):

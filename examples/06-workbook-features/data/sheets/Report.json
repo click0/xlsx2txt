@@ -20,8 +20,10 @@
   "protection": {"sheet": true, "objects": false, "scenarios": false, "formatCells": true, "formatRows": true, "formatColumns": false, "insertColumns": true, "insertRows": true, "insertHyperlinks": true, "deleteColumns": true, "deleteRows": true, "selectLockedCells": false, "selectUnlockedCells": false, "sort": false, "autoFilter": true, "pivotTables": true},
   "xmlElements": [
     "<protectedRanges xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><protectedRange sqref=\"B3\" name=\"Input\" algorithmName=\"SHA-512\" hashValue=\"Dg5gGu0VbAqKeUzRz6dHo9nJ0mkPzqtNUnvWIBNExmuYrfgjeRUvePjPH8zhL2CrYhhlymzCP9Pyo6EZAwN7Vw==\" saltValue=\"yMNjgUq6n7Hs2cRldfQ+Bg==\" spinCount=\"100000\"/></protectedRanges>",
-    "<scenarios current=\"0\" show=\"0\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><scenario name=\"Low\" locked=\"1\" count=\"1\" user=\"xlsx2txt\" comment=\"The smallest input\"><inputCells r=\"B3\" val=\"10\"/></scenario><scenario name=\"High\" locked=\"1\" count=\"1\" user=\"xlsx2txt\"><inputCells r=\"B3\" val=\"90\"/></scenario></scenarios>"
+    "<scenarios current=\"0\" show=\"0\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><scenario name=\"Low\" locked=\"1\" count=\"1\" user=\"xlsx2txt\" comment=\"The smallest input\"><inputCells r=\"B3\" val=\"10\"/></scenario><scenario name=\"High\" locked=\"1\" count=\"1\" user=\"xlsx2txt\"><inputCells r=\"B3\" val=\"90\"/></scenario></scenarios>",
+    "<phoneticPr type=\"noConversion\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>"
   ],
+  "phoneticFont": {"name": "Yu Gothic", "size": 6.0, "family": 3.0, "charset": 128},
   "linkedElements": [
     {
       "xml": "<dataConsolidate xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" function=\"sum\" topLabels=\"1\"><dataRefs count=\"1\"><dataRef ref=\"A1:B5\" sheet=\"Budget\" r:id=\"rId3\"/></dataRefs></dataConsolidate>",

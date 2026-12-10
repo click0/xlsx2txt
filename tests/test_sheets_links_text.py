@@ -830,3 +830,45 @@ def test_chartsheet_chart_size(tmp_path):
     with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
         drawing = archive.read("xl/drawings/drawing1.xml").decode()
     assert re.search(r'<ext cx="8661400" cy="6286500"\s*/>', drawing)
+
+
+def test_phonetic_guides_font(tmp_path):
+    """<phoneticPr fontId> names the font of phonetic guides (furigana) by its
+    number in the styles part, which changes on import: it pointed at another
+    font or at none."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    from xlsx2txt import export_model
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.importer import import_model
+
+    path = tmp_path / "phonetic.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = "東京"
+    wb._fonts.add(Font(name="Arial", sz=14))  # a font the new file will not have
+    font = wb._fonts.add(Font(name="Yu Gothic", sz=6, charset=128))
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts["xl/worksheets/sheet1.xml"] = parts["xl/worksheets/sheet1.xml"].replace(
+        b"<pageMargins", f'<phoneticPr fontId="{font}" type="noConversion"/><pageMargins'.encode())
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    sheet = model["sheets"][0]
+    assert sheet["phoneticFont"]["name"] == "Yu Gothic" and sheet["phoneticFont"]["charset"] == 128
+    assert not any("fontId" in fragment for fragment in sheet["xmlElements"])
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        styles = archive.read("xl/styles.xml").decode()
+        written = archive.read("xl/worksheets/sheet1.xml").decode()
+    font_id = int(re.search(r'<phoneticPr fontId="(\d+)"', written).group(1))
+    fonts = re.findall(r"<font>.*?</font>", re.search(r"<fonts.*?</fonts>", styles, re.S).group(0), re.S)
+    assert 'val="Yu Gothic"' in fonts[font_id] and 'charset val="128"' in fonts[font_id]
