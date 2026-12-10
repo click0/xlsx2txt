@@ -67,6 +67,14 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   openpyxl writes the ones in use only. They are now kept in the optional
   `data/styles/dxfs.json` and written after the others, so references
   cannot land on them. Example 02 has one; found on 50 test files.
+- Workbooks with an attribute openpyxl cannot take could not be exported at
+  all: a name it does not know (generators add their own, e.g.
+  `ZMIENNA_contentFontsCount` on a cell format) or a value its model refuses
+  (a sheet state "show", a color "FED+", an indent "three"). Excel repairs
+  such files. In styles, the workbook and the worksheets the attribute is
+  now dropped with a warning in the manifest, and the rest is exported;
+  drawings, charts and pivot tables keep their own handling. Found on 4
+  test files that failed before (ClosedXML, LibreOffice, Apache POI).
 
 ## [0.9.8] - 2026-12-08
 
