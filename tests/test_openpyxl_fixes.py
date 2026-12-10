@@ -275,3 +275,33 @@ def test_differential_format_switching_off(tmp_path, prefix):
     assert f'<{p}b val="0"' in dxfs and 'patternType="none"' in dxfs and f"<{p}right" in dxfs
     assert export_model(tmp_path / "again.xlsx")["sheets"][0]["conditionalFormatting"] == \
         model["sheets"][0]["conditionalFormatting"]
+
+
+def test_attributes_openpyxl_cannot_take_are_dropped(tmp_path):
+    """Files Excel repairs: an attribute openpyxl does not know (added by some
+    generator), a value its model refuses (a sheet state "show", a color
+    "FED+", an indent "three"). openpyxl failed to read the whole workbook;
+    the attribute is now dropped with a warning."""
+    path = _workbook(tmp_path)
+    _rewrite(path, "xl/workbook.xml", lambda xml: xml.replace('state="visible"', 'state="show"', 1))
+    _rewrite(path, "xl/styles.xml", lambda xml: xml.replace('<cellXfs count="1"><xf ', '<cellXfs count="1"><xf '
+                                                             'generatorCount="7" ', 1)
+             .replace('<color theme="1"', '<color rgb="FED+"', 1))
+    model = export_model(path)
+    warnings = "\n".join(model["manifest"]["warnings"])
+    assert "<sheet>: attribute state='show' cannot be read and is dropped" in warnings
+    assert "<xf>: attribute generatorCount='7' cannot be read and is dropped (unknown attribute)" in warnings
+    assert "attribute rgb='FED+' cannot be read and is dropped" in warnings
+    assert model["sheets"][0]["cells"]["A1"]["v"] == 1
+    assert roundtrip_diff(model) == []
+
+
+def test_drawings_are_not_read_leniently(tmp_path):
+    """Leniency is for the parts openpyxl must read; a drawing or chart it
+    cannot read is handled by xlsx2txt (kept as stored), so its errors stay."""
+    from openpyxl.drawing.spreadsheet_drawing import SpreadsheetDrawing
+    from xml.etree.ElementTree import fromstring as parse
+
+    node = parse('<wsDr xmlns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" bogus="1"/>')
+    with pytest.raises(TypeError):
+        SpreadsheetDrawing.from_tree(node)

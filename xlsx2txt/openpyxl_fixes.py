@@ -1,5 +1,11 @@
 """Fixes for parts of Excel files that openpyxl (3.1) cannot read or drops.
 
+An attribute openpyxl cannot take (a name it does not know, a value its model
+refuses: a sheet state "show", a color "FED+") made it fail to read the whole
+workbook; in styles, the workbook and the worksheets it is now dropped with a
+warning (``DroppedAttributeWarning``, in the manifest), as Excel repairs such
+files.
+
 The fixes are applied once, when xlsx2txt is imported. openpyxl fails to load
 a workbook as a whole when one of these is in it:
 
@@ -46,13 +52,14 @@ not protected allows (``<sheetProtection deleteRows="0"/>``) is written too.
 """
 
 import html
+import inspect
 import re
 import warnings
 from copy import copy
 
-from openpyxl.descriptors.base import Integer, NoneSet
+from openpyxl.descriptors.base import Descriptor, Integer, NoneSet
 from openpyxl.descriptors.sequence import NestedSequence, Sequence
-from openpyxl.descriptors.serialisable import Serialisable
+from openpyxl.descriptors.serialisable import KEYWORDS, Serialisable
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import RichText, Text
 from openpyxl.comments import Comment
@@ -635,6 +642,65 @@ def _write_protection(self) -> None:
 _DEFAULT_PROTECTION = SheetProtection().to_tree().attrib
 
 
+class DroppedAttributeWarning(UserWarning):
+    """An attribute openpyxl cannot take was dropped. Reported once, in the
+    manifest (the exporter records the warnings of its read); the other
+    reads of the same parts stay quiet."""
+
+
+warnings.filterwarnings("ignore", category=DroppedAttributeWarning)
+
+
+def _bad_attributes(cls, node) -> dict[str, str]:
+    """``{attribute: why}`` of the attributes of ``node`` openpyxl's ``cls``
+    cannot take: names it does not know, values its descriptors refuse."""
+    parameters = inspect.signature(cls.__init__).parameters
+    takes_any = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+    probe = cls.__new__(cls)
+    bad = {}
+    for key, value in node.attrib.items():
+        if key.startswith("{"):
+            continue  # openpyxl handles (or drops) namespaced attributes
+        name = f"_{key}" if key in KEYWORDS else key.replace("-", "_")
+        if name not in parameters and not takes_any:
+            bad[key] = "unknown attribute"
+            continue
+        if isinstance(getattr(cls, name, None), Descriptor):
+            try:
+                setattr(probe, name, value)
+            except (TypeError, ValueError) as error:
+                bad[key] = str(error)
+    return bad
+
+
+def _lenient_from_tree(cls, node):
+    """openpyxl's ``Serialisable.from_tree``, dropping with a warning the
+    attributes it cannot take (an unknown name, an invalid value: a sheet
+    state "show", a color "FED+") instead of failing to read the workbook:
+    Excel repairs such files."""
+    try:
+        return _openpyxl_from_tree(cls, node)
+    except (TypeError, ValueError):
+        # Drawings, charts and pivot tables have their own ways (kept as
+        # stored, reported) when openpyxl cannot read them.
+        if not cls.__module__.startswith(_LENIENT_MODULES):
+            raise
+        bad = _bad_attributes(cls, node)
+        if not bad:
+            raise
+        tag = node.tag.rsplit("}", 1)[-1] if isinstance(node.tag, str) else cls.__name__
+        for key, why in bad.items():
+            value = node.attrib.pop(key)
+            warnings.warn(f"<{tag}>: attribute {key}={value!r} cannot be read and is dropped ({why})",
+                          DroppedAttributeWarning)
+        return _openpyxl_from_tree(cls, node)
+
+
+_openpyxl_from_tree = Serialisable.from_tree.__func__
+_LENIENT_MODULES = ("openpyxl.styles.", "openpyxl.packaging.", "openpyxl.workbook.", "openpyxl.worksheet.",
+                    "openpyxl.formatting.", "openpyxl.cell.", "openpyxl.comments.")
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -645,6 +711,7 @@ _replace(Consolidation, "pages", NestedSequence(expected_type=Page, count=True))
 _replace(Rule, "operator", _KnownOperator(values=Rule.operator.values))
 _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
 _NamedCellStyle.__init__ = _named_style
+Serialisable.from_tree = classmethod(_lenient_from_tree)
 Stylesheet._expand_named_style = _expand_named_style
 NamedStyle.as_name = _as_name
 PrintArea.from_string = classmethod(_print_area_from_string)
