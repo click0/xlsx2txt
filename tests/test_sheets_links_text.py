@@ -935,3 +935,48 @@ def test_phonetic_guides_of_cell_text(tmp_path):
     font_id = int(re.search(r'<phoneticPr fontId="(\d+)" type="Hiragana"', cell).group(1))
     fonts = re.findall(r"<font>.*?</font>", re.search(r"<fonts.*?</fonts>", styles, re.S).group(0), re.S)
     assert 'val="Yu Gothic"' in fonts[font_id]
+
+
+def test_differential_formats_nothing_refers_to(tmp_path):
+    """openpyxl writes the differential formats in use only: a format left
+    over from a deleted rule, or a second copy of one, was dropped."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.styles import Font
+    from openpyxl.styles.differential import DifferentialStyle
+
+    from xlsx2txt import export_model
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.importer import import_model
+
+    path = tmp_path / "dxfs.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = 5
+    ws.conditional_formatting.add("A1", CellIsRule(operator="greaterThan", formula=["1"], font=Font(color="FFFF0000")))
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    used = '<dxf><font><color rgb="FFFF0000"/></font></dxf>'
+    unused = '<dxf><font><i val="1"/></font></dxf>'
+    parts["xl/styles.xml"] = re.sub(r'<dxfs count="1">.*?</dxfs>', f'<dxfs count="3">{unused}{used}{used}</dxfs>',
+                                    parts["xl/styles.xml"].decode(), flags=re.S).encode()
+    parts["xl/worksheets/sheet1.xml"] = parts["xl/worksheets/sheet1.xml"].replace(b'dxfId="0"', b'dxfId="1"')
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    assert model["styles"]["dxfs"] == [{"font": {"italic": True}}, {"font": {"color": "FFFF0000"}}]
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        styles = archive.read("xl/styles.xml").decode()
+        sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+    dxfs = re.findall(r"<dxf>.*?</dxf>", styles, re.S)
+    assert len(dxfs) == 3
+    rule = int(re.search(r'dxfId="(\d+)"', sheet).group(1))
+    assert 'rgb="FFFF0000"' in dxfs[rule] and rule == 0  # the rule's format comes first

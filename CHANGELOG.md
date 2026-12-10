@@ -62,6 +62,11 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   own settings (Excel writes them on every Japanese string) are left alone.
   Example 05 has a place name with its reading and a PHONETIC formula;
   found on 5 test files with furigana.
+- Differential formats nothing refers to (left over from deleted
+  conditional formatting rules, or second copies of a format) were dropped:
+  openpyxl writes the ones in use only. They are now kept in the optional
+  `data/styles/dxfs.json` and written after the others, so references
+  cannot land on them. Example 02 has one; found on 50 test files.
 
 ## [0.9.8] - 2026-12-08
 

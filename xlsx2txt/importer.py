@@ -33,6 +33,7 @@ from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
+from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.worksheet.table import Table
 from openpyxl.xml.functions import fromstring
 
@@ -248,6 +249,8 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
                 if part in data:
                     kwargs[part] = cls.from_tree(fromstring(data.pop(part)))
             dxf = dxf_from_json(data.pop("dxf", None))
+            if dxf is not None:  # registered now, before the formats nothing refers to
+                wb._differential_styles.add(dxf)
             data.pop("extId", None)  # linked after saving, see import_model()
             rule = Rule(dxf=dxf, **data, **kwargs)
             ws.conditional_formatting.add(block["range"], rule)
@@ -402,6 +405,11 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
 
     if model.get("vba"):
         wb.vba_archive = _vba_archive(model["vba"])
+
+    # Differential formats nothing refers to, last: not merged with the
+    # others (equal formats stay two), so references cannot land on them.
+    for data in styles.get("dxfs") or []:
+        wb._differential_styles.styles.append(dxf_from_json(data) or DifferentialStyle())
 
     return wb
 
