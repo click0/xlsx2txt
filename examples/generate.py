@@ -804,10 +804,11 @@ def images_and_charts() -> tuple[Workbook, dict]:
     }
 
 
-def rich_text() -> Workbook:
+def rich_text() -> tuple[Workbook, dict]:
     """Cells with several differently formatted runs of text: bold, italic,
     underline, strike, colors, fonts and sizes, super- and subscript, line
-    breaks, several scripts; rich text in merged cells and next to formulas."""
+    breaks, several scripts; rich text in merged cells and next to formulas;
+    Japanese text with its reading (furigana)."""
     wb = _new_workbook("Rich text")
     ws = wb.active
     ws.title = "Notes"
@@ -857,9 +858,17 @@ def rich_text() -> Workbook:
     ws["A10"].alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     ws["A13"] = "Plain text next to a formula"
     ws["B13"] = '=LEN(A13)'
+    # Japanese text with its reading (furigana) shown above it: phonetic runs
+    # over parts of the text, in a font of their own (openpyxl has no model:
+    # added to the saved file). PHONETIC() returns the reading.
+    ws["A15"] = "東京都"
+    ws["B15"] = "=PHONETIC(A15)"
+    furigana = wb._fonts.add(Font(name="Yu Gothic", sz=6, family=3, charset=128))
     ws.column_dimensions["A"].width = 40
     ws.column_dimensions["B"].width = 12
-    return wb
+    return wb, {"cell_phonetics": {"Notes": {"A15": (
+        '<rPh sb="0" eb="2"><t>トウキョウ</t></rPh><rPh sb="2" eb="3"><t>ト</t></rPh>'
+        f'<phoneticPr fontId="{furigana}" type="Hiragana"/>')}}}
 
 
 # A picture in the left part of the page header (&G), as Excel stores it.

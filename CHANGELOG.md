@@ -53,6 +53,15 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   font is now kept by content as the sheet's `phoneticFont` and its new
   number written back. Example 06 has phonetic guides in Yu Gothic; found on
   147 test files, 96 of which were affected.
+- Phonetic guides (furigana) of Japanese text were dropped without a
+  warning: the reading Excel shows above the text and the PHONETIC function
+  returns (`<rPh>` runs and `<phoneticPr>` of a string). openpyxl reads
+  strings as text. They are now kept as the cell's `phonetic` (the runs,
+  their font by content, type and alignment) and written back into the
+  cell's text; `cat` shows the reading. Strings that only repeat the sheet's
+  own settings (Excel writes them on every Japanese string) are left alone.
+  Example 05 has a place name with its reading and a PHONETIC formula;
+  found on 5 test files with furigana.
 
 ## [0.9.8] - 2026-12-08
 

@@ -1,7 +1,7 @@
 {
   "name": "Notes",
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
-  "usedRange": "A1:C13",
+  "usedRange": "A1:C15",
   "dimensions": {"columns": {"A": {"width": 40.0}, "B": {"width": 12.0}}, "rows": {"6": {"height": 48.0}}},
   "mergedCells": ["A10:C11"],
   "print": {
@@ -87,6 +87,16 @@
       "s": 2
     },
     "A13": {"v": "Plain text next to a formula", "t": "s"},
-    "B13": {"t": "f", "f": "=LEN(A13)"}
+    "B13": {"t": "f", "f": "=LEN(A13)"},
+    "A15": {
+      "v": "東京都",
+      "t": "s",
+      "phonetic": {
+        "runs": [{"start": 0, "end": 2, "text": "トウキョウ"}, {"start": 2, "end": 3, "text": "ト"}],
+        "type": "Hiragana",
+        "font": {"name": "Yu Gothic", "size": 6.0, "family": 3.0, "charset": 128}
+      }
+    },
+    "B15": {"t": "f", "f": "=PHONETIC(A15)"}
   }
 }

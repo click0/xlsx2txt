@@ -25,7 +25,7 @@ from xml.etree import ElementTree
 from openpyxl.packaging.relationship import get_dependents, get_rels_path
 from openpyxl.reader.workbook import WorkbookParser
 
-from xlsx2txt import comments, controls, elements, extensions, threads
+from xlsx2txt import comments, controls, elements, extensions, phonetic, threads
 from xlsx2txt.drawings import CHART_RELS, chart_source, drawing_readable, media_name
 from xlsx2txt.openpyxl_fixes import PLACEHOLDER_URI, restore_extensions
 from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
@@ -1204,7 +1204,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   chartsheet_elements: dict[str, list[str]] | None = None,
                   stylesheet_extensions: str | None = None,
                   extended_properties: dict[str, str] | None = None,
-                  table_extensions: dict[str, str] | None = None) -> None:
+                  table_extensions: dict[str, str] | None = None,
+                  cell_phonetics: dict[str, dict[str, str]] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1256,9 +1257,11 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     ``extended_properties``: document properties of ``docProps/app.xml``
     openpyxl does not write (company, manager...; see ``EXTENDED_PROPERTIES``);
     ``table_extensions``: ``{table name: <extLst>}`` of tables (their
-    alternative text).
+    alternative text);
+    ``cell_phonetics``: ``{sheet name: {cell: XML}}`` phonetic guides of cell
+    text (see :mod:`xlsx2txt.phonetic`).
     """
-    per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata,
+    per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata, cell_phonetics,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
                  ole_objects, outline_levels, pivot_extensions, linked_elements]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
@@ -1289,6 +1292,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_extensions(parts, sheet_paths, sheet_extensions or {}, cf_ids or {}, extension_parts or {})
     _add_threads(parts, sheet_paths, sheet_threads or {}, persons or [])
     _add_sheet_xml(parts, sheet_paths, sheet_elements or {}, cell_metadata or {}, metadata)
+    _add_cell_phonetics(parts, sheet_paths, cell_phonetics or {})
     _add_workbook_xml(parts, workbook_elements or [], workbook_extensions or [], extension_parts or {})
     _zero_width_columns(parts, sheet_paths, zero_width_columns or {})
     _add_backgrounds(parts, sheet_paths, backgrounds or {}, media or {})
@@ -1498,6 +1502,32 @@ def sheet_states(path) -> dict[str, str]:
         if name and state and state.group(1) != "visible":
             states[html.unescape(name.group(1))] = state.group(1)
     return states
+
+
+def read_phonetics(path) -> dict[str, dict[str, dict]]:
+    """``{sheet name: {"sheet": the sheet's own properties, "cells": {cell:
+    phonetic guides}}}`` (see :mod:`xlsx2txt.phonetic`)."""
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        shared = next((rel.target for rel in get_dependents(archive, "xl/_rels/workbook.xml.rels")
+                       if rel.Type.endswith("/sharedStrings") and rel.target in names), None) \
+            if "xl/_rels/workbook.xml.rels" in names else None
+        shared_xml = archive.read(shared) if shared else None
+        if not (shared_xml and (b"rPh" in shared_xml or b"phoneticPr" in shared_xml)) and not any(
+                phonetic.INLINE.search(archive.read(part).decode("utf-8", errors="replace"))
+                for part in _sheet_paths(archive).values() if part in names):
+            return {}
+        sheets = {name: archive.read(part).decode("utf-8", errors="replace")
+                  for name, part in _sheet_paths(archive).items() if part in names}
+    found = phonetic.read(shared_xml, sheets)
+    return {name: {"sheet": phonetic.sheet_props(sheets[name]), "cells": cells} for name, cells in found.items()}
+
+
+def _add_cell_phonetics(parts, sheet_paths, cells: dict[str, dict[str, str]]) -> None:
+    for sheet_name, fragments in sorted(cells.items()):
+        if fragments and sheet_paths.get(sheet_name) in parts:
+            xml = parts[sheet_paths[sheet_name]].decode("utf-8")
+            parts[sheet_paths[sheet_name]] = phonetic.write(xml, fragments).encode("utf-8")
 
 
 def _set_sheet_ids(parts, ids: dict[str, int]) -> None:

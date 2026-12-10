@@ -31,6 +31,7 @@ from xlsx2txt.package import (
     sheet_kinds,
     read_core_properties,
     read_extended_properties,
+    read_phonetics,
     read_table_extensions,
     extract_kept_parts,
     pivot_extensions,
@@ -45,6 +46,7 @@ from xlsx2txt.package import (
     printer_settings_name,
     unsupported_warnings,
 )
+from xlsx2txt import phonetic
 from xlsx2txt.pivots import export_pivots
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name
 from xlsx2txt.openpyxl_fixes import stylesheet_extensions
@@ -845,6 +847,26 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         sheet["cells"] = sheet.pop("cells")
         sheets.append(sheet)
 
+    # Phonetic guides (furigana) of cell text, which openpyxl drops; their
+    # font is a font of the styles part by number: kept by content.
+    phonetics = read_phonetics(path)
+
+    def by_content(guides: dict[str, Any]) -> dict[str, Any]:
+        guides = dict(guides)
+        font_id = guides.pop("fontId", None)
+        if font_id is not None and font_id < len(wb._fonts):
+            guides["font"] = font_to_json(wb._fonts[font_id])
+        return guides
+
+    for sheet in sheets:
+        found = phonetics.get(sheet["name"], {})
+        own = by_content(found.get("sheet") or {})
+        for coord, guides in (found.get("cells") or {}).items():
+            record = sheet["cells"].get(coord)
+            guides = by_content(guides)
+            if record is not None and isinstance(record.get("v"), (str, list)) \
+                    and not phonetic.is_sheet_default(guides, own):
+                record["phonetic"] = guides
     # The tables' extensions (alternative text), which openpyxl drops, are
     # kept with their XML: <extLst> comes last in a table.
     table_extensions = read_table_extensions(path)
