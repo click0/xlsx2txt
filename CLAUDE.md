@@ -33,6 +33,9 @@ pytest -q
 
 Example workbooks live in `examples/` (built by `examples/generate.py`, with
 their exports next to them); test-only data lives in `tests/fixtures/`.
+`tests/test_fuzz.py` fuzzes with Hypothesis (random workbooks must
+round-trip; broken copies of the examples must fail cleanly or import again);
+set `XLSX2TXT_FUZZ_EXAMPLES` for longer runs (`.github/workflows/fuzz.yml`).
 `tests/test_fidelity.py` compares every example with its round-trip directly
 through openpyxl, and `tests/test_xml_paths.py` checks that no XML element or
 attribute vanishes: make new examples exercise what you add. After

@@ -6,6 +6,16 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Added
+- Fuzz tests (`tests/test_fuzz.py`, with Hypothesis): random workbooks
+  (values of every kind, styles, merged cells, comments, sizes, hidden rows
+  and columns, frozen panes, sheet names) must come back unchanged through
+  export, the directory and import; broken copies of the examples (values
+  and attributes changed or removed, elements dropped or doubled, parts
+  missing or cut short) must either fail to export with an error or export
+  to a model that imports again. `XLSX2TXT_FUZZ_EXAMPLES` sets how many
+  examples to try; the `fuzz` workflow runs 2000 every week and on demand.
+
 ### Fixed
 - Document properties in `docProps/app.xml` (File > Info > Properties: the
   company, the manager, the hyperlink base relative links start from, the
@@ -75,6 +85,38 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   now dropped with a warning in the manifest, and the rest is exported;
   drawings, charts and pivot tables keep their own handling. Found on 4
   test files that failed before (ClosedXML, LibreOffice, Apache POI).
+- Numbers with a date format came back changed when a date could not hold
+  them: openpyxl reads them as dates to the millisecond, so a finer
+  fraction changed (45000.123456789 became 45000.12345679398), a tiny
+  number became 0, and a number outside the dates (Excel shows #####)
+  became a #VALUE! error. Such numbers are now exported as numbers (with
+  their date format); numbers a date gives back to Excel's precision stay
+  dates. Found by the new fuzz tests.
+- A conditional formatting threshold given by a formula or a name
+  (`<cfvo val="TotalMonthlyIncome">`) made openpyxl drop the whole rule:
+  it took numbers only. Such thresholds are now kept. Found on one test
+  file (Apache POI).
+- A sheet whose part is missing or cannot be read was left out without a
+  word: openpyxl skips it. It is now reported in the manifest, and a model
+  left with no sheet, or with only hidden ones, is refused by `import` and
+  `verify` with a clear error instead of a crash in openpyxl. Found by the
+  fuzz tests.
+- Broken files made xlsx2txt crash instead of reporting them, or exported
+  to a model that could not be imported (found by the fuzz tests): a
+  relationship without an id (charts, pictures in cells, ActiveX
+  controls, SmartArt pictures), a cell format given by something other
+  than a number, a comment by an author the file does not list, a cell
+  outside the sheet (A0, left out with a warning, as Excel does), a value
+  openpyxl refuses when the model is imported (now an error `import`
+  reports, e.g. an infinite number in a pivot cache).
+- Merged cells lost their own formats: openpyxl replaced every cell of a
+  merged range but the top left one with an unformatted cell, then gave the
+  edges the borders of the top left cell and all of them its protection.
+  Excel keeps the format of each cell of a merged range (the fill and
+  borders of the cells under it), and these are now kept. A range over a
+  whole column also made a million cells: a test file with one
+  (ClosedXML) took five minutes to export and gave a model of a million
+  cells; it now takes seconds.
 
 ## [0.9.8] - 2026-12-08
 

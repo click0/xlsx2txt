@@ -4,7 +4,8 @@ An attribute openpyxl cannot take (a name it does not know, a value its model
 refuses: a sheet state "show", a color "FED+") made it fail to read the whole
 workbook; in styles, the workbook and the worksheets it is now dropped with a
 warning (``DroppedAttributeWarning``, in the manifest), as Excel repairs such
-files.
+files. A number with a date format that a date cannot give back exactly is
+read as the number.
 
 The fixes are applied once, when xlsx2txt is imported. openpyxl fails to load
 a workbook as a whole when one of these is in it:
@@ -65,7 +66,7 @@ from openpyxl.cell.text import RichText, Text
 from openpyxl.comments import Comment
 from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
 from openpyxl.comments.shape_writer import ShapeWriter, vmlns as VML_NS
-from openpyxl.formatting.rule import Rule
+from openpyxl.formatting.rule import FormatObject, Rule
 from openpyxl.packaging import manifest as _manifest
 from openpyxl.packaging.relationship import Relationship, get_rels_path
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
@@ -79,7 +80,11 @@ from openpyxl.styles.stylesheet import Stylesheet
 from openpyxl.utils.cell import (
     absolute_coordinate, coordinate_to_tuple, get_column_letter, quote_sheetname, range_boundaries,
 )
+from openpyxl.utils.datetime import WINDOWS_EPOCH, to_excel
+from openpyxl.worksheet import _reader as _worksheet_reader
+from openpyxl.cell.cell import MergedCell
 from openpyxl.worksheet.cell_range import CellRange
+from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.worksheet._writer import WorksheetWriter
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
 from openpyxl.worksheet.protection import SheetProtection
@@ -133,6 +138,20 @@ class _KnownOperator(NoneSet):
         super().__set__(instance, value)
 
 
+class _NumberOrFormula(Descriptor):
+    """The value of a conditional formatting threshold (``<cfvo val>``): a
+    number, or a formula or name (``TotalMonthlyIncome``), which openpyxl
+    refused (it took the rule, or the value, away)."""
+
+    def __set__(self, instance, value):
+        if value is not None and not isinstance(value, (int, float)):
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                value = str(value)
+        super().__set__(instance, value)
+
+
 class _Fills(NestedSequence):
     """The fills of the stylesheet: ``<fill/>`` without a pattern is no fill
     (in a differential format an empty fill keeps meaning "unchanged")."""
@@ -142,10 +161,17 @@ class _Fills(NestedSequence):
 
 
 class _CellFormats(IndexedList):
-    """The cell formats of a workbook being read: a number past the end is
-    the default format (the first one) instead of an IndexError."""
+    """The cell formats of a workbook being read: a number past the end, or
+    something that is not a number, is the default format (the first one)
+    instead of an error."""
 
     def __getitem__(self, index):
+        if not isinstance(index, (int, slice)):
+            try:
+                index = int(index)
+            except (TypeError, ValueError):
+                warnings.warn(f"Cells refer to a cell format by {index!r}, not a number: they get the default format")
+                index = 0
         if isinstance(index, int) and index >= len(self):
             warnings.warn(f"Cells refer to cell formats the workbook does not have (it has {len(self)}): "
                           "they get the default format")
@@ -494,7 +520,9 @@ def _comments(self):
     only the text."""
     authors = self.authors.author
     for record in self.commentList:
-        comment = Comment(record.content, authors[record.authorId], record.height, record.width)
+        # A broken file may refer to an author it does not have.
+        author = authors[record.authorId] if 0 <= (record.authorId or 0) < len(authors) else ""
+        comment = Comment(record.content, author, record.height, record.width)
         if any(run.rPr is not None for run in record.text.r):
             comment.rich = CellRichText.from_tree(record.text.to_tree())
         comment.shape = getattr(record, "box", None)  # set by _comment_record when writing
@@ -680,7 +708,7 @@ def _lenient_from_tree(cls, node):
     Excel repairs such files."""
     try:
         return _openpyxl_from_tree(cls, node)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as error:
         # Drawings, charts and pivot tables have their own ways (kept as
         # stored, reported) when openpyxl cannot read them.
         if not cls.__module__.startswith(_LENIENT_MODULES):
@@ -688,17 +716,62 @@ def _lenient_from_tree(cls, node):
         bad = _bad_attributes(cls, node)
         if not bad:
             raise
+        dropped = {key: node.attrib.pop(key) for key in bad}
+        try:
+            result = _openpyxl_from_tree(cls, node)
+        except (TypeError, ValueError):
+            node.attrib.update(dropped)  # a required attribute: the first error says more
+            raise error from None
         tag = node.tag.rsplit("}", 1)[-1] if isinstance(node.tag, str) else cls.__name__
         for key, why in bad.items():
-            value = node.attrib.pop(key)
-            warnings.warn(f"<{tag}>: attribute {key}={value!r} cannot be read and is dropped ({why})",
+            warnings.warn(f"<{tag}>: attribute {key}={dropped[key]!r} cannot be read and is dropped ({why})",
                           DroppedAttributeWarning)
-        return _openpyxl_from_tree(cls, node)
+        return result
 
 
 _openpyxl_from_tree = Serialisable.from_tree.__func__
 _LENIENT_MODULES = ("openpyxl.styles.", "openpyxl.packaging.", "openpyxl.workbook.", "openpyxl.worksheet.",
                     "openpyxl.formatting.", "openpyxl.cell.", "openpyxl.comments.")
+
+
+def _exact_from_excel(value, epoch=WINDOWS_EPOCH, timedelta=False):
+    """openpyxl's ``from_excel`` for cells with a date format, giving the
+    number itself when the date would not give it back to Excel's precision
+    (15 significant digits): a fraction finer than a millisecond
+    (45000.123456789), a number outside the dates (Excel shows ##### for
+    2958466; openpyxl made it a #VALUE! error)."""
+    try:
+        result = _openpyxl_from_excel(value, epoch, timedelta=timedelta)
+        back = to_excel(result, epoch)
+        return result if back == value or f"{back:.15g}" == f"{value:.15g}" else value
+    except (OverflowError, ValueError, TypeError):
+        return value
+
+
+_openpyxl_from_excel = _worksheet_reader.from_excel
+
+
+def _clean_merge_range(self, mcr):
+    """openpyxl's ``Worksheet._clean_merge_range``, which merging cells calls:
+    it replaced every cell of the range but the top left one with an
+    unformatted MergedCell, then gave those on the edges the borders of the
+    top left cell and all of them its protection. Excel keeps the format of
+    each cell of a merged range itself, and a range over a whole column made
+    a million cells and took minutes to read; now only the cells there are
+    become MergedCells, keeping their format."""
+    cells = self._cells
+    (min_col, min_row, max_col, max_row) = mcr.bounds
+    if mcr.size["rows"] * mcr.size["columns"] > len(cells):
+        coords = [c for c in cells if min_row <= c[0] <= max_row and min_col <= c[1] <= max_col]
+    else:
+        coords = [c for c in mcr.cells if c in cells]
+    for coord in coords:
+        cell = cells[coord]
+        if coord == (min_row, min_col) or isinstance(cell, MergedCell):
+            continue
+        merged = MergedCell(self, row=coord[0], column=coord[1])
+        merged._style = copy(cell._style)
+        cells[coord] = merged
 
 
 def _replace(cls, name: str, descriptor) -> None:
@@ -709,9 +782,12 @@ def _replace(cls, name: str, descriptor) -> None:
 _replace(FieldGroup, "discretePr", NestedSequence(expected_type=DiscreteItem, count=True))
 _replace(Consolidation, "pages", NestedSequence(expected_type=Page, count=True))
 _replace(Rule, "operator", _KnownOperator(values=Rule.operator.values))
+_replace(FormatObject, "val", _NumberOrFormula())
 _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
 _NamedCellStyle.__init__ = _named_style
 Serialisable.from_tree = classmethod(_lenient_from_tree)
+_worksheet_reader.from_excel = _exact_from_excel
+Worksheet._clean_merge_range = _clean_merge_range
 Stylesheet._expand_named_style = _expand_named_style
 NamedStyle.as_name = _as_name
 PrintArea.from_string = classmethod(_print_area_from_string)

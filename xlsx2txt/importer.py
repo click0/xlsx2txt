@@ -4,8 +4,10 @@ import datetime
 import html
 import io
 import math
+import os
 import re
 import sys
+import traceback
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -33,6 +35,7 @@ from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
+from openpyxl.utils.exceptions import CellCoordinatesException
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.worksheet.table import Table
 from openpyxl.xml.functions import fromstring
@@ -195,11 +198,12 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     _set_attrs(ws.sheet_format, sheet.get("format", {}))
     _import_dimensions(ws, sheet.get("dimensions", {}), applier)
 
-    for rng in sheet.get("mergedCells", []):
-        ws.merge_cells(rng)
-
     for coord, record in sheet.get("cells", {}).items():
         _write_cell(ws, coord, record, applier)
+
+    # After the cells: merging keeps the format of the cells of the range.
+    for rng in sheet.get("mergedCells", []):
+        ws.merge_cells(rng)
 
     # Differential formats tables and the auto filter refer to: add them to
     # the workbook and renumber the references.
@@ -406,6 +410,12 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     if model.get("vba"):
         wb.vba_archive = _vba_archive(model["vba"])
 
+    # Excel (and openpyxl) need a sheet, and one that is not hidden.
+    if not wb._sheets:
+        raise ValueError("The workbook has no sheets: Excel needs at least one")
+    if all(sheet.sheet_state != "visible" for sheet in wb._sheets):
+        raise ValueError("Every sheet is hidden: Excel needs at least one visible sheet")
+
     # Differential formats nothing refers to, last: not merged with the
     # others (equal formats stay two), so references cannot land on them.
     for data in styles.get("dxfs") or []:
@@ -463,6 +473,11 @@ def _header_footer(sheet: dict[str, Any]) -> list[str]:
 manifest.mimetypes.add_type("image/webp", ".webp", strict=True)
 
 
+def _raised_by_openpyxl(error: BaseException) -> bool:
+    frames = traceback.extract_tb(error.__traceback__)
+    return bool(frames) and f"{os.sep}openpyxl{os.sep}" in frames[-1].filename
+
+
 def _cell_phonetics(model: dict[str, Any], wb: Workbook) -> dict[str, dict[str, str]]:
     """``{sheet name: {cell: XML}}`` of the phonetic guides of cell text, their
     fonts added to the workbook (see :mod:`xlsx2txt.phonetic`)."""
@@ -518,7 +533,12 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with _exact_numbers():
-        wb = build_workbook(model)
+        try:
+            wb = build_workbook(model)
+        except (TypeError, CellCoordinatesException) as error:  # openpyxl's checks of a value the model gives
+            if not _raised_by_openpyxl(error):
+                raise
+            raise ValueError(f"The model has a value openpyxl cannot take: {error}") from error
         # The font of each sheet's phonetic guides (see _phonetic_elements).
         phonetic_fonts = {s["name"]: wb._fonts.add(font_from_json(s["phoneticFont"]))
                           for s in model["sheets"] if s.get("phoneticFont")}

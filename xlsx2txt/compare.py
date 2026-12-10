@@ -415,6 +415,11 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
 def validate_model(model: dict[str, Any]) -> list[str]:
     """Check internal consistency of a model (style references, names...)."""
     errors = []
+    sheets = list(model.get("sheets", [])) + list(model.get("workbook", {}).get("chartsheets", []))
+    if not sheets:
+        errors.append("the workbook has no sheets: Excel needs at least one")
+    elif all(sheet.get("state", "visible") != "visible" for sheet in sheets):
+        errors.append("every sheet is hidden: Excel needs at least one visible sheet")
     styles = model.get("styles", {})
     cell_styles = styles.get("cellStyles", [])
     named = {entry.get("name") for entry in styles.get("namedStyles") or []} | {"Normal"}

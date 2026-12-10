@@ -37,6 +37,7 @@ from xlsx2txt.package import (
     pivot_extensions,
     sheet_ids,
     sheet_states,
+    listed_sheets,
     extract_metadata,
     extract_rich_data,
     extract_printer_settings,
@@ -172,6 +173,11 @@ def encode_value(value: Any) -> dict[str, Any]:
     if isinstance(value, datetime.timedelta):
         return {"v": value.total_seconds(), "t": "td"}
     return {"v": str(value), "t": "s"}
+
+
+def _on_the_grid(row: int, col: int) -> bool:
+    """A cell Excel can hold (a broken file may say A0 or row 16777214)."""
+    return 1 <= row <= 1048576 and 1 <= col <= 16384
 
 
 def _encode_cell(cell: OpenpyxlCell, cached: Any, styles: StyleTable) -> dict[str, Any] | None:
@@ -486,6 +492,8 @@ def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, An
 
     cells = {}
     for (row, col) in sorted(ws._cells):
+        if not _on_the_grid(row, col):  # reported by _export_model
+            continue
         cell = ws._cells[(row, col)]
         cached = None
         if cell.data_type == "f" and ws_values is not None:
@@ -753,6 +761,15 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     rich_data, rich_media, _ = extract_rich_data(path)
     warnings.extend(unsupported_warnings(path, keep_vba=is_macro, kept_parts=chart_kept))
     warnings.extend(openpyxl_warnings)
+    for ws in wb.worksheets:
+        outside = [key for key in ws._cells if not _on_the_grid(*key)]
+        if outside:
+            warnings.append(f"Sheet '{ws.title}': {len(outside)} cell(s) outside the sheet (e.g. row "
+                            f"{outside[0][0]}, column {outside[0][1]}) are left out, as Excel does")
+    # A sheet whose part is missing or cannot be read is skipped by openpyxl.
+    read = set(wb.sheetnames)
+    warnings.extend(f"Sheet '{name}' is listed in the workbook but its part is missing or cannot be read: "
+                    "it is not exported" for name in listed_sheets(path) if name not in read)
     printer = extract_printer_settings(path)
     shapes, shape_media, diagrams, shape_charts = extract_shapes(path)
     chart_parts.update(shape_charts)

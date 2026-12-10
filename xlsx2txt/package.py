@@ -152,7 +152,8 @@ def _form_controls(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
         sub = {}
         part_rels = get_rels_path(rel.target)
         for dep in get_dependents(archive, part_rels) if part_rels in names else []:
-            if dep.Type != controls.ACTIVEX_BINARY_REL or dep.TargetMode == "External" or dep.target not in names:
+            if dep.Id is None or dep.Type != controls.ACTIVEX_BINARY_REL or dep.TargetMode == "External" \
+                    or dep.target not in names:
                 return None
             binary = archive.read(dep.target)
             binary_name = f"activeX_{hashlib.sha256(binary).hexdigest()[:16]}.bin"
@@ -1490,6 +1491,14 @@ def sheet_ids(path) -> dict[str, int]:
     return ids if list(ids.values()) != list(range(1, len(ids) + 1)) else {}
 
 
+def listed_sheets(path) -> list[str]:
+    """The names of the sheets ``xl/workbook.xml`` lists, in order."""
+    with zipfile.ZipFile(path) as archive:
+        xml = archive.read("xl/workbook.xml").decode("utf-8", errors="replace")
+    names = (re.search(r'\bname="([^"]*)"', tag) for tag in _SHEET_TAG.findall(xml))
+    return [html.unescape(name.group(1)) for name in names if name]
+
+
 def sheet_states(path) -> dict[str, str]:
     """``{sheet name: "hidden"/"veryHidden"}`` of the sheets that are not
     visible (openpyxl reads it for worksheets only)."""
@@ -1762,7 +1771,8 @@ def extract_rich_data(path) -> tuple[list[dict] | None, dict[str, bytes], set[st
             if rels_path in names:
                 pictures = {}
                 for dep in get_dependents(archive, rels_path):
-                    if dep.Type != IMAGE_REL or dep.TargetMode == "External" or dep.target not in names:
+                    if dep.Id is None or dep.Type != IMAGE_REL or dep.TargetMode == "External" \
+                            or dep.target not in names:
                         return None, {}, set()
                     content = archive.read(dep.target)
                     name = media_name(content, posixpath.splitext(dep.target)[1].lstrip(".") or "png")
@@ -2064,7 +2074,7 @@ def _rels_of(archive: zipfile.ZipFile, names: set[str], rels_path: str, base: st
         return []
     result = []
     for rel in ElementTree.fromstring(archive.read(rels_path)):
-        entry = {"id": rel.get("Id"), "type": rel.get("Type"), "target": rel.get("Target", "")}
+        entry = {"id": rel.get("Id"), "type": rel.get("Type", ""), "target": rel.get("Target", "")}
         if rel.get("TargetMode") == "External":
             entry["external"] = True
         else:

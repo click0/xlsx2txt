@@ -305,3 +305,81 @@ def test_drawings_are_not_read_leniently(tmp_path):
     node = parse('<wsDr xmlns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" bogus="1"/>')
     with pytest.raises(TypeError):
         SpreadsheetDrawing.from_tree(node)
+
+
+def test_threshold_given_by_a_name(tmp_path):
+    """A data bar's threshold can be a formula or a name (<cfvo val=
+    "TotalMonthlyIncome">); openpyxl took only numbers and dropped the rule."""
+    path = _workbook(tmp_path)
+    rule = ('<conditionalFormatting sqref="A1"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="num" '
+            'val="0"/><cfvo type="num" val="Limit"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>')
+    _rewrite(path, "xl/worksheets/sheet1.xml", lambda xml: xml.replace("</sheetData>", "</sheetData>" + rule))
+    model = export_model(path)
+    (block,) = model["sheets"][0]["conditionalFormatting"]
+    assert 'val="Limit"' in block["rules"][0]["dataBar"]
+    assert not [w for w in model["manifest"]["warnings"] if "dropped" in w or "discarded" in w]
+    assert roundtrip_diff(model) == []
+
+
+def test_sheet_without_its_part_is_reported(tmp_path):
+    """openpyxl skips a sheet whose part is missing: the loss is reported, and
+    a model left with no sheet is refused by import with a clear error."""
+    from xlsx2txt.compare import validate_model
+    from xlsx2txt.importer import import_model
+
+    path = _workbook(tmp_path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist() if name != "xl/worksheets/sheet1.xml"}
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(path)
+    assert model["sheets"] == []
+    assert any("Sheet 'Sheet' is listed in the workbook but its part is missing" in w
+               for w in model["manifest"]["warnings"])
+    assert "the workbook has no sheets: Excel needs at least one" in validate_model(model)
+    with pytest.raises(ValueError, match="no sheets"):
+        import_model(model, tmp_path / "again.xlsx")
+
+
+def test_cells_outside_the_sheet_are_left_out(tmp_path):
+    """A broken file may hold a cell A0: openpyxl reads it but cannot write
+    it, so the export could not be imported. Such cells are left out, as
+    Excel does when it repairs the file, with a warning."""
+    from xlsx2txt.importer import import_model
+
+    path = _workbook(tmp_path)
+    _rewrite(path, "xl/worksheets/sheet1.xml",
+             lambda xml: xml.replace("<sheetData>", '<sheetData><row r="0"><c r="A0"><v>7</v></c></row>', 1))
+    model = export_model(path)
+    assert "A0" not in model["sheets"][0]["cells"] and model["sheets"][0]["cells"]["A1"]["v"] == 1
+    assert any("1 cell(s) outside the sheet" in w for w in model["manifest"]["warnings"])
+    import_model(model, tmp_path / "again.xlsx")
+
+
+def test_merged_cells_keep_their_formats(tmp_path):
+    """openpyxl replaced the cells of a merged range with unformatted ones and
+    gave the edges the borders of the top left cell; Excel keeps the format
+    of each cell. A range over a whole column made a million cells (and took
+    minutes): only the cells the file has are kept."""
+    from openpyxl.styles import Border, PatternFill, Side
+
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "title"
+    ws["A1"].border = Border(top=Side(style="thick"))
+    ws["B2"].fill = PatternFill("solid", fgColor="FFFF00")
+    ws["B2"].border = Border(bottom=Side(style="thin"))
+    ws["D3"] = 4
+    path = tmp_path / "merged.xlsx"
+    wb.save(path)
+    _rewrite(path, "xl/worksheets/sheet1.xml", lambda xml: xml.replace(
+        "</sheetData>", '</sheetData><mergeCells count="2"><mergeCell ref="A1:B2"/>'
+        '<mergeCell ref="C1:C1048576"/></mergeCells>', 1))
+    model = export_model(path)
+    cells = model["sheets"][0]["cells"]
+    assert sorted(cells) == ["A1", "B2", "D3"]
+    styles = model["styles"]["cellStyles"]
+    b2 = styles[cells["B2"]["s"]]
+    assert "v" not in cells["B2"] and b2.get("fill") and b2.get("border")
+    assert roundtrip_diff(model) == []

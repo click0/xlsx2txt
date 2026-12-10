@@ -1,0 +1,32 @@
+name: fuzz
+
+# Longer runs of the fuzz tests (tests/test_fuzz.py): random workbooks must
+# round-trip, broken copies of the examples must fail cleanly or import
+# again. The regular test run uses a few fixed examples; this one draws new
+# ones every time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      examples:
+        description: "Examples per fuzz test"
+        type: string
+        default: "2000"
+  schedule:
+    - cron: "17 3 * * 1"
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Fuzz
+        env:
+          XLSX2TXT_FUZZ_EXAMPLES: ${{ inputs.examples || '2000' }}
+        run: pytest -q tests/test_fuzz.py

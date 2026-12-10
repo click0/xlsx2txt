@@ -130,7 +130,7 @@ def _part_pictures(part: str, read: Callable[[str], bytes], media: dict[str, byt
         return {}
     pictures = {}
     for rel in root:
-        if rel.get("Type") != f"{REL_NS}/image" or rel.get("TargetMode") == "External":
+        if rel.get("Id") is None or rel.get("Type") != f"{REL_NS}/image" or rel.get("TargetMode") == "External":
             return None
         target = rel.get("Target", "")
         target = target.lstrip("/") if target.startswith("/") else \
