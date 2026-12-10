@@ -47,6 +47,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   now stored in the sheet's `dxfs` like those of tables and renumbered;
   `diff` compares them by content. Example 07 has a green grand total row;
   found on all 40 test files with formatted pivot tables.
+- The font of phonetic guides (furigana, `<phoneticPr fontId>`) pointed at
+  another font after import, or at a font the file did not have: it names a
+  font of the styles part by number, and the numbers change on import. The
+  font is now kept by content as the sheet's `phoneticFont` and its new
+  number written back. Example 06 has phonetic guides in Yu Gothic; found on
+  147 test files, 96 of which were affected.
 
 ## [0.9.8] - 2026-12-08
 

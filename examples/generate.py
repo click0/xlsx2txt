@@ -1019,7 +1019,7 @@ def workbook_features() -> tuple[Workbook, dict]:
     the window's position, size and tab bar width, the selected cell, red
     gridlines and a window split in four, a sheet code name for VBA, an XML
     map with two cells mapped to it, what a sheet that is not protected
-    allows."""
+    allows, the font of phonetic guides."""
     wb = _new_workbook("Workbook features")
     ws = wb.active
     ws.title = "Report"
@@ -1123,6 +1123,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     rates.add_table(table)
     rates.defined_names["ExternalData_1"] = DefinedName("ExternalData_1", attr_text="Rates!$A$1:$B$4",
                                                         hidden=True)
+    # The font of phonetic guides (furigana), a font of the styles part by number.
+    phonetic_font = wb._fonts.add(Font(name="Yu Gothic", sz=6, family=3, charset=128))
     # openpyxl has no model for these; they are added to the saved file. The
     # password hash of the range is a placeholder, not a real password.
     return wb, {
@@ -1137,6 +1139,7 @@ def workbook_features() -> tuple[Workbook, dict]:
             '<scenarios current="0" show="0"><scenario name="Low" locked="1" count="1" user="xlsx2txt" '
             'comment="The smallest input"><inputCells r="B3" val="10"/></scenario><scenario name="High" locked="1" '
             'count="1" user="xlsx2txt"><inputCells r="B3" val="90"/></scenario></scenarios>',
+            f'<phoneticPr fontId="{phonetic_font}" type="noConversion"/>',
         ]},
         # The custom view prints with its own printer settings; the
         # consolidated data comes from the workbook linked above.

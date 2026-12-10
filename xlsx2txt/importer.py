@@ -52,6 +52,7 @@ from xlsx2txt.styles import (
     renumber_dxfs,
     table_styles_from_json,
 )
+from xlsx2txt.xmlfrag import local_name
 
 EXTERNAL_LINK_PATH = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
 
@@ -453,6 +454,15 @@ def _header_footer(sheet: dict[str, Any]) -> list[str]:
 manifest.mimetypes.add_type("image/webp", ".webp", strict=True)
 
 
+def _phonetic_elements(fragments: list[str], font_id: int | None) -> list[str]:
+    """A sheet's elements with the number of its phonetic guides' font
+    (exported by content as ``phoneticFont``) put back on ``<phoneticPr>``."""
+    if font_id is None:
+        return fragments
+    return [re.sub(r"^(<[\w.:-]+)", rf'\1 fontId="{font_id}"', fragment, count=1)
+            if local_name(fragment) == "phoneticPr" else fragment for fragment in fragments]
+
+
 @contextmanager
 def _exact_numbers():
     """openpyxl writes numbers with 16 significant digits ("%.16g"), so a
@@ -486,7 +496,11 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with _exact_numbers():
-        build_workbook(model).save(output)
+        wb = build_workbook(model)
+        # The font of each sheet's phonetic guides (see _phonetic_elements).
+        phonetic_fonts = {s["name"]: wb._fonts.add(font_from_json(s["phoneticFont"]))
+                          for s in model["sheets"] if s.get("phoneticFont")}
+        wb.save(output)
     # openpyxl does not write printer settings, shapes, worksheet extensions
     # and threaded comments; add them to the saved package.
     files = model.get("printerSettings") or {}
@@ -513,7 +527,8 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         cf_ids=cf_ids,
         sheet_threads={sheet["name"]: sheet.get("threadedComments", []) for sheet in model["sheets"]},
         persons=model["workbook"].get("persons") or [],
-        sheet_elements={s["name"]: s.get("xmlElements", []) + _header_footer(s) for s in model["sheets"]},
+        sheet_elements={s["name"]: _phonetic_elements(s.get("xmlElements", []), phonetic_fonts.get(s["name"]))
+                        + _header_footer(s) for s in model["sheets"]},
         cell_metadata={
             s["name"]: {coord: {k: r[k] for k in ("cm", "vm") if k in r}
                         for coord, r in s.get("cells", {}).items() if "cm" in r or "vm" in r}
