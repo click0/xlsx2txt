@@ -368,3 +368,32 @@ def test_changed_builtin_style(tmp_path):
     with zipfile.ZipFile(restored) as archive:
         assert re.search(r'<cellStyle name="Heading 1"[^>]*customBuiltin="1"', archive.read("xl/styles.xml").decode())
     assert diff_models(model, export_model(restored), ignore_cached=True) == []
+
+
+def test_numbers_with_a_date_format_stay_exact(tmp_path):
+    """openpyxl reads a number with a date format as a date to the
+    millisecond: a finer fraction changed on the way back, a tiny number
+    became 0, and a number outside the dates (Excel shows #####) became a
+    #VALUE! error. Such numbers are kept as numbers; dates stay dates."""
+    import zipfile
+
+    from xlsx2txt.importer import import_model
+
+    cases = [(45000.123456789, "yyyy-mm-dd hh:mm:ss"), (1e-10, "hh:mm:ss"), (2958466, "yyyy-mm-dd"),
+             (45000, "yyyy-mm-dd"), (0.25, "hh:mm"), (1.5, "[h]:mm")]
+    source = tmp_path / "dates.xlsx"
+    wb = Workbook()
+    for row, (value, number_format) in enumerate(cases, 1):
+        cell = wb.active.cell(row, 1, value)
+        cell.number_format = number_format
+    wb.save(source)
+
+    cells = export_model(source)["sheets"][0]["cells"]
+    assert [cells[f"A{row}"]["t"] for row in range(1, len(cases) + 1)] == ["n", "n", "n", "d", "d", "td"]
+    assert cells["A1"]["v"] == 45000.123456789 and cells["A3"]["v"] == 2958466
+    import_model(export_model(source), tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+    for value in ("45000.123456789", "1e-10", "2958466", "45000"):
+        assert f"<v>{value}</v>" in sheet
+    assert roundtrip_diff(export_model(source)) == []

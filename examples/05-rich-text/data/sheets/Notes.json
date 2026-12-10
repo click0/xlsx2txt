@@ -1,7 +1,7 @@
 {
   "name": "Notes",
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
-  "usedRange": "A1:C15",
+  "usedRange": "A1:B15",
   "dimensions": {"columns": {"A": {"width": 40.0}, "B": {"width": 12.0}}, "rows": {"6": {"height": 48.0}}},
   "mergedCells": ["A10:C11"],
   "print": {

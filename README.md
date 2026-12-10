@@ -266,6 +266,17 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   the workbook does not have (they get the default format, with a warning). Workbooks openpyxl still cannot
   read are reported as such.
 
+## Tests
+
+`pytest -q` runs the tests, among them fuzz tests (`tests/test_fuzz.py`,
+with [Hypothesis](https://hypothesis.readthedocs.io/)): random workbooks
+(values of every kind, styles, merged cells, comments, sizes, frozen panes,
+sheet names) must come back unchanged, and broken copies of the examples
+must either fail to export with an error or export to a model that imports
+again. They try a few fixed examples by default; set
+`XLSX2TXT_FUZZ_EXAMPLES=2000` for a longer run (the `fuzz` workflow does
+so every week and on demand).
+
 ## Releasing
 
 Releases are made from the GitHub web UI (workflow `.github/workflows/release.yml`):

@@ -407,8 +407,10 @@ def chart_source(archive: zipfile.ZipFile, names: set[str], part: str,
     kinds = {value: key for key, value in CHART_RELS.items()}
     for rel in get_dependents(archive, rels_path) if rels_path in names else []:
         kind = kinds.get(rel.Type)
+        if rel.Id is None:
+            return None, "a relationship has no id"
         if kind is None or rel.TargetMode == "External" or rel.target not in names:
-            return None, f"it refers to {rel.Type.rsplit('/', 1)[-1]} {rel.Target}"
+            return None, f"it refers to {(rel.Type or '').rsplit('/', 1)[-1]} {rel.Target}"
         if kind == "chartUserShapes" and get_rels_path(rel.target) in names \
                 and len(get_dependents(archive, get_rels_path(rel.target))):
             return None, "its shapes refer to other parts"
