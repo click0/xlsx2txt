@@ -147,7 +147,8 @@ report/
 │   │   ├── cellStyles.json # Combinations referenced by cells ("s")
 │   │   ├── namedStyles.json # Named styles other than the default (optional)
 │   │   ├── tableStyles.json # Default and custom table styles (optional)
-│   │   └── colors.json     # Color palette of its own, recent colors (optional)
+│   │   ├── colors.json     # Color palette of its own, recent colors (optional)
+│   │   └── dxfs.json       # Differential formats nothing refers to (optional)
 │   ├── theme/theme1.xml    # Workbook theme (theme colors)
 │   ├── media/              # Images, named by content hash
 │   ├── charts/             # Chart styles, colors, themes, shapes, embedded data
@@ -216,7 +217,8 @@ paths of those workbooks).
 criteria, colour filters or a sort. Formats that tables, the filter and
 pivot tables refer to by number (a bold table header, a colour filter, a
 pivot table's own formatting) are stored in the sheet's `dxfs`, so they still
-match after import.
+match after import. Formats nothing refers to (left over from deleted rules)
+are in `data/styles/dxfs.json`.
 
 ## Git integration
 

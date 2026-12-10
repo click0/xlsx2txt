@@ -587,6 +587,19 @@ def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]], extr
     return result
 
 
+def _unused_dxfs(wb, sheets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The differential formats nothing refers to (conditional formatting
+    rules, tables, the filter, pivot tables, table styles), in order: openpyxl
+    writes only the ones in use."""
+    used = {int(key) for sheet in sheets for key in (sheet.get("dxfs") or {})}
+    for ws in wb.worksheets:
+        for block in ws.conditional_formatting:
+            used.update(rule.dxfId for rule in block.rules if rule.dxfId is not None)
+    for style in getattr(wb._table_styles, "tableStyle", None) or []:
+        used.update(element.dxfId for element in style.tableStyleElement if element.dxfId is not None)
+    return [dxf_to_json(dxf) or {} for index, dxf in enumerate(wb._differential_styles.styles) if index not in used]
+
+
 def _export_external_links(wb) -> list[dict[str, Any]]:
     """Links to other workbooks, in order: formulas refer to them as [1], [2]..."""
     result = []
@@ -963,6 +976,9 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
                 table_styles["extLst"] = ext_list
     if table_styles:
         style_table["tableStyles"] = table_styles
+    unused = _unused_dxfs(wb, sheets)
+    if unused:
+        style_table["dxfs"] = unused
     colors = colors_to_json(wb._colors, styles_xml)
     if colors:
         style_table["colors"] = colors
