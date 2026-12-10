@@ -39,6 +39,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Excel 4.0 macro sheets (XLM) | ✅ (a sheet file with `"type": "macrosheet"`: the macros are cells with formulas) |
 | Excel 5 dialog sheets | ✅ (a sheet file with `"type": "dialogsheet"`, the dialog's VML drawing in `data/extensions/`; `cat` lists its controls) |
 | Rich text (formatted runs inside a cell) | ✅ |
+| Phonetic guides (furigana) of Japanese text | ✅ (`phonetic` of the cell: the runs of the reading, their font, type and alignment; `cat` shows the reading) |
 | Images, with their name and alternative text, hyperlink, cropping, outline; SVG icons | ✅ (stored in `data/media/`; `images` in the sheet file: `anchor`, and `pic`, the picture as Excel stores it, with `rels` for its hyperlink and its other pictures: the SVG of an icon, an HD photo) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |
 | Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, theme overrides, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |

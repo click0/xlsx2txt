@@ -39,6 +39,7 @@ from openpyxl.xml.functions import fromstring
 from xlsx2txt.drawings import build_image, chart_from_json
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import patch_package, ribbon_relationships
+from xlsx2txt import phonetic
 from xlsx2txt.pivots import PivotBuilder
 from xlsx2txt.styles import (
     StyleApplier,
@@ -454,6 +455,19 @@ def _header_footer(sheet: dict[str, Any]) -> list[str]:
 manifest.mimetypes.add_type("image/webp", ".webp", strict=True)
 
 
+def _cell_phonetics(model: dict[str, Any], wb: Workbook) -> dict[str, dict[str, str]]:
+    """``{sheet name: {cell: XML}}`` of the phonetic guides of cell text, their
+    fonts added to the workbook (see :mod:`xlsx2txt.phonetic`)."""
+    result: dict[str, dict[str, str]] = {}
+    for sheet in model["sheets"]:
+        for coord, record in sheet.get("cells", {}).items():
+            guides = record.get("phonetic")
+            if guides:
+                font_id = wb._fonts.add(font_from_json(guides["font"])) if guides.get("font") else None
+                result.setdefault(sheet["name"], {})[coord] = phonetic.fragment(guides, font_id)
+    return result
+
+
 def _phonetic_elements(fragments: list[str], font_id: int | None) -> list[str]:
     """A sheet's elements with the number of its phonetic guides' font
     (exported by content as ``phoneticFont``) put back on ``<phoneticPr>``."""
@@ -500,6 +514,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         # The font of each sheet's phonetic guides (see _phonetic_elements).
         phonetic_fonts = {s["name"]: wb._fonts.add(font_from_json(s["phoneticFont"]))
                           for s in model["sheets"] if s.get("phoneticFont")}
+        cell_phonetics = _cell_phonetics(model, wb)
         wb.save(output)
     # openpyxl does not write printer settings, shapes, worksheet extensions
     # and threaded comments; add them to the saved package.
@@ -576,6 +591,7 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         macro_enabled_workbook=bool(model["workbook"].get("macroEnabled")),
         root_relationships=ribbon_relationships((model.get("vba") or {}).get("_rels/.rels")),
         extended_properties=model["workbook"].get("extendedProperties"),
+        cell_phonetics=cell_phonetics,
         table_extensions=_table_extensions(model),
     )
     return output

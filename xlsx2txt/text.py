@@ -101,12 +101,16 @@ def _value(record: dict[str, Any], pictures: dict[int, str] | None = None) -> st
         if "v" in record:
             text += f"  -> {record['v']!r}"
         return text
+    # The reading of Japanese text (furigana).
+    runs = (record.get("phonetic") or {}).get("runs")
+    reading = f" (phonetic: {' '.join(run.get('text', '') for run in runs)})" if runs else ""
     if value_type == "rs":
-        return repr("".join(run if isinstance(run, str) else run.get("text", "") for run in record["v"])) + " (rich text)"
+        text = "".join(run if isinstance(run, str) else run.get("text", "") for run in record["v"])
+        return repr(text) + " (rich text)" + reading
     if value_type == "e":
         return str(record.get("v"))
     if "v" in record:
-        return repr(record["v"])
+        return repr(record["v"]) + reading
     return ""
 
 

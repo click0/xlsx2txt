@@ -15,6 +15,7 @@ Git-friendly JSON directory layout, with full round-trip.
 - `xlsx2txt/comments.py` — the boxes of comments (their VML shapes)
 - `xlsx2txt/controls.py` — form and ActiveX controls, embedded (OLE) objects (`<controls>`, `<oleObjects>`, VML shapes shared with comments), other VML shapes (buttons without `<controls>`)
 - `xlsx2txt/richdata.py` — pictures in cells (which picture a `vm` points at; the parts are kept by `package.py`)
+- `xlsx2txt/phonetic.py` — phonetic guides (furigana) of cell text
 - `xlsx2txt/elements.py` — other worksheet/workbook elements openpyxl drops (`xmlElements`, schema order)
 - `xlsx2txt/xmlfrag.py` — XML fragments kept byte for byte (split children, inherited namespaces)
 - `xlsx2txt/package.py` — direct zip work: printer settings, shapes, extensions, threaded comments, background and header/footer pictures, charts as stored, parts kept as they are (connections, queries, Power Query, data model), Excel 4.0 macro sheets and Excel 5 dialog sheets, document properties openpyxl does not write (company, manager), warnings about parts that are not exported

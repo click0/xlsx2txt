@@ -872,3 +872,66 @@ def test_phonetic_guides_font(tmp_path):
     font_id = int(re.search(r'<phoneticPr fontId="(\d+)"', written).group(1))
     fonts = re.findall(r"<font>.*?</font>", re.search(r"<fonts.*?</fonts>", styles, re.S).group(0), re.S)
     assert 'val="Yu Gothic"' in fonts[font_id] and 'charset val="128"' in fonts[font_id]
+
+
+def test_phonetic_guides_of_cell_text(tmp_path):
+    """Furigana of Japanese text (<rPh> runs and <phoneticPr> in a shared
+    string) were dropped: openpyxl reads strings as text. PHONETIC() returns
+    them. Strings with only the sheet's own properties are left alone."""
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    from xlsx2txt import export_model
+    from xlsx2txt.converter import roundtrip_diff
+    from xlsx2txt.importer import import_model
+    from xlsx2txt.text import render_text
+
+    path = tmp_path / "furigana.xlsx"
+    wb = Workbook()
+    wb.active["A1"], wb.active["A2"] = "x", "y"
+    wb._fonts.add(Font(name="Arial", sz=14))  # a font the new file will not have
+    font = wb._fonts.add(Font(name="Yu Gothic", sz=6, charset=128))
+    wb.save(path)
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    shared = (f'<sst xmlns="{main}" count="2" uniqueCount="2"><si><t>東京</t><rPh sb="0" eb="2"><t>トウキョウ</t>'
+              f'</rPh><phoneticPr fontId="{font}" type="Hiragana"/></si><si><t>大阪</t><phoneticPr fontId="{font}"/>'
+              '</si></sst>')
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    sheet = parts["xl/worksheets/sheet1.xml"].decode()
+    sheet = re.sub(r'<c r="A1"[^>]*>.*?</c>', '<c r="A1" t="s"><v>0</v></c>', sheet, flags=re.S)
+    sheet = re.sub(r'<c r="A2"[^>]*>.*?</c>', '<c r="A2" t="s"><v>1</v></c>', sheet, flags=re.S)
+    sheet = sheet.replace("<pageMargins", f'<phoneticPr fontId="{font}"/><pageMargins')
+    parts["xl/worksheets/sheet1.xml"] = sheet.encode()
+    parts["xl/sharedStrings.xml"] = shared.encode()
+    parts["xl/_rels/workbook.xml.rels"] = parts["xl/_rels/workbook.xml.rels"].replace(
+        b"</Relationships>", b'<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+        b'relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>')
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        b"</Types>", b'<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-'
+        b'officedocument.spreadsheetml.sharedStrings+xml"/></Types>')
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    model = export_model(path)
+    cells = model["sheets"][0]["cells"]
+    assert cells["A1"]["v"] == "東京"
+    guides = cells["A1"]["phonetic"]
+    assert guides["runs"] == [{"start": 0, "end": 2, "text": "トウキョウ"}] and guides["type"] == "Hiragana"
+    assert guides["font"]["name"] == "Yu Gothic"
+    assert "phonetic" not in cells["A2"]  # the sheet's own properties only
+    assert "(phonetic: トウキョウ)" in render_text(model)
+    assert roundtrip_diff(model) == []
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        written = archive.read("xl/worksheets/sheet1.xml").decode()
+        styles = archive.read("xl/styles.xml").decode()
+    cell = re.search(r'<c r="A1".*?</c>', written).group(0)
+    assert '<rPh sb="0" eb="2"><t>トウキョウ</t></rPh>' in cell
+    font_id = int(re.search(r'<phoneticPr fontId="(\d+)" type="Hiragana"', cell).group(1))
+    fonts = re.findall(r"<font>.*?</font>", re.search(r"<fonts.*?</fonts>", styles, re.S).group(0), re.S)
+    assert 'val="Yu Gothic"' in fonts[font_id]
