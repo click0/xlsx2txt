@@ -82,8 +82,10 @@ from openpyxl.utils.cell import (
 )
 from openpyxl.utils.datetime import WINDOWS_EPOCH, to_excel
 from openpyxl.worksheet import _reader as _worksheet_reader
+from openpyxl.workbook.external_link.external import ExternalSheetDataSet
 from openpyxl.cell.cell import MergedCell
 from openpyxl.worksheet.cell_range import CellRange
+from openpyxl.worksheet.merge import MergedCellRange
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.worksheet._writer import WorksheetWriter
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
@@ -221,6 +223,9 @@ def _named_style(self, name=None, xfId=None, builtinId=None, *args, **kwargs):
         number = int(builtinId) if str(builtinId).isdigit() else None
         name = BUILTIN_STYLE_NAMES.get(number) or f"Style {builtinId if builtinId is not None else xfId}"
     _named_style_init(self, name, xfId, builtinId, *args, **kwargs)
+
+
+_named_style.__wrapped__ = _named_style_init  # the attributes it takes, for _bad_attributes
 
 
 def _expand_named_style(self, style_ref):
@@ -705,7 +710,8 @@ def _lenient_from_tree(cls, node):
     """openpyxl's ``Serialisable.from_tree``, dropping with a warning the
     attributes it cannot take (an unknown name, an invalid value: a sheet
     state "show", a color "FED+") instead of failing to read the workbook:
-    Excel repairs such files."""
+    Excel repairs such files. An attribute spelled in another letter case
+    (``builtInId``) is read under its name."""
     try:
         return _openpyxl_from_tree(cls, node)
     except (TypeError, ValueError) as error:
@@ -713,20 +719,39 @@ def _lenient_from_tree(cls, node):
         # stored, reported) when openpyxl cannot read them.
         if not cls.__module__.startswith(_LENIENT_MODULES):
             raise
+        original = dict(node.attrib)
+        respelled = _respell_attributes(cls, node)
         bad = _bad_attributes(cls, node)
-        if not bad:
+        if not bad and not respelled:
             raise
         dropped = {key: node.attrib.pop(key) for key in bad}
         try:
             result = _openpyxl_from_tree(cls, node)
         except (TypeError, ValueError):
-            node.attrib.update(dropped)  # a required attribute: the first error says more
+            node.attrib.clear()  # a required attribute: the first error says more
+            node.attrib.update(original)
             raise error from None
         tag = node.tag.rsplit("}", 1)[-1] if isinstance(node.tag, str) else cls.__name__
+        for key, name in respelled.items():
+            warnings.warn(f"<{tag}>: attribute {key} is read as {name}", DroppedAttributeWarning)
         for key, why in bad.items():
             warnings.warn(f"<{tag}>: attribute {key}={dropped[key]!r} cannot be read and is dropped ({why})",
                           DroppedAttributeWarning)
         return result
+
+
+def _respell_attributes(cls, node) -> dict[str, str]:
+    """Rename in ``node`` the attributes ``cls`` knows in another letter case;
+    returns ``{spelling: name}``."""
+    parameters = inspect.signature(cls.__init__).parameters
+    known = {name.lower(): name for name in parameters if name not in ("self", "args", "kwargs")}
+    respelled = {}
+    for key in list(node.attrib):
+        name = known.get(key.lower())
+        if not key.startswith("{") and key not in parameters and name and name not in node.attrib:
+            node.attrib[name] = node.attrib.pop(key)
+            respelled[key] = name
+    return respelled
 
 
 _openpyxl_from_tree = Serialisable.from_tree.__func__
@@ -749,6 +774,37 @@ def _exact_from_excel(value, epoch=WINDOWS_EPOCH, timedelta=False):
 
 
 _openpyxl_from_excel = _worksheet_reader.from_excel
+
+_CELL_REFERENCE = re.compile(r"\$?([A-Z]{1,3})\$?([1-9][0-9]*)")
+
+
+def _parse_cell(self, element):
+    """openpyxl's ``WorkSheetParser.parse_cell``, reading what Excel repairs
+    instead of failing to read the workbook: a cell reference that is not
+    one (``r="B"``, ``r="1_1"``) is dropped with a warning, and the cell takes
+    its place after the one before, as when there is none; a boolean given
+    as ``true`` or ``false`` is read as 1 or 0."""
+    coordinate = element.get("r")
+    if coordinate is not None and not _CELL_REFERENCE.fullmatch(coordinate.upper()):
+        del element.attrib["r"]
+        if not getattr(self, "_bad_reference", False):  # once per sheet
+            self._bad_reference = True
+            warnings.warn(f"<c>: attribute r={coordinate!r} cannot be read and is dropped (not a cell "
+                          "reference), as are any other such references on the sheet", DroppedAttributeWarning)
+    if element.get("t") == "b":
+        value = element.find(_worksheet_reader.VALUE_TAG)
+        if value is not None and value.text and value.text.strip().lower() in ("true", "false"):
+            value.text = "1" if value.text.strip().lower() == "true" else "0"
+    return _openpyxl_parse_cell(self, element)
+
+
+_openpyxl_parse_cell = _worksheet_reader.WorkSheetParser.parse_cell
+
+
+def _external_sheet_data_set(self, sheetData=None):
+    """An empty ``<sheetDataSet/>`` (no cached values of the linked
+    workbook) made openpyxl fail: it wants a sequence."""
+    self.sheetData = sheetData if sheetData is not None else []
 
 
 def _clean_merge_range(self, mcr):
@@ -774,6 +830,16 @@ def _clean_merge_range(self, mcr):
         cells[coord] = merged
 
 
+def _merged_start_cell(self):
+    """openpyxl's ``MergedCellRange._get_borders``, which also gave the top
+    left cell of a merged range the right and bottom borders of the bottom
+    right one: Excel keeps the format of each cell, so that cell keeps its
+    own (and a sheet with many merged ranges was slow to read)."""
+    self.start_cell = self.ws._cells.get((self.min_row, self.min_col))
+    if self.start_cell is None:
+        self.start_cell = self.ws.cell(row=self.min_row, column=self.min_col)
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -787,7 +853,10 @@ _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
 _NamedCellStyle.__init__ = _named_style
 Serialisable.from_tree = classmethod(_lenient_from_tree)
 _worksheet_reader.from_excel = _exact_from_excel
+_worksheet_reader.WorkSheetParser.parse_cell = _parse_cell
+ExternalSheetDataSet.__init__ = _external_sheet_data_set
 Worksheet._clean_merge_range = _clean_merge_range
+MergedCellRange._get_borders = _merged_start_cell
 Stylesheet._expand_named_style = _expand_named_style
 NamedStyle.as_name = _as_name
 PrintArea.from_string = classmethod(_print_area_from_string)

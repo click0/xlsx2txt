@@ -655,12 +655,35 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
+    _check_package(path)
     with tempfile.TemporaryDirectory() as tmp:
         readable, notes = readable_package(path, Path(tmp) / f"readable{path.suffix or '.xlsx'}")
         model = _export_model(readable or path, cached_values)
     model["manifest"]["source"]["name"] = path.name
     model["manifest"]["warnings"][:0] = notes
     return model
+
+
+# Compound files (OLE): Excel 97-2003 workbooks, and workbooks encrypted
+# with a password to open (the package inside an "EncryptedPackage" stream).
+_OLE_SIGNATURE = bytes.fromhex("d0cf11e0a1b11ae1")
+
+
+def _check_package(path: Path) -> None:
+    """Say what a file that is not a zip package is, instead of "File is not a
+    zip file"."""
+    if zipfile.is_zipfile(path):
+        return
+    with open(path, "rb") as file:
+        content = file.read()
+    if content.startswith(_OLE_SIGNATURE):
+        if "EncryptedPackage".encode("utf-16-le") in content:
+            raise ValueError("the workbook is encrypted with a password to open: save a copy without it "
+                             "(File > Info > Protect Workbook > Encrypt with Password, an empty password) "
+                             "and export that")
+        raise ValueError("this is an Excel 97-2003 workbook (.xls) or another compound file, not an Open XML "
+                         "workbook: save it as .xlsx or .xlsm in Excel and export that")
+    raise ValueError("this is not an Excel workbook (.xlsx, .xlsm): it is not a zip package")
 
 
 def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
@@ -671,14 +694,17 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
     warnings)``."""
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
-        strict = "xl/workbook.xml" in names and b"purl.oclc.org/ooxml/" in archive.read("xl/workbook.xml")
-        styles = archive.read("xl/styles.xml") if "xl/styles.xml" in names else b""
+        renamed = _part_names(archive)
+        fixed = {renamed.get(name, name): name for name in names}
+        strict = "xl/workbook.xml" in fixed and b"purl.oclc.org/ooxml/" in archive.read(fixed["xl/workbook.xml"])
+        styles = archive.read(fixed["xl/styles.xml"]) if "xl/styles.xml" in fixed else b""
         alternatives = bool(_ALTERNATE_CONTENT.search(styles))
-        if not strict and not alternatives:
+        if not strict and not alternatives and not renamed:
             return None, []
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
             for name in names:
                 content = archive.read(name)
+                name = renamed.get(name, name)
                 if strict and name.endswith((".xml", ".rels", ".vml")):
                     content = STRICT_NS.sub(rb"http://schemas.openxmlformats.org/\1/2006/", content)
                     content = content.replace(b' conformance="strict"', b"")
@@ -686,6 +712,10 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
                     content = _ALTERNATE_CONTENT.sub(lambda m: m.group(2) or b"", content)
                 out.writestr(name, content)
     notes = []
+    if renamed:
+        notes.append("Names of parts written with backslashes or in another letter case "
+                     f"({', '.join(sorted(renamed)[:3])}{', ...' if len(renamed) > 3 else ''}) are read as "
+                     "Excel reads them")
     if strict:
         notes.append("The file is in Strict Open XML format; it is exported (and will be restored) as a standard "
                      "Excel workbook")
@@ -693,6 +723,31 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
         notes.append("Styles: alternative content for other applications (e.g. Hancom Office) is exported as its "
                      "fallback for applications without it")
     return target, notes
+
+
+def _part_names(archive: zipfile.ZipFile) -> dict[str, str]:
+    """Names of parts to correct, as Excel reads them: some tools write
+    ``xl\\workbook.xml`` with backslashes, or ``[content_types].xml`` and
+    ``xl/sharedstrings.xml`` in another letter case than the content types
+    and relationships give (part names are not case sensitive)."""
+    names = archive.namelist()
+    if all("\\" not in name for name in names) and "[Content_Types].xml" in names:
+        return {}
+    spellings = {"[content_types].xml": "[Content_Types].xml"}
+    types = next((name for name in names if name.replace("\\", "/").lower() == "[content_types].xml"), None)
+    referenced = [archive.read(types)] if types else []
+    referenced += [archive.read(name) for name in names if name.lower().endswith(".rels")]
+    for content in referenced:
+        for value in re.findall(rb'(?:PartName|Target)="/?([^"#]+)"', content):
+            part = value.decode("utf-8", "replace")
+            spellings.setdefault(part.lower(), part)
+    renamed = {}
+    for name in names:
+        new = name.replace("\\", "/")
+        new = spellings.get(new.lower(), new)
+        if new != name:
+            renamed[name] = new
+    return renamed
 
 
 # Markup compatibility (ECMA-376 Part 3): an application that does not know

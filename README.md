@@ -263,8 +263,13 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   formatting operators the format does not have (LibreOffice), cell styles
   without a name, Hancom Office alternative content in the styles (its
   fallback is exported; `export` says so), cells referring to a cell format
-  the workbook does not have (they get the default format, with a warning). Workbooks openpyxl still cannot
-  read are reported as such.
+  the workbook does not have (they get the default format, with a warning),
+  cell references that are not ones and attributes in another letter case
+  (with a warning), part names written with backslashes. Workbooks openpyxl
+  still cannot read are reported as such.
+- Workbooks encrypted with a password to open and Excel 97-2003 workbooks
+  (`.xls`) are not read: save a copy without the password, or as `.xlsx`,
+  in Excel first. `export` says which it is.
 
 ## Tests
 
