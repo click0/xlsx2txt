@@ -783,7 +783,8 @@ def _parse_cell(self, element):
     instead of failing to read the workbook: a cell reference that is not
     one (``r="B"``, ``r="1_1"``) is dropped with a warning, and the cell takes
     its place after the one before, as when there is none; a boolean given
-    as ``true`` or ``false`` is read as 1 or 0."""
+    as ``true`` or ``false`` is read as 1 or 0. The last result of a formula
+    is kept in ``cached_values``."""
     coordinate = element.get("r")
     if coordinate is not None and not _CELL_REFERENCE.fullmatch(coordinate.upper()):
         del element.attrib["r"]
@@ -795,7 +796,31 @@ def _parse_cell(self, element):
         value = element.find(_worksheet_reader.VALUE_TAG)
         if value is not None and value.text and value.text.strip().lower() in ("true", "false"):
             value.text = "1" if value.text.strip().lower() == "true" else "0"
-    return _openpyxl_parse_cell(self, element)
+    if self.data_only or element.find(_worksheet_reader.FORMULA_TAG) is None:
+        return _openpyxl_parse_cell(self, element)
+    # The last result of a formula, as reading the workbook again with
+    # data_only would give it (which took as long as the first reading).
+    counter, rich_text = self.col_counter, self.rich_text
+    self.data_only, self.rich_text = True, False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cached = _openpyxl_parse_cell(self, element)
+    finally:
+        self.data_only, self.rich_text, self.col_counter = False, rich_text, counter
+    cell = _openpyxl_parse_cell(self, element)
+    self.__dict__.setdefault("cached_values", {})[cell["row"], cell["column"]] = cached["value"]
+    return cell
+
+
+def _bind_cells(self):
+    """openpyxl's ``WorksheetReader.bind_cells``, keeping the last results of
+    the formulas (``ws.cached_values``: ``{(row, column): value}``)."""
+    _openpyxl_bind_cells(self)
+    self.ws.cached_values = self.parser.__dict__.get("cached_values", {})
+
+
+_openpyxl_bind_cells = _worksheet_reader.WorksheetReader.bind_cells
 
 
 _openpyxl_parse_cell = _worksheet_reader.WorkSheetParser.parse_cell
@@ -854,6 +879,7 @@ _NamedCellStyle.__init__ = _named_style
 Serialisable.from_tree = classmethod(_lenient_from_tree)
 _worksheet_reader.from_excel = _exact_from_excel
 _worksheet_reader.WorkSheetParser.parse_cell = _parse_cell
+_worksheet_reader.WorksheetReader.bind_cells = _bind_cells
 ExternalSheetDataSet.__init__ = _external_sheet_data_set
 Worksheet._clean_merge_range = _clean_merge_range
 MergedCellRange._get_borders = _merged_start_cell

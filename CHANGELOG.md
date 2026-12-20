@@ -16,6 +16,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   to a model that imports again. `XLSX2TXT_FUZZ_EXAMPLES` sets how many
   examples to try; the `fuzz` workflow runs 2000 every week and on demand.
 
+### Changed
+- Exporting is about four times faster on large sheets: the last results
+  of formulas were read by loading the workbook a second time, and the
+  sheet's XML was scanned cell by cell to find the elements around the
+  cells. A sheet of 220,000 cells now exports in about 5 seconds instead
+  of 21.
+
 ### Fixed
 - Document properties in `docProps/app.xml` (File > Info > Properties: the
   company, the manager, the hyperlink base relative links start from, the

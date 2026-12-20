@@ -2,6 +2,7 @@
 
 import zipfile
 
+import pytest
 from openpyxl import Workbook, load_workbook
 
 from xlsx2txt import diff_models, export_model, export_xlsx, import_dir
@@ -9,6 +10,7 @@ from xlsx2txt.converter import roundtrip_diff
 from xlsx2txt.elements import SHEET_ORDER, WORKBOOK_ORDER
 from xlsx2txt.xmlfrag import child_spans, local_name, split_children
 
+MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 X15 = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"
 X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
@@ -180,3 +182,18 @@ def test_background_and_header_pictures(tmp_path):
     model["media"].clear()
     assert validate_model(model) == [f"[Data] background picture not found: data/media/{name}",
                                      f"[Data] header/footer picture not found: data/media/{logo}"]
+
+
+@pytest.mark.parametrize("prefix", ["", "x:"])
+def test_children_around_the_cells(prefix):
+    """The cells of a sheet are skipped over when its top-level elements are
+    found (they are most of the part): what comes after them is found."""
+    p = prefix
+    xml = (f'<{p}worksheet xmlns{":x" if p else ""}="{MAIN}"><{p}dimension ref="A1"/>'
+           f'<{p}sheetData><{p}row r="1"><{p}c r="A1"><{p}v>1</{p}v></{p}c></{p}row></{p}sheetData>'
+           f'<{p}sheetProtection sheet="1"/><{p}extLst><{p}ext uri="u"><{p}x/></{p}ext></{p}extLst></{p}worksheet>')
+    root, children = split_children(xml)
+    assert root.startswith(f"<{p}worksheet")
+    assert [c.split(">")[0].split()[0][1:] for c in children] == [
+        f"{p}dimension", f"{p}sheetData", f"{p}sheetProtection", f"{p}extLst"]
+    assert children[1].endswith(f"</{p}sheetData>")

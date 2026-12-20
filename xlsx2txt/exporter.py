@@ -389,7 +389,7 @@ def _export_sheet_view(sheet_view) -> dict[str, Any]:
     return view
 
 
-def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, Any] | None = None) -> dict[str, Any]:
+def _export_sheet(ws, cached_values: bool, styles: StyleTable, header_footer: dict[str, Any] | None = None) -> dict[str, Any]:
     """``header_footer``: the sheet's headers and footers as written in the
     file (None: as openpyxl read them)."""
     sheet: dict[str, Any] = {"name": ws.title}
@@ -496,8 +496,8 @@ def _export_sheet(ws, ws_values, styles: StyleTable, header_footer: dict[str, An
             continue
         cell = ws._cells[(row, col)]
         cached = None
-        if cell.data_type == "f" and ws_values is not None:
-            cached = ws_values.cell(row=row, column=col).value
+        if cell.data_type == "f" and cached_values:
+            cached = getattr(ws, "cached_values", {}).get((row, col))
         record = _encode_cell(cell, cached, styles)
         if record is not None:
             cells[f"{get_column_letter(col)}{row}"] = record
@@ -774,9 +774,6 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     with _warnings.catch_warnings(record=True) as caught:
         _warnings.simplefilter("always")
         wb = load_workbook(BytesIO(content), data_only=False, keep_links=True, rich_text=True)
-    with _warnings.catch_warnings():
-        _warnings.simplefilter("ignore")
-        wb_values = load_workbook(BytesIO(content), data_only=True) if cached_values else None
     core = read_core_properties(path)
     if core is not None:  # openpyxl reads only docProps/core.xml
         try:
@@ -843,8 +840,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     sheets = []
     kinds = sheet_kinds(path)
     for ws in wb.worksheets:
-        ws_values = wb_values[ws.title] if wb_values is not None else None
-        sheet = _export_sheet(ws, ws_values, styles, sheet_extras.get(ws.title, {}).get("headerFooter"))
+        sheet = _export_sheet(ws, cached_values, styles, sheet_extras.get(ws.title, {}).get("headerFooter"))
         if ws.title in kinds:  # a macro or dialog sheet, read as a worksheet
             sheet = {"name": sheet.pop("name"), "type": kinds[ws.title], **sheet}
         sheet_images = []
