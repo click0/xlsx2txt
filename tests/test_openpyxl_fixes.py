@@ -495,3 +495,25 @@ def test_overlapping_merged_ranges_are_left_to_openpyxl(tmp_path):
     model["sheets"][0]["mergedCells"] = ["C1:D4", "C2:D3", "F1:F2"]
     import_model(model, tmp_path / "again.xlsx")
     assert sorted(export_model(tmp_path / "again.xlsx")["sheets"][0]["mergedCells"]) == ["C1:D4", "F1:F2"]
+
+
+def test_last_results_of_formulas_in_one_reading(tmp_path, monkeypatch):
+    """The last results of formulas were read by loading the workbook a
+    second time (data_only), which took as long as the first: they are now
+    kept while it is read."""
+    from xlsx2txt import exporter
+
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"], ws["A2"], ws["B1"] = 2, "=A1*2", "=\"a\"&\"b\""
+    path = tmp_path / "book.xlsx"
+    wb.save(path)
+    _rewrite(path, "xl/worksheets/sheet1.xml", lambda xml: xml.replace(
+        "<f>A1*2</f><v />", "<f>A1*2</f><v>4</v>").replace(
+        '<c r="B1"><f>"a"&amp;"b"</f><v />', '<c r="B1" t="str"><f>"a"&amp;"b"</f><v>ab</v>'))
+    calls = []
+    original = exporter.load_workbook
+    monkeypatch.setattr(exporter, "load_workbook", lambda *a, **k: calls.append(k) or original(*a, **k))
+    cells = export_model(path)["sheets"][0]["cells"]
+    assert len(calls) == 1
+    assert (cells["A2"]["v"], cells["B1"]["v"], cells["B1"]["vt"]) == (4, "ab", "s")

@@ -14,13 +14,20 @@ _TAG = re.compile(r"<!--.*?-->|<\?.*?\?>|<!\[CDATA\[.*?\]\]>|<(/?)([\w.:-]+)((?:
 _XMLNS = re.compile(r"\bxmlns(?::([\w.-]+))?=(\"[^\"]*\"|'[^']*')")
 
 
+# Top-level elements whose content is skipped over: the cells of a sheet
+# are most of its part, and hold no other element of the same name.
+_SKIPPED = re.compile(r"(?:[\w.-]+:)?sheetData")
+
+
 def child_spans(xml: str) -> tuple[str, list[tuple[int, int]]]:
     """The root start tag of an XML part and the spans of its top-level elements."""
     depth = 0
     root = ""
     start = None
     spans = []
-    for match in _TAG.finditer(xml):
+    position = 0
+    while (match := _TAG.search(xml, position)) is not None:
+        position = match.end()
         closing, name, _, self_closing = match.groups()
         if name is None:
             continue
@@ -37,6 +44,10 @@ def child_spans(xml: str) -> tuple[str, list[tuple[int, int]]]:
                 if self_closing:
                     spans.append((start, match.end()))
                     start = None
+                elif _SKIPPED.fullmatch(name):
+                    end = xml.find(f"</{name}", position)
+                    if end != -1:
+                        position = end  # its end tag comes next
             if not self_closing:
                 depth += 1
     return root, spans
