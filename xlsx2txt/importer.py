@@ -32,7 +32,9 @@ from openpyxl.workbook.protection import WorkbookProtection
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
+from openpyxl.worksheet.cell_range import MultiCellRange
 from openpyxl.worksheet.hyperlink import Hyperlink
+from openpyxl.worksheet.merge import MergedCellRange
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
 from openpyxl.utils.exceptions import CellCoordinatesException
@@ -103,6 +105,31 @@ def _apply_default_style(wb: Workbook, styles: dict[str, Any]) -> None:
     fills[0] = fill_from_json(styles["fills"][default["fill"]])
     wb._fills = IndexedList(fills)
     wb._borders = IndexedList([border_from_json(styles["borders"][default["border"]])])
+
+
+def _merge_cells(ws, refs: list[str]) -> None:
+    """``ws.merge_cells`` for each range, at once: openpyxl checks each new
+    range against all the others (a sheet with 50,000 merged ranges took
+    hours). Ranges that overlap are left to openpyxl, which drops those
+    inside another."""
+    ranges = [MergedCellRange(ws, ref) for ref in dict.fromkeys(refs)]
+    if _overlapping(ranges):
+        for ref in refs:
+            ws.merge_cells(ref)
+        return
+    for merged in ranges:
+        ws._clean_merge_range(merged)
+    ws.merged_cells = MultiCellRange(ranges)
+
+
+def _overlapping(ranges: list) -> bool:
+    active: list = []
+    for cell_range in sorted(ranges, key=lambda r: r.min_row):
+        active = [other for other in active if other.max_row >= cell_range.min_row]
+        if any(other.min_col <= cell_range.max_col and cell_range.min_col <= other.max_col for other in active):
+            return True
+        active.append(cell_range)
+    return False
 
 
 def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -> None:
@@ -202,8 +229,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
         _write_cell(ws, coord, record, applier)
 
     # After the cells: merging keeps the format of the cells of the range.
-    for rng in sheet.get("mergedCells", []):
-        ws.merge_cells(rng)
+    _merge_cells(ws, sheet.get("mergedCells", []))
 
     # Differential formats tables and the auto filter refer to: add them to
     # the workbook and renumber the references.

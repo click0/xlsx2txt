@@ -117,6 +117,23 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   whole column also made a million cells: a test file with one
   (ClosedXML) took five minutes to export and gave a model of a million
   cells; it now takes seconds.
+- Files Excel opens (repairing them) that xlsx2txt could not read: a cell
+  reference that is not one (`r="B"`, `r="1_1"`: the cell takes its place
+  after the one before, as Excel does, with a warning), a boolean written
+  `true` or `false`, a link to another workbook without cached values
+  (an empty `<sheetDataSet/>`), an attribute in another letter case
+  (`builtInId`: read under its name, with a warning), part names written
+  with backslashes or `[content_types].xml` in lower case. Found on 7 test
+  files (Apache POI, LibreOffice).
+- A file that is not an Open XML workbook gave "File is not a zip file":
+  xlsx2txt now says whether it is encrypted with a password to open (and
+  how to save a copy without it), an Excel 97-2003 workbook, or not an
+  Excel file at all.
+- A sheet with many merged ranges took hours to import (openpyxl checked
+  each range against all the others) and long to export; the top left cell
+  of a merged range was also given the right and bottom borders of the
+  bottom right one when read. Found on a test file with 50,000 merged
+  ranges (Apache POI): it now round-trips in seconds.
 
 ## [0.9.8] - 2026-12-08
 

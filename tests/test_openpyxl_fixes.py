@@ -383,3 +383,115 @@ def test_merged_cells_keep_their_formats(tmp_path):
     b2 = styles[cells["B2"]["s"]]
     assert "v" not in cells["B2"] and b2.get("fill") and b2.get("border")
     assert roundtrip_diff(model) == []
+
+
+def test_cell_references_that_are_not_ones(tmp_path):
+    """A cell reference that is not one (r="B", r="1_1") made openpyxl fail to
+    read the workbook; the cell now takes its place after the one before, as
+    Excel does, with a warning. A boolean written true or false is read."""
+    path = _workbook(tmp_path)
+    _rewrite(path, "xl/worksheets/sheet1.xml", lambda xml: re.sub(
+        r'<row r="1"[^>]*>.*?</row>',
+        '<row r="1"><c r="A1"><v>1</v></c><c r="1_1"><v>2</v></c><c r="B"><v>3</v></c>'
+        '<c r="D1" t="b"><v>true</v></c><c r="E1" t="b"><v>false</v></c></row>', xml, count=1))
+    model = export_model(path)
+    cells = model["sheets"][0]["cells"]
+    assert [cells[c]["v"] for c in ("A1", "B1", "C1")] == [1, 2, 3]
+    assert (cells["D1"]["v"], cells["E1"]["v"]) == (True, False)
+    warnings = [w for w in model["manifest"]["warnings"] if "not a cell reference" in w]
+    assert len(warnings) == 1 and "r='1_1'" in warnings[0]
+    assert roundtrip_diff(model) == []
+
+
+def test_external_link_without_cached_values(tmp_path):
+    """An empty <sheetDataSet/> in a link to another workbook made openpyxl
+    fail to read the workbook."""
+    from openpyxl.workbook.external_link.external import ExternalSheetDataSet
+
+    assert ExternalSheetDataSet.from_tree(fromstring(f'<sheetDataSet xmlns="{MAIN}"/>')).sheetData == []
+
+
+def test_attribute_in_another_letter_case(tmp_path):
+    """builtInId (for builtinId) made openpyxl fail to read the styles; it is
+    read under its name, with a warning."""
+    path = tmp_path / "book.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 1
+    wb.active["A1"].style = "Good"
+    wb.save(path)
+    _rewrite(path, "xl/styles.xml", lambda xml: xml.replace('builtinId="26"', 'builtInId="26"'))
+    model = export_model(path)
+    assert any(style.get("builtinId") == 26 for style in model["styles"]["namedStyles"])
+    assert any("attribute builtInId is read as builtinId" in w for w in model["manifest"]["warnings"])
+
+
+def test_part_names_with_backslashes(tmp_path):
+    """Some tools write part names with backslashes and [content_types].xml
+    in lower case; Excel opens such files, openpyxl did not."""
+    path = _workbook(tmp_path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            name = "[content_types].xml" if name == "[Content_Types].xml" else name.replace("/", "\\")
+            archive.writestr(name, content)
+    model = export_model(path)
+    assert model["sheets"][0]["cells"]["A2"]["v"] == "text"
+    assert any("backslashes" in w for w in model["manifest"]["warnings"])
+    assert not any("unknown part" in w for w in model["manifest"]["warnings"])
+    assert roundtrip_diff(model) == []
+
+
+@pytest.mark.parametrize("content, message", [
+    (bytes.fromhex("d0cf11e0a1b11ae1") + "EncryptedPackage".encode("utf-16-le"), "encrypted with a password"),
+    (bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 64, "Excel 97-2003"),
+    (b"just text", "not a zip package"),
+])
+def test_files_that_are_not_packages(tmp_path, content, message):
+    path = tmp_path / "book.xlsx"
+    path.write_bytes(content)
+    with pytest.raises(ValueError, match=message):
+        export_model(path)
+
+
+def test_top_left_cell_of_a_merged_range_keeps_its_borders(tmp_path):
+    """openpyxl gave the top left cell of a merged range the right and
+    bottom borders of the bottom right one when it read the file."""
+    from openpyxl.styles import Border, Side
+
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "title"
+    ws["A3"].border = Border(right=Side(style="thick"), bottom=Side(style="thick"))
+    path = tmp_path / "merged.xlsx"
+    wb.save(path)
+    _rewrite(path, "xl/worksheets/sheet1.xml", lambda xml: xml.replace(
+        "</sheetData>", '</sheetData><mergeCells count="1"><mergeCell ref="A1:A3"/></mergeCells>', 1))
+    model = export_model(path)
+    assert "s" not in model["sheets"][0]["cells"]["A1"]
+    assert roundtrip_diff(model) == []
+
+
+def test_many_merged_ranges(tmp_path):
+    """openpyxl checked each merged range against all the others when the
+    workbook was built: 50,000 ranges took hours."""
+    import time
+
+    from xlsx2txt.importer import import_model
+
+    model = export_model(_workbook(tmp_path))
+    model["sheets"][0]["mergedCells"] = [f"C{row}:D{row}" for row in range(1, 20001)]
+    start = time.perf_counter()
+    import_model(model, tmp_path / "again.xlsx")
+    assert time.perf_counter() - start < 30
+    again = export_model(tmp_path / "again.xlsx")
+    assert len(again["sheets"][0]["mergedCells"]) == 20000
+
+
+def test_overlapping_merged_ranges_are_left_to_openpyxl(tmp_path):
+    from xlsx2txt.importer import import_model
+
+    model = export_model(_workbook(tmp_path))
+    model["sheets"][0]["mergedCells"] = ["C1:D4", "C2:D3", "F1:F2"]
+    import_model(model, tmp_path / "again.xlsx")
+    assert sorted(export_model(tmp_path / "again.xlsx")["sheets"][0]["mergedCells"]) == ["C1:D4", "F1:F2"]
