@@ -22,13 +22,27 @@ _PART_KEYS = {
 }
 
 
+def _style_parts(styles: dict[str, Any], entry: dict[str, Any], where: str) -> dict[str, Any]:
+    """The font, fill, border... a cell or named style refers to."""
+    result = {}
+    for part, key in _PART_KEYS.items():
+        try:
+            result[key] = styles[part][entry[key]]
+        except (IndexError, KeyError, TypeError):
+            raise ValueError(f"{where}.{key}: invalid reference {entry.get(key)!r} (data/styles/{part}.json)") from None
+    return result
+
+
 def resolve_style(styles: dict[str, Any], index: int | None) -> dict[str, Any]:
     """Expand a cell style index into a full style description."""
     cell_styles = styles.get("cellStyles") or []
     if not cell_styles:
         return {}
-    style = cell_styles[index or 0]
-    result = {key: styles[part][style[key]] for part, key in _PART_KEYS.items()}
+    try:
+        style = cell_styles[index or 0]
+    except (IndexError, TypeError):
+        raise ValueError(f"Invalid style index {index!r} (data/styles/cellStyles.json has {len(cell_styles)})") from None
+    result = _style_parts(styles, style, f"cellStyles[{index or 0}]")
     result["numFmt"] = style.get("numFmt", "General")
     if style.get("style"):
         result["namedStyle"] = style["style"]
@@ -43,12 +57,12 @@ def resolve_style(styles: dict[str, Any], index: int | None) -> dict[str, Any]:
 def _named_styles(styles: dict[str, Any]) -> dict[str, dict[str, Any]]:
     result = {}
     for entry in styles.get("namedStyles") or []:
-        resolved = {key: styles[part][entry[key]] for part, key in _PART_KEYS.items()}
+        resolved = _style_parts(styles, entry, f"namedStyles {entry.get('name')!r}")
         resolved["numFmt"] = entry.get("numFmt", "General")
         for key in ("builtinId", "hidden", "customBuiltin"):
             if key in entry:
                 resolved[key] = entry[key]
-        result[entry["name"]] = resolved
+        result[entry.get("name")] = resolved
     return result
 
 
@@ -84,6 +98,8 @@ def _cell_view(record: dict[str, Any] | None, styles: dict[str, Any], ignore_cac
 
 def _dims_view(dims: dict[str, Any], styles: dict[str, Any]) -> dict[str, Any]:
     result = {}
+    default = resolve_style(styles, 0)
+    default.pop("namedStyle", None)  # (columns and rows have none)
     for kind in ("columns", "rows"):
         entries = {}
         for key, data in dims.get(kind, {}).items():
@@ -94,6 +110,10 @@ def _dims_view(dims: dict[str, Any], styles: dict[str, Any]) -> dict[str, Any]:
                 data.pop("width")
             if "s" in data:
                 data["style"] = resolve_style(styles, data.pop("s"))
+                # The default format on a column is no format (on a row it
+                # goes over those of the columns).
+                if kind == "columns" and data["style"] == default:
+                    del data["style"]
             entries[key] = data
         result[kind] = entries
     return result
@@ -288,6 +308,13 @@ def _diff_sheet(name: str, a: dict[str, Any], b: dict[str, Any],
             _diff_values(f"{prefix} {coord}", view_a, view_b, out)
 
 
+def _diff_files(folder: str, files_a: dict[str, Any], files_b: dict[str, Any], out: list[str]) -> None:
+    for name in sorted(set(files_a) | set(files_b)):
+        if files_a.get(name) != files_b.get(name):
+            state = "added" if name not in files_a else "removed" if name not in files_b else "changed"
+            out.append(f"{folder}/{name}: {state}")
+
+
 def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = False) -> list[str]:
     """Return a human readable list of differences between two models."""
     out: list[str] = []
@@ -339,60 +366,15 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
     if (a.get("metadata") or None) != (b.get("metadata") or None):
         out.append("metadata.xml: changed")
 
-    media_a = a.get("media") or {}
-    media_b = b.get("media") or {}
-    for name in sorted(set(media_a) | set(media_b)):
-        if media_a.get(name) != media_b.get(name):
-            state = "added" if name not in media_a else "removed" if name not in media_b else "changed"
-            out.append(f"media/{name}: {state}")
-
-    printer_a = a.get("printerSettings") or {}
-    printer_b = b.get("printerSettings") or {}
-    for name in sorted(set(printer_a) | set(printer_b)):
-        if printer_a.get(name) != printer_b.get(name):
-            state = "added" if name not in printer_a else "removed" if name not in printer_b else "changed"
-            out.append(f"printer/{name}: {state}")
-
-    parts_a = a.get("chartParts") or {}
-    parts_b = b.get("chartParts") or {}
-    for name in sorted(set(parts_a) | set(parts_b)):
-        if parts_a.get(name) != parts_b.get(name):
-            state = "added" if name not in parts_a else "removed" if name not in parts_b else "changed"
-            out.append(f"charts/{name}: {state}")
-
-    diagrams_a = a.get("diagrams") or {}
-    diagrams_b = b.get("diagrams") or {}
-    for name in sorted(set(diagrams_a) | set(diagrams_b)):
-        if diagrams_a.get(name) != diagrams_b.get(name):
-            state = "added" if name not in diagrams_a else "removed" if name not in diagrams_b else "changed"
-            out.append(f"diagrams/{name}: {state}")
-
-    embedded_a = a.get("embeddings") or {}
-    embedded_b = b.get("embeddings") or {}
-    for name in sorted(set(embedded_a) | set(embedded_b)):
-        if embedded_a.get(name) != embedded_b.get(name):
-            state = "added" if name not in embedded_a else "removed" if name not in embedded_b else "changed"
-            out.append(f"embeddings/{name}: {state}")
-
-    rich_a = a.get("richData") or {}
-    rich_b = b.get("richData") or {}
-    for name in sorted(set(rich_a) | set(rich_b)):
-        if rich_a.get(name) != rich_b.get(name):
-            state = "added" if name not in rich_a else "removed" if name not in rich_b else "changed"
-            out.append(f"richData/{name}: {state}")
+    # Files kept as they are: folder (as in the messages) and model key.
+    for folder, store in (("media", "media"), ("printer", "printerSettings"), ("charts", "chartParts"),
+                          ("diagrams", "diagrams"), ("embeddings", "embeddings"), ("richData", "richData"),
+                          ("parts", "parts"), ("extensions", "extensionParts")):
+        _diff_files(folder, a.get(store) or {}, b.get(store) or {}, out)
 
     pivots_a, pivots_b = _pivots_with_dxfs(a), _pivots_with_dxfs(b)
-    for name in sorted(set(pivots_a) | set(pivots_b)):
-        if pivots_a.get(name) != pivots_b.get(name):
-            state = "added" if name not in pivots_a else "removed" if name not in pivots_b else "changed"
-            out.append(f"pivots/{name}: {state}")
-
-    src_a = a.get("vbaSources") or {}
-    src_b = b.get("vbaSources") or {}
-    for name in sorted(set(src_a) | set(src_b)):
-        if src_a.get(name) != src_b.get(name):
-            state = "added" if name not in src_a else "removed" if name not in src_b else "changed"
-            out.append(f"vba/modules/{name}: {state}")
+    _diff_files("pivots", pivots_a, pivots_b, out)
+    _diff_files("vba/modules", a.get("vbaSources") or {}, b.get("vbaSources") or {}, out)
 
     vba_a = a.get("vba") or {}
     vba_b = b.get("vba") or {}
@@ -556,7 +538,7 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             if not isinstance(index, int) or not 0 <= index < max(len(cell_styles), 1):
                 errors.append(f"{where}: invalid style index {index!r}")
             value_type = record.get("t")
-            if value_type is not None and value_type not in valid_types:
+            if value_type is not None and (not isinstance(value_type, str) or value_type not in valid_types):
                 errors.append(f"{where}: unknown type {value_type!r}")
             if value_type == "f" and "f" not in record and record.get("fType") != "dataTable":
                 errors.append(f"{where}: formula cell without formula")

@@ -18,12 +18,12 @@ from openpyxl.drawing.spreadsheet_drawing import (
 )
 from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
 from openpyxl.packaging.relationship import get_dependents, get_rel, get_rels_path
-from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
 from openpyxl.xml.constants import IMAGE_NS
 from openpyxl.xml.functions import fromstring, tostring
 
+from xlsx2txt.names import workbook_sheets
 from xlsx2txt.xmlfrag import local_name, self_contained, split_children
 
 # ---------------------------------------------------------------------------
@@ -242,10 +242,7 @@ def extract_images(path, media: dict[str, bytes] | None = None
     warnings: list[str] = []
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-        parser = WorkbookParser(archive, "xl/workbook.xml")
-        parser.parse()
-        for sheet, rel in parser.find_sheets():
-            sheet_path = rel.target
+        for sheet_name, sheet_path, _ in workbook_sheets(archive):
             rels_path = get_rels_path(sheet_path)
             if sheet_path not in names or rels_path not in names:
                 continue
@@ -282,7 +279,7 @@ def extract_images(path, media: dict[str, bytes] | None = None
                         continue  # kept with the shapes (see xlsx2txt.shapes)
                     content = archive.read(dep.target)
                     kept = picture_xml(stored[0], rels, archive.read, media) if stored else {}
-                    result.setdefault(sheet.name, []).append(
+                    result.setdefault(sheet_name, []).append(
                         (content, image_format(content) or extension, blip.anchor, kept)
                     )
     return result, warnings
@@ -361,11 +358,9 @@ def _sheet_charts(archive: zipfile.ZipFile):
     """Yield ``(sheet name, chart part, ChartSpace, anchor)`` for every chart,
     in the order openpyxl reads them."""
     names = set(archive.namelist())
-    parser = WorkbookParser(archive, "xl/workbook.xml")
-    parser.parse()
-    for sheet, rel in parser.find_sheets():
-        rels_path = get_rels_path(rel.target)
-        if rel.target not in names or rels_path not in names:
+    for sheet_name, sheet_path, _ in workbook_sheets(archive):
+        rels_path = get_rels_path(sheet_path)
+        if sheet_path not in names or rels_path not in names:
             continue
         for drawing_rel in get_dependents(archive, rels_path).find(SpreadsheetDrawing._rel_type):
             if drawing_rel.target not in names:
@@ -382,7 +377,7 @@ def _sheet_charts(archive: zipfile.ZipFile):
                     read_chart(space)
                 except TypeError:
                     continue  # openpyxl skips such charts too (they are kept with the shapes)
-                yield sheet.name, deps.get(chart_rel.id).target, space, chart_rel.anchor
+                yield sheet_name, deps.get(chart_rel.id).target, space, chart_rel.anchor
 
 
 def chart_readable(content: bytes) -> bool:

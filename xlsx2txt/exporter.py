@@ -63,7 +63,7 @@ from xlsx2txt.styles import (
     table_styles_to_json,
 )
 from xlsx2txt.vba import extract_vba_sources
-from xlsx2txt.xmlfrag import local_name
+from xlsx2txt.xmlfrag import carriage_returns_kept, local_name
 
 FORMAT_NAME = "xlsx2txt"
 FORMAT_VERSION = 1
@@ -536,6 +536,15 @@ def _export_workbook_settings(path) -> dict[str, Any]:
                       [name for name in WorkbookProperties.__attrs__ if name in present and name != "date1904"])
 
 
+def _active_sheet(wb) -> int:
+    """The number of the active sheet: a hidden one cannot be it, Excel (and
+    openpyxl when it writes) then takes the first visible sheet."""
+    active = wb.active
+    if active is not None and active.sheet_state != "visible":
+        active = next((sheet for sheet in wb._sheets if sheet.sheet_state == "visible"), active)
+    return wb.worksheets.index(active) if active in wb.worksheets else 0
+
+
 def _export_book_views(wb) -> list[dict[str, Any]]:
     """The workbook windows: position and size, scroll bars, sheet tabs and
     the width of the tab bar. The active sheet of the first window is the
@@ -660,7 +669,8 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
     _check_package(path)
     with tempfile.TemporaryDirectory() as tmp:
         readable, notes = readable_package(path, Path(tmp) / f"readable{path.suffix or '.xlsx'}")
-        model = _export_model(readable or path, cached_values)
+        with carriage_returns_kept():
+            model = _export_model(readable or path, cached_values)
     model["manifest"]["source"]["name"] = path.name
     model["manifest"]["warnings"][:0] = notes
     return model
@@ -1073,7 +1083,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     workbook: dict[str, Any] = {
         "epoch": 1904 if wb.epoch.year == 1904 else 1900,
         "sheets": [ws.title for ws in wb.worksheets],
-        "activeSheet": wb.worksheets.index(wb.active) if wb.active in wb.worksheets else 0,
+        "activeSheet": _active_sheet(wb),
         "properties": pick_attrs(wb.properties, [name for name in PROPERTY_ATTRS if name in core_present]),
         "definedNames": _export_defined_names(wb.defined_names.values()),
     }

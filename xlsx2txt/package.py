@@ -23,12 +23,12 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from openpyxl.packaging.relationship import get_dependents, get_rels_path
-from openpyxl.reader.workbook import WorkbookParser
 
 from xlsx2txt import comments, controls, elements, extensions, phonetic, threads
 from xlsx2txt.drawings import CHART_RELS, chart_source, drawing_readable, media_name
 from xlsx2txt.openpyxl_fixes import PLACEHOLDER_URI, restore_extensions
-from xlsx2txt.xmlfrag import insert_child, local_name, self_contained, split_children
+from xlsx2txt.names import workbook_sheets
+from xlsx2txt.xmlfrag import escape_attribute, escape_text, insert_child, local_name, self_contained, split_children
 from xlsx2txt.shapes import (
     DIAGRAM_KINDS,
     WEBEXTENSION_URI,
@@ -57,9 +57,7 @@ _PICTURE = re.compile(r"<(?:\w+:)?picture\b[^>]*?\br:id=\"([^\"]+)\"")
 
 def _sheet_paths(archive: zipfile.ZipFile) -> dict[str, str]:
     """Map sheet (and chart sheet) names to their part names."""
-    parser = WorkbookParser(archive, "xl/workbook.xml")
-    parser.parse()
-    return {sheet.name: rel.target for sheet, rel in parser.find_sheets()}
+    return {name: part for name, part, _ in workbook_sheets(archive)}
 
 
 def _sheet_drawings(archive: zipfile.ZipFile, names: set[str]) -> dict[str, list[str]]:
@@ -437,7 +435,7 @@ def _add_relationship(rels_xml: str, rel_type: str, target: str, external: bool 
             number += 1
         rel_id = f"rId{number}"
     mode = ' TargetMode="External"' if external else ""
-    element = f'<Relationship Id="{rel_id}" Type="{rel_type}" Target="{html.escape(target)}"{mode}/>'
+    element = f'<Relationship Id="{rel_id}" Type="{rel_type}" Target="{escape_attribute(target)}"{mode}/>'
     return rels_xml.replace("</Relationships>", element + "</Relationships>", 1), rel_id
 
 
@@ -558,7 +556,7 @@ def _add_diagram_part(parts, rel: dict, diagrams: dict[str, bytes], media: dict[
             if picture not in media:
                 raise ValueError(f"Sheet '{sheet_name}': missing picture media/{picture} of a SmartArt diagram")
             target = posixpath.relpath(_add_media_part(parts, media[picture], picture), posixpath.dirname(part))
-            lines.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{IMAGE_REL}" Target="{html.escape(target)}"/>')
+            lines.append(f'<Relationship Id="{escape_attribute(rel_id)}" Type="{IMAGE_REL}" Target="{escape_attribute(target)}"/>')
         parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
             "</Relationships>", "".join(lines) + "</Relationships>").encode("utf-8")
     return part
@@ -703,8 +701,8 @@ def _write_chart_rels(parts, part: str, rels: dict[str, dict], chart_parts: dict
         else:
             _ensure_default(parts, extension)
         target = posixpath.relpath(target_part, posixpath.dirname(part))
-        entries.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{CHART_RELS[kind]}" '
-                       f'Target="{html.escape(target)}"/>')
+        entries.append(f'<Relationship Id="{escape_attribute(rel_id)}" Type="{CHART_RELS[kind]}" '
+                       f'Target="{escape_attribute(target)}"/>')
     parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
         "</Relationships>", "".join(entries) + "</Relationships>").encode("utf-8")
 
@@ -824,8 +822,8 @@ def _add_activex(parts, sheet_path: str, rel: dict, files: dict[str, bytes]) -> 
         binary = _free_part(parts, "xl/activeX/activeX{}.bin")
         parts[binary] = files[name]
         _add_override(parts, binary, controls.ACTIVEX_BINARY_TYPE)
-        lines.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{controls.ACTIVEX_BINARY_REL}" '
-                     f'Target="{html.escape(posixpath.relpath(binary, posixpath.dirname(part)))}"/>')
+        lines.append(f'<Relationship Id="{escape_attribute(rel_id)}" Type="{controls.ACTIVEX_BINARY_REL}" '
+                     f'Target="{escape_attribute(posixpath.relpath(binary, posixpath.dirname(part)))}"/>')
     if lines:
         parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
             "</Relationships>", "".join(lines) + "</Relationships>").encode("utf-8")
@@ -978,7 +976,7 @@ def _add_rich_data(parts, entries: list[dict], files: dict[str, str], media: dic
             parts[media_part] = media[picture]
             _ensure_default(parts, extension)
             target = posixpath.relpath(media_part, posixpath.dirname(part))
-            lines.append(f'<Relationship Id="{html.escape(rel_id)}" Type="{IMAGE_REL}" Target="{html.escape(target)}"/>')
+            lines.append(f'<Relationship Id="{escape_attribute(rel_id)}" Type="{IMAGE_REL}" Target="{escape_attribute(target)}"/>')
         parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
             "</Relationships>", "".join(lines) + "</Relationships>").encode("utf-8")
 
@@ -1669,7 +1667,7 @@ def read_extended_properties(path) -> dict[str, str]:
 def _add_extended_properties(parts, properties: dict[str, str]) -> None:
     if not properties or "docProps/app.xml" not in parts:
         return
-    added = "".join(f"<{name}>{html.escape(properties[key], quote=False)}</{name}>"
+    added = "".join(f"<{name}>{escape_text(properties[key])}</{name}>"
                     for name, key in EXTENDED_PROPERTIES.items() if properties.get(key))
     xml = parts["docProps/app.xml"].decode("utf-8")
     xml = re.sub(r"(<Properties\b[^>]*>)", lambda m: m.group(1) + added, xml, count=1)
@@ -1993,9 +1991,7 @@ def sheet_kinds(path) -> dict[str, str]:
     with zipfile.ZipFile(path) as archive:
         if "xl/workbook.xml" not in archive.namelist():
             return {}
-        parser = WorkbookParser(archive, "xl/workbook.xml")
-        parser.parse()
-        return {sheet.name: _SHEET_KINDS[rel.Type] for sheet, rel in parser.find_sheets() if rel.Type in _SHEET_KINDS}
+        return {name: _SHEET_KINDS[kind] for name, _, kind in workbook_sheets(archive) if kind in _SHEET_KINDS}
 
 
 def macro_enabled(path) -> bool:

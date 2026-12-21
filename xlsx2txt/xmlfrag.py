@@ -5,7 +5,39 @@ the original part; parsing and re-serializing them would change prefixes and
 namespace declarations (and break ``mc:Ignorable``).
 """
 
+import html
 import re
+import xml.etree.ElementTree as ElementTree
+from contextlib import contextmanager
+
+def escape_text(text: str) -> str:
+    """Text of an XML element. A carriage return is written as a reference:
+    XML parsers read a bare one (and CR LF) as a line feed."""
+    return html.escape(text, quote=False).replace("\r", "&#13;")
+
+
+def escape_attribute(value: object) -> str:
+    """The value of an XML attribute, where a bare line break or tab would be
+    read as a space."""
+    return html.escape(str(value)).replace("\r", "&#13;").replace("\n", "&#10;").replace("\t", "&#9;")
+
+
+@contextmanager
+def carriage_returns_kept():
+    """ElementTree, which openpyxl writes with, escapes a carriage return in
+    attributes but not in text (see ``escape_text``): it does here."""
+    original = ElementTree._escape_cdata
+
+    def escape(text):
+        text = original(text)
+        return text.replace("\r", "&#13;") if "\r" in text else text
+
+    ElementTree._escape_cdata = escape
+    try:
+        yield
+    finally:
+        ElementTree._escape_cdata = original
+
 
 # Tags of an XML part (comments and processing instructions included so
 # they can be skipped when tracking nesting).

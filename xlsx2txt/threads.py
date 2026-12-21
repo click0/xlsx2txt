@@ -10,7 +10,7 @@ import html
 import re
 from typing import Any
 
-from xlsx2txt.xmlfrag import self_contained, split_children
+from xlsx2txt.xmlfrag import escape_attribute, escape_text, self_contained, split_children
 
 THREADS_NS = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
 MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -48,7 +48,8 @@ def read_threads(xml: str) -> list[dict[str, Any]]:
             # xml:space="preserve" is not needed: the text is written as is.
             text = re.fullmatch(r"<(?:\w+:)?text(?:\s[^>]*)?>(.*)</(?:\w+:)?text>", part, re.S)
             if text:
-                record["text"] = html.unescape(text.group(1))
+                # (a bare carriage return is part of a line end, as XML parsers read it)
+                record["text"] = html.unescape(re.sub(r"\r\n?", "\n", text.group(1)))
             elif part.startswith("<") and not re.match(r"<(?:\w+:)?text(?:\s[^>]*)?/>", part):
                 extra.append(self_contained(part, root + _start_tag(child)))
             else:
@@ -62,9 +63,9 @@ def read_threads(xml: str) -> list[dict[str, Any]]:
 def write_threads(threads: list[dict[str, Any]]) -> str:
     items = []
     for record in threads:
-        attrs = "".join(f' {key}="{html.escape(str(value))}"' for key, value in record.items()
+        attrs = "".join(f' {key}="{escape_attribute(value)}"' for key, value in record.items()
                         if key not in ("text", "xml"))
-        text = html.escape(record.get("text", ""), quote=False)
+        text = escape_text(record.get("text", ""))
         items.append(f"<threadedComment{attrs}><text>{text}</text>{record.get('xml', '')}</threadedComment>")
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             f'<ThreadedComments xmlns="{THREADS_NS}" xmlns:x="{MAIN_NS}">{"".join(items)}</ThreadedComments>')
@@ -77,7 +78,7 @@ def read_persons(xml: str) -> list[dict[str, str]]:
 
 def write_persons(persons: list[dict[str, str]]) -> str:
     items = "".join(
-        "<person" + "".join(f' {key}="{html.escape(str(value))}"' for key, value in person.items()) + "/>"
+        "<person" + "".join(f' {key}="{escape_attribute(value)}"' for key, value in person.items()) + "/>"
         for person in persons
     )
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'

@@ -11,6 +11,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   them back (a column width of 9.567768 was written 9.567767999999999,
   which is the same number). Restored files are a little smaller and
   their XML reads closer to the original.
+- Files with many links to other workbooks, pivot tables on many sheets or
+  thousands of named styles are much faster: openpyxl read the whole
+  workbook part fifteen times per export (to find the names of sheets) and
+  every pivot cache again for each sheet, and compared each new style with
+  all the others. Test files went from 35 to 2.4 seconds (export) and from
+  26 to 3.8 (import).
 
 ### Fixed
 - Sheets some tools store outside their folder (`xl/sheet1.xml` instead
@@ -34,6 +40,31 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   ElementTree, so exports are the same either way. CI also runs the tests
   with lxml and defusedxml installed, with openpyxl imported before
   xlsx2txt or after.
+- Exporting into a directory of another program deleted its `data` and
+  `vba` folders: any `manifest.json` (a web app's, a browser extension's)
+  made it count as an earlier export. Only a manifest of xlsx2txt does now,
+  and `--force` leaves the files of others in place.
+- A failing `import --force` left a half-built workbook in place of the
+  existing one: the file is now replaced only once the new one is complete.
+- An XML fragment broken by hand or by a merge was written into the
+  workbook, which Excel then could not open, and `import` said it was done;
+  it now names the part and the error.
+- Carriage returns in texts (`&#13;`, which ClosedXML, EPPlus and others
+  write) came back as line feeds in cells, formulas, comments, headers and
+  document properties, and a text that looks like an escape
+  (`_x005F_x0041_`, shown as `_x0041_`) came back as the character it
+  names.
+- `diff` said "No differences" when only the contents of `data/parts` or
+  `data/extensions` (connections, queries, custom XML, slicers) or the kind
+  of a shape's link had changed.
+- Damaged exports (a value of the wrong type after a merge, a missing key)
+  made `import`, `verify`, `cat`, `diff` and `info` stop with a Python
+  traceback: they now say which file, sheet and cell is wrong
+  (`data/sheets/Sales.json: cells.B2: expected an object, found 5`).
+- Two sheets whose names differ only in the Unicode form of an accent got
+  file names that are the same file on macOS.
+- `verify` reported a difference for a workbook whose first sheet is hidden
+  and that names no active sheet, and for a column with the default format.
 
 ## [0.9.9] - 2026-12-21
 

@@ -46,8 +46,9 @@ def export_pivots(worksheets) -> dict[str, Any]:
     """
     files: dict[str, str] = {}
     sheets: dict[str, list[dict[str, str]]] = {}
-    # openpyxl creates a separate cache object per sheet even when the file
-    # has one shared cache, so identical caches are matched by content.
+    # Pivot tables share the object of a cache (see openpyxl_fixes), and
+    # caches a file has twice are matched by content.
+    known: dict[int, str] = {}
     cache_names: dict[tuple[str, str | None], str] = {}
     table_count = 0
     for ws in worksheets:
@@ -59,7 +60,9 @@ def export_pivots(worksheets) -> dict[str, Any]:
             tree.attrib.pop("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id", None)
             files[entry["table"]] = pretty_xml(tree)
             cache = pivot.cache
-            if cache is not None:
+            if cache is not None and id(cache) in known:
+                entry["cache"] = known[id(cache)]
+            elif cache is not None:
                 tree = cache.to_tree()
                 # The relationship to the records: openpyxl sets it when it writes them.
                 tree.attrib.pop("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id", None)
@@ -72,7 +75,7 @@ def export_pivots(worksheets) -> dict[str, Any]:
                     files[f"{name}.xml"] = definition
                     if records is not None:
                         files[f"{name}_records.xml"] = records
-                entry["cache"] = cache_names[key]
+                entry["cache"] = known[id(cache)] = cache_names[key]
             sheets.setdefault(ws.title, []).append(entry)
     return {"sheets": sheets, "files": files}
 
