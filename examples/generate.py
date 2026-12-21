@@ -346,8 +346,9 @@ def styles() -> tuple[Workbook, dict]:
     date = DataValidation(type="date", operator="greaterThan", formula1="DATE(2026,1,1)")
     date.add("D10")
     ws.add_data_validation(date)
-    length = DataValidation(type="textLength", operator="lessThanOrEqual", formula1="20", errorStyle="warning")
-    length.add("F3")
+    # Over ranges in the order Excel keeps them (as they were selected), not sorted.
+    length = DataValidation(type="textLength", operator="lessThanOrEqual", formula1="20", errorStyle="warning",
+                            sqref="F3 C10 A10")
     ws.add_data_validation(length)
     custom = DataValidation(type="custom", formula1="=MOD(F5,5)=0", error="Multiples of 5 only",
                             showErrorMessage=True)

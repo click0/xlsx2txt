@@ -23,7 +23,7 @@
     {"sqref": "E3:E6", "type": "list", "formula1": "\"open,closed,archived\"", "allow_blank": false, "showDropDown": false, "showErrorMessage": true, "showInputMessage": false, "error": "Choose a status from the list"},
     {"sqref": "B3:C6", "type": "whole", "operator": "between", "formula1": "0", "formula2": "1000000", "allow_blank": false, "showDropDown": false, "showErrorMessage": false, "showInputMessage": true, "promptTitle": "Revenue", "prompt": "Whole number up to 1 000 000"},
     {"sqref": "D10", "type": "date", "operator": "greaterThan", "formula1": "DATE(2026,1,1)", "allow_blank": false, "showDropDown": false, "showErrorMessage": false, "showInputMessage": false},
-    {"sqref": "F3", "type": "textLength", "operator": "lessThanOrEqual", "formula1": "20", "allow_blank": false, "showDropDown": false, "showErrorMessage": false, "showInputMessage": false, "errorStyle": "warning"},
+    {"sqref": "F3 C10 A10", "type": "textLength", "operator": "lessThanOrEqual", "formula1": "20", "allow_blank": false, "showDropDown": false, "showErrorMessage": false, "showInputMessage": false, "errorStyle": "warning"},
     {"sqref": "F5", "type": "custom", "formula1": "=MOD(F5,5)=0", "allow_blank": false, "showDropDown": false, "showErrorMessage": true, "showInputMessage": false, "error": "Multiples of 5 only"}
   ],
   "conditionalFormatting": [
