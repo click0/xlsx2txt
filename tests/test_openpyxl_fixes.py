@@ -595,3 +595,28 @@ def test_parts_in_another_encoding(tmp_path, encoding):
     cells = model["sheets"][0]["cells"]
     assert (cells["A1"]["v"], cells["A3"]["v"]) == ("Série", "Nº")
     assert roundtrip_diff(model) == []
+
+
+def test_order_of_ranges_is_kept(tmp_path):
+    """openpyxl wrote the ranges of a data validation or a conditional
+    format sorted: "M7 J7 D7" came back as "D7 J7 M7"."""
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    from xlsx2txt.importer import import_model
+
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = 1
+    ws.add_data_validation(DataValidation(type="whole", sqref="M7 J7 D7"))
+    ws.conditional_formatting.add("G17:K17 D8:K8", CellIsRule(operator="equal", formula=["1"]))
+    path = tmp_path / "book.xlsx"
+    wb.save(path)
+    _rewrite(path, "xl/worksheets/sheet1.xml", lambda xml: xml.replace('sqref="D7 J7 M7"', 'sqref="M7 J7 D7"')
+             .replace('sqref="D8:K8 G17:K17"', 'sqref="G17:K17 D8:K8"'))
+    model = export_model(path)
+    assert model["sheets"][0]["dataValidations"][0]["sqref"] == "M7 J7 D7"
+    import_model(model, tmp_path / "again.xlsx")
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        xml = archive.read("xl/worksheets/sheet1.xml").decode()
+    assert 'sqref="M7 J7 D7"' in xml and 'sqref="G17:K17 D8:K8"' in xml

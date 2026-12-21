@@ -14,6 +14,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   of the workbook in another encoding than UTF-8 (ISO-8859-1, UTF-16) made
   the export fail; they are converted first. Found on a test file
   (LibreOffice); every example with its sheets moved out exports the same.
+- The ranges of a data validation or a conditional format came back
+  sorted (`M7 J7 D7` as `D7 J7 M7`): openpyxl keeps them in a set. Their
+  order is now kept in the export and written back. Example 02 has a data
+  validation over ranges out of order; found on 13 test files.
 
 ## [0.9.9] - 2026-12-21
 

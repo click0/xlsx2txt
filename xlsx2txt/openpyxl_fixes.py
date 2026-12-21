@@ -84,7 +84,7 @@ from openpyxl.utils.datetime import WINDOWS_EPOCH, to_excel
 from openpyxl.worksheet import _reader as _worksheet_reader
 from openpyxl.workbook.external_link.external import ExternalSheetDataSet
 from openpyxl.cell.cell import MergedCell
-from openpyxl.worksheet.cell_range import CellRange
+from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 from openpyxl.worksheet.merge import MergedCellRange
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.worksheet._writer import WorksheetWriter
@@ -865,6 +865,31 @@ def _merged_start_cell(self):
         self.start_cell = self.ws.cell(row=self.min_row, column=self.min_col)
 
 
+def _multi_cell_range(self, ranges=set()):
+    """openpyxl's ``MultiCellRange``, remembering the order of the ranges
+    it was given: it wrote them sorted, so a data validation or conditional
+    format over "M7 J7 D7" came back as "D7 J7 M7"."""
+    if isinstance(ranges, str):
+        ranges = [CellRange(r) for r in ranges.split()]
+    self._order = list(dict.fromkeys(ranges))
+    self.ranges = set(self._order)
+
+
+def _multi_cell_range_text(self) -> str:
+    """The ranges in the order they were given, added ones sorted after them."""
+    return " ".join(str(r) for r in _ordered_ranges(self))
+
+
+def _copy_multi_cell_range(self):
+    return MultiCellRange([copy(r) for r in _ordered_ranges(self)])
+
+
+def _ordered_ranges(self) -> list:
+    order = [r for r in getattr(self, "_order", []) if r in self.ranges]
+    kept = set(order)
+    return order + [r for r in self.sorted() if r not in kept]
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -883,6 +908,10 @@ _worksheet_reader.WorksheetReader.bind_cells = _bind_cells
 ExternalSheetDataSet.__init__ = _external_sheet_data_set
 Worksheet._clean_merge_range = _clean_merge_range
 MergedCellRange._get_borders = _merged_start_cell
+MultiCellRange.__init__ = _multi_cell_range
+MultiCellRange.__str__ = _multi_cell_range_text
+MultiCellRange.__copy__ = _copy_multi_cell_range
+MultiCellRange.__hash__ = lambda self: hash(" ".join(str(r) for r in self.sorted()))  # whatever the order
 Stylesheet._expand_named_style = _expand_named_style
 NamedStyle.as_name = _as_name
 PrintArea.from_string = classmethod(_print_area_from_string)

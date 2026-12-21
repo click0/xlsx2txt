@@ -2,7 +2,7 @@
   "algorithm": "sha256",
   "files": {
     "data/parts/featurePropertyBag_a2b721db54958237.xml": "a2b721db549582370ea25eb34d585c0e01d42989b19ae640966eb89997a3bf22",
-    "data/sheets/Styles.json": "f8bb2ae65369caebf93a236565a201a7d1ee4c99e03f4b77e8a9edb12415ca4e",
+    "data/sheets/Styles.json": "2f031d9fee7c42d8ac766f6870dcbd2cdb4ea07b8d1658734f9f14152625b004",
     "data/sheets/_index.json": "de1a3834384ef5718c375034ad76ab9bfc9c64d27c6db24d939032bd871d78a9",
     "data/styles/alignments.json": "d7776c0afecf0da28f165f7b6003c9effdbaa82a8f68cf376881a66794a12c23",
     "data/styles/borders.json": "12cc7e9c16ef44f8ed64d94137b41eacf75e1385f64a7abcd38009d26a0fc3af",
@@ -15,6 +15,6 @@
     "data/styles/protections.json": "1fb78fc2c6cac1dfddf322280f2b5547fc076d54abf544a9f7e7918cc91d7409",
     "data/theme/theme1.xml": "d15e8ebf78ef7b9720839d7ae8fdc81a7df5bc24706d8e137df61a5683c358d9",
     "data/workbook.json": "11607fe291f15eae6958d6279032574d42839f8107c2cc44a8d42b74e7210064",
-    "manifest.json": "ad0aa38e1cd308a89082e964e4990e3d3b3794eee1766726678b126fc56a4400"
+    "manifest.json": "cf58eb94cd08b2693b396ba811c2f6e41ea1910d572ac129d124fe5ff950acce"
   }
 }
