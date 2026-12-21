@@ -6,6 +6,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Changed
+- Numbers in restored files are written in the shortest text that gives
+  them back (a column width of 9.567768 was written 9.567767999999999,
+  which is the same number). Restored files are a little smaller and
+  their XML reads closer to the original.
+
 ### Fixed
 - Sheets some tools store outside their folder (`xl/sheet1.xml` instead
   of `xl/worksheets/sheet1.xml`) lost their controls, shapes, extensions,
