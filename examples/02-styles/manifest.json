@@ -4,7 +4,7 @@
   "generator": "xlsx2txt 0.9.10",
   "source": {"name": "02-styles.xlsx", "type": "xlsx"},
   "sheetCount": 1,
-  "cellCount": 67,
+  "cellCount": 68,
   "hasVba": false,
   "warnings": []
 }

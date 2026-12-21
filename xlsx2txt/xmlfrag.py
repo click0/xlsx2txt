@@ -16,6 +16,12 @@ def escape_text(text: str) -> str:
     return html.escape(text, quote=False).replace("\r", "&#13;")
 
 
+def space_attribute(text: str) -> str:
+    """`` xml:space="preserve"`` for text with spaces or line breaks at an
+    end, which Excel drops without it."""
+    return ' xml:space="preserve"' if text != text.strip() else ""
+
+
 def escape_attribute(value: object) -> str:
     """The value of an XML attribute, where a bare line break or tab would be
     read as a space."""

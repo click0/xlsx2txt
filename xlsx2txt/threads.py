@@ -10,7 +10,7 @@ import html
 import re
 from typing import Any
 
-from xlsx2txt.xmlfrag import escape_attribute, escape_text, self_contained, split_children
+from xlsx2txt.xmlfrag import escape_attribute, escape_text, self_contained, space_attribute, split_children
 
 THREADS_NS = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
 MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -66,7 +66,8 @@ def write_threads(threads: list[dict[str, Any]]) -> str:
         attrs = "".join(f' {key}="{escape_attribute(value)}"' for key, value in record.items()
                         if key not in ("text", "xml"))
         text = escape_text(record.get("text", ""))
-        items.append(f"<threadedComment{attrs}><text>{text}</text>{record.get('xml', '')}</threadedComment>")
+        space = space_attribute(record.get("text", ""))
+        items.append(f"<threadedComment{attrs}><text{space}>{text}</text>{record.get('xml', '')}</threadedComment>")
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             f'<ThreadedComments xmlns="{THREADS_NS}" xmlns:x="{MAIN_NS}">{"".join(items)}</ThreadedComments>')
 

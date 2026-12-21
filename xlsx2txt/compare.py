@@ -59,7 +59,7 @@ def _named_styles(styles: dict[str, Any]) -> dict[str, dict[str, Any]]:
     for entry in styles.get("namedStyles") or []:
         resolved = _style_parts(styles, entry, f"namedStyles {entry.get('name')!r}")
         resolved["numFmt"] = entry.get("numFmt", "General")
-        for key in ("builtinId", "hidden", "customBuiltin"):
+        for key in ("builtinId", "hidden", "customBuiltin", "excludes"):
             if key in entry:
                 resolved[key] = entry[key]
         result[entry.get("name")] = resolved
@@ -88,6 +88,8 @@ def _diff_values(path: str, a: Any, b: Any, out: list[str]) -> None:
 
 def _cell_view(record: dict[str, Any] | None, styles: dict[str, Any], ignore_cached: bool) -> dict[str, Any]:
     record = dict(record or {})
+    if record == {"s": 0}:  # not the same as no cell: over the format of its row or column
+        record["defaultFormat"] = True
     index = record.pop("s", 0)
     if ignore_cached and record.get("t") == "f":
         record.pop("v", None)
@@ -329,6 +331,11 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
         wb_b["calculation"] = {k: v for k, v in wb_b["calculation"].items() if k != "fullCalcOnLoad"}
         if not wb_b["calculation"]:
             del wb_b["calculation"]
+    if ignore_cached:  # restored files name xlsx2txt when they have no results
+        for wb in (wb_a, wb_b):
+            kept = {k: v for k, v in (wb.pop("extendedProperties", None) or {}).items() if k != "application"}
+            if kept:
+                wb["extendedProperties"] = kept
     for wb in (wb_a, wb_b):
         if "parts" in wb:
             wb["parts"] = {owner: _normalized_links(entries) for owner, entries in wb["parts"].items()}

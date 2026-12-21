@@ -374,6 +374,20 @@ def styles() -> tuple[Workbook, dict]:
 
     for column, width in zip("ABCDEFG", (24, 16, 16, 14, 12, 14, 8)):
         ws.column_dimensions[column].width = width
+    # A formatted column at Excel's own width, with a cell and a row of the
+    # default format over it; a row at the height Excel gave it (not set by
+    # hand), below a thick border.
+    column = ws.column_dimensions["H"]
+    column.fill = PatternFill("solid", fgColor="FFF2F2F2")
+    column.width = column.auto_width = 9.140625  # (auto_...: see xlsx2txt.openpyxl_fixes)
+    ws["H24"]
+    ws.default_format_cells = {(24, 8)}
+    row = ws.row_dimensions[24]
+    row.height = row.auto_height = 15.75
+    row.thickBot = True
+    ws.row_dimensions[25].default_format = True
+    # A style that says nothing of the number format ("Style includes").
+    wb._named_styles["Highlight"].excludes = ["numFmt", "protection"]
     ws.protection.sheet = True
     ws.protection.formatCells = False  # formatting stays allowed
     return wb, {"kept_parts": CHECKBOX_PARTS, "part_files": CHECKBOX_FILES}

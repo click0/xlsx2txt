@@ -220,12 +220,13 @@ def test_extended_properties_roundtrip(tmp_path):
 
     model = export_model(source)
     assert model["workbook"]["extendedProperties"] == {
-        "manager": "Olena", "company": "Smith & Sons", "hyperlinkBase": "https://example.com/docs/"}
+        "manager": "Olena", "company": "Smith & Sons", "hyperlinkBase": "https://example.com/docs/",
+        "application": "Microsoft Excel", "appVersion": "16.0300"}
     assert roundtrip_diff(model) == []
     from xlsx2txt.importer import import_model
 
     restored = tmp_path / "restored.xlsx"
-    import_model(model, restored)
+    import_model(model, restored, results=True)
     assert export_model(restored)["workbook"]["extendedProperties"] == model["workbook"]["extendedProperties"]
     with zipfile.ZipFile(restored) as archive:
         app = archive.read("docProps/app.xml").decode()

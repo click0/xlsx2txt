@@ -1,6 +1,7 @@
 [
   {"patternType": "solid", "fgColor": "FFE4DFEC"},
   {"patternType": null},
+  {"patternType": "solid", "fgColor": "FFF2F2F2"},
   {"patternType": "solid", "fgColor": "FF305496"},
   {"patternType": "solid", "fgColor": "FFFFF2CC"},
   {"patternType": "darkGrid", "fgColor": "FF9BC2E6", "bgColor": "FFFFFFFF"},

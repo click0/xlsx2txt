@@ -480,6 +480,8 @@ class StyleTable:
                 entry["hidden"] = True
             if getattr(named, "customBuiltin", None):  # a built-in style that was changed
                 entry["customBuiltin"] = True
+            if getattr(named, "excludes", None):  # "Style includes" unticked
+                entry["excludes"] = named.excludes
             entry.update(self._parts(named))
             self._named.append(entry)
 
@@ -528,6 +530,7 @@ class StyleApplier:
                 default.name = entry["name"]
                 default.builtinId = entry.get("builtinId")
                 default.customBuiltin = entry.get("customBuiltin")
+                default.excludes = entry.get("excludes")
                 existing = set(wb.named_styles)
                 continue
             if entry["name"] in existing:
@@ -538,7 +541,8 @@ class StyleApplier:
                 protection=protection, number_format=num_fmt, builtinId=entry.get("builtinId"),
                 hidden=entry.get("hidden", False),
             )
-            named.customBuiltin = entry.get("customBuiltin")  # written by openpyxl_fixes
+            named.customBuiltin = entry.get("customBuiltin")  # written by openpyxl_fixes, as is
+            named.excludes = entry.get("excludes")
             # wb.add_named_style() compares the name with all those before it: a
             # workbook with 22,000 styles took half a minute.
             existing.add(entry["name"])

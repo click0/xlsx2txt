@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from xml.etree import ElementTree
 
 from openpyxl import Workbook, load_workbook
@@ -18,7 +18,7 @@ from openpyxl.cell.cell import Cell as OpenpyxlCell, MergedCell
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.packaging.core import DocumentProperties
 from openpyxl.workbook.properties import WorkbookProperties
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.worksheet.protection import SheetProtection
 from openpyxl.worksheet.views import SheetView
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
@@ -96,7 +96,7 @@ PAGE_SETUP_ATTRS = [
     "cellComments", "errors", "copies", "usePrinterDefaults",
 ]
 # Excel's defaults of the page setup attributes added later (not written to keep exports small).
-PAGE_SETUP_DEFAULTS = {"errors": "displayed", "copies": 1, "usePrinterDefaults": True}
+PAGE_SETUP_DEFAULTS = {"errors": "displayed", "copies": 1}
 PAGE_MARGIN_ATTRS = ["left", "right", "top", "bottom", "header", "footer"]
 PRINT_OPTION_ATTRS = ["horizontalCentered", "verticalCentered", "headings", "gridLines"]
 PROTECTION_ATTRS = [
@@ -234,12 +234,22 @@ def _encode_cell(cell: OpenpyxlCell, cached: Any, styles: StyleTable) -> dict[st
 # Sheets
 # ---------------------------------------------------------------------------
 
+def formatted_lines(dimensions: dict[str, Any]) -> Callable[[int, int], bool]:
+    """Whether a cell (row, column) is in a row or column with a format."""
+    rows = {int(number) for number, data in dimensions.get("rows", {}).items() if data.get("s")}
+    columns = [(data.get("min") or column_index_from_string(letter), data.get("max") or column_index_from_string(letter))
+               for letter, data in dimensions.get("columns", {}).items() if data.get("s")]
+    return lambda row, column: row in rows or any(first <= column <= last for first, last in columns)
+
+
 def _export_dimensions(ws, styles: StyleTable) -> dict[str, Any]:
     columns = {}
     for letter, dim in sorted(ws.column_dimensions.items(), key=lambda kv: kv[1].min or 0):
         data: dict[str, Any] = {}
-        if dim.width is not None:  # 0 is a real width (hidden columns)
+        if dim.width is not None and not getattr(dim, "no_width", False):  # 0 is a real width (hidden columns)
             data["width"] = dim.width
+            if dim.width and not dim.customWidth:
+                data["autoWidth"] = True
         if dim.hidden:
             data["hidden"] = True
         if dim.outline_level:
@@ -259,21 +269,29 @@ def _export_dimensions(ws, styles: StyleTable) -> dict[str, Any]:
             data["max"] = dim.max
         columns[letter] = data
 
+    formatted_columns = any("s" in data for data in columns.values())
     rows = {}
     for number, dim in sorted(ws.row_dimensions.items()):
         data = {}
         if dim.height is not None:
             data["height"] = dim.height
+            if not dim.customHeight:
+                data["autoHeight"] = True
         if dim.hidden:
             data["hidden"] = True
         if dim.outline_level:
             data["outlineLevel"] = dim.outline_level
         if dim.collapsed:
             data["collapsed"] = True
+        for name in ("thickTop", "thickBot"):
+            if getattr(dim, name):
+                data[name] = True
         if dim.has_style:
             index = styles.add(dim)
             if index:
                 data["s"] = index
+        elif getattr(dim, "default_format", False) and formatted_columns:
+            data["s"] = 0  # over the formats of the columns
         if data:
             rows[str(number)] = data
 
@@ -492,6 +510,8 @@ def _export_sheet(ws, cached_values: bool, styles: StyleTable, header_footer: di
         sheet["definedNames"] = local_names
 
     cells = {}
+    blank = getattr(ws, "blank_cells", ())
+    formatted = formatted_lines(sheet.get("dimensions") or {})
     for (row, col) in sorted(ws._cells):
         if not _on_the_grid(row, col):  # reported by _export_model
             continue
@@ -500,6 +520,8 @@ def _export_sheet(ws, cached_values: bool, styles: StyleTable, header_footer: di
         if cell.data_type == "f" and cached_values:
             cached = getattr(ws, "cached_values", {}).get((row, col))
         record = _encode_cell(cell, cached, styles)
+        if record is None and (row, col) in blank and formatted(row, col):
+            record = {"s": 0}  # the default format, over that of the row or column
         if record is not None:
             cells[f"{get_column_letter(col)}{row}"] = record
     sheet["cells"] = cells
