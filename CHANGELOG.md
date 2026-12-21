@@ -8,9 +8,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ### Added
 - Fuzz tests (`tests/test_fuzz.py`, with Hypothesis): random workbooks
-  (values of every kind, styles, merged cells, comments, sizes, hidden rows
-  and columns, frozen panes, sheet names) must come back unchanged through
-  export, the directory and import; broken copies of the examples (values
+  (values of every kind, rich text, styles, merged cells, comments, tables,
+  charts, pictures, conditional formatting, print settings, outlines,
+  hidden sheets and more) must come back unchanged through export, the
+  directory and import, with no XML element or attribute vanishing; broken copies of the examples (values
   and attributes changed or removed, elements dropped or doubled, parts
   missing or cut short) must either fail to export with an error or export
   to a model that imports again. `XLSX2TXT_FUZZ_EXAMPLES` sets how many

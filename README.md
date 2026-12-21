@@ -275,8 +275,10 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 `pytest -q` runs the tests, among them fuzz tests (`tests/test_fuzz.py`,
 with [Hypothesis](https://hypothesis.readthedocs.io/)): random workbooks
-(values of every kind, styles, merged cells, comments, sizes, frozen panes,
-sheet names) must come back unchanged, and broken copies of the examples
+(values of every kind, styles, merged cells, comments, tables, charts,
+pictures, conditional formatting, print settings, outlines, hidden sheets…)
+must come back unchanged — in the model, in the values openpyxl reads and in
+the XML, where no element or attribute may vanish — and broken copies of the examples
 must either fail to export with an error or export to a model that imports
 again. They try a few fixed examples by default; set
 `XLSX2TXT_FUZZ_EXAMPLES=2000` for a longer run (the `fuzz` workflow does
