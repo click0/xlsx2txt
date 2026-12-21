@@ -265,7 +265,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   fallback is exported; `export` says so), cells referring to a cell format
   the workbook does not have (they get the default format, with a warning),
   cell references that are not ones and attributes in another letter case
-  (with a warning), part names written with backslashes. Workbooks openpyxl
+  (with a warning), part names written with backslashes, sheets outside
+  their folder, XML in another encoding than UTF-8. Workbooks openpyxl
   still cannot read are reported as such.
 - Workbooks encrypted with a password to open and Excel 97-2003 workbooks
   (`.xls`) are not read: save a copy without the password, or as `.xlsx`,

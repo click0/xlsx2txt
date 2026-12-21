@@ -6,6 +6,15 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- Sheets some tools store outside their folder (`xl/sheet1.xml` instead
+  of `xl/worksheets/sheet1.xml`) lost their controls, shapes, extensions,
+  threaded comments, pictures in cells and more: xlsx2txt looked for them
+  by path. They are now read as if they were in their folder. XML parts
+  of the workbook in another encoding than UTF-8 (ISO-8859-1, UTF-16) made
+  the export fail; they are converted first. Found on a test file
+  (LibreOffice); every example with its sheets moved out exports the same.
+
 ## [0.9.9] - 2026-12-21
 
 ### Added

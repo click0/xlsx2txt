@@ -1868,7 +1868,6 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                                   _extension_keeper(archive, set(names), "xl/workbook.xml", {}, linked))
         for sheet_name, sheet_path in _sheet_paths(archive).items():
             if sheet_path in names:
-                kept_parts = set(kept_parts) | {sheet_path}  # also a sheet outside xl/worksheets/
                 xml = archive.read(sheet_path).decode("utf-8", errors="replace")
                 if sheet_path.startswith("xl/worksheets/"):
                     keep = _extension_keeper(archive, set(names), sheet_path, {}, linked)

@@ -4,6 +4,7 @@ import datetime
 import functools
 import warnings as _warnings
 import html
+import posixpath
 import re
 import tempfile
 import zipfile
@@ -687,11 +688,14 @@ def _check_package(path: Path) -> None:
 
 
 def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
-    """Rewrite what openpyxl cannot read into ``target``: a Strict Open XML
-    workbook (read as empty) gets the namespaces of a standard one, and
-    alternative content in the styles (Hancom Office extensions) is replaced
-    by its fallback. Returns ``(target or None when nothing was rewritten,
-    warnings)``."""
+    """Rewrite what openpyxl (and xlsx2txt) cannot read into ``target``: part
+    names with backslashes or in another letter case are corrected, sheets
+    stored outside their usual folder (``xl/sheet1.xml``) are moved into it,
+    XML in another encoding than UTF-8 (ISO-8859-1, UTF-16) is converted,
+    a Strict Open XML workbook (read as empty) gets the namespaces of a
+    standard one, and alternative content in the styles (Hancom Office
+    extensions) is replaced by its fallback. Returns ``(target or None when
+    nothing was rewritten, warnings)``."""
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         renamed = _part_names(archive)
@@ -699,18 +703,27 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
         strict = "xl/workbook.xml" in fixed and b"purl.oclc.org/ooxml/" in archive.read(fixed["xl/workbook.xml"])
         styles = archive.read(fixed["xl/styles.xml"]) if "xl/styles.xml" in fixed else b""
         alternatives = bool(_ALTERNATE_CONTENT.search(styles))
-        if not strict and not alternatives and not renamed:
+        moves = _sheet_moves(lambda name: archive.read(fixed[name]), set(fixed))
+        # Parts of the workbook only: others (custom XML) are kept as they are.
+        encoded = [name for name in names if renamed.get(name, name).startswith("xl/")
+                   and name.lower().endswith((".xml", ".rels", ".vml"))
+                   and _xml_encoding(archive.open(name).read(200)) is not None]
+        if not strict and not alternatives and not renamed and not moves and not encoded:
             return None, []
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
-            for name in names:
-                content = archive.read(name)
-                name = renamed.get(name, name)
-                if strict and name.endswith((".xml", ".rels", ".vml")):
-                    content = STRICT_NS.sub(rb"http://schemas.openxmlformats.org/\1/2006/", content)
-                    content = content.replace(b' conformance="strict"', b"")
-                if alternatives and name == "xl/styles.xml":
-                    content = _ALTERNATE_CONTENT.sub(lambda m: m.group(2) or b"", content)
-                out.writestr(name, content)
+        parts = {renamed.get(name, name): archive.read(name) for name in names}
+    for name in encoded:
+        name = renamed.get(name, name)
+        parts[name] = _to_utf8(parts[name])
+    if moves:
+        _move_sheets(parts, moves)
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
+        for name, content in parts.items():
+            if strict and name.endswith((".xml", ".rels", ".vml")):
+                content = STRICT_NS.sub(rb"http://schemas.openxmlformats.org/\1/2006/", content)
+                content = content.replace(b' conformance="strict"', b"")
+            if alternatives and name == "xl/styles.xml":
+                content = _ALTERNATE_CONTENT.sub(lambda m: m.group(2) or b"", content)
+            out.writestr(name, content)
     notes = []
     if renamed:
         notes.append("Names of parts written with backslashes or in another letter case "
@@ -723,6 +736,102 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
         notes.append("Styles: alternative content for other applications (e.g. Hancom Office) is exported as its "
                      "fallback for applications without it")
     return target, notes
+
+
+_XML_DECLARATION = re.compile(rb"""<\?xml[^>]*?\bencoding=["']([\w.:-]+)["']""")
+
+
+def _xml_encoding(start: bytes) -> str | None:
+    """The encoding of an XML part that is not UTF-8, from its first bytes."""
+    if start.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    match = _XML_DECLARATION.match(start.lstrip(b"\xef\xbb\xbf"))
+    if match is None or match.group(1).decode("ascii").lower().replace("_", "-") in ("utf-8", "utf8"):
+        return None
+    return match.group(1).decode("ascii")
+
+
+def _to_utf8(content: bytes) -> bytes:
+    """An XML part in UTF-8, with a declaration that says so."""
+    encoding = _xml_encoding(content[:200])
+    try:
+        text = content.decode(encoding)
+    except (LookupError, UnicodeDecodeError):
+        return content  # left as it is: openpyxl reports what it cannot read
+    text = re.sub(r"""^(\ufeff?<\?xml[^>]*?\bencoding=)["'][\w.:-]+["']""", r'\1"UTF-8"', text.lstrip("\ufeff"))
+    return text.encode("utf-8")
+
+
+# The folder of each kind of sheet (by the type of its relationship from the
+# workbook), where xlsx2txt looks for it.
+_SHEET_FOLDERS = {"worksheet": "xl/worksheets/", "chartsheet": "xl/chartsheets/", "dialogsheet": "xl/dialogsheets/",
+                  "xlMacrosheet": "xl/macrosheets/", "xlIntlMacrosheet": "xl/macrosheets/"}
+_RELATIONSHIP = re.compile(rb"<(?:[\w.-]+:)?Relationship\b[^>]*>")
+_TARGET = re.compile(rb'(\bTarget=")([^"]*)(")')
+
+
+def _part_path(folder: str, target: str) -> str:
+    """The part a relationship target names, from the folder of its source."""
+    return target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(folder, target))
+
+
+def _relationships(rels: bytes) -> list[dict[str, str]]:
+    return [{key.decode(): value.decode("utf-8", "replace") for key, value in
+             re.findall(rb'([\w:]+)="([^"]*)"', match.group(0))} for match in _RELATIONSHIP.finditer(rels)]
+
+
+def _sheet_moves(read, names: set[str]) -> dict[str, str]:
+    """``{part: new name}`` of the sheets the workbook keeps outside their
+    folder (some tools write ``xl/sheet1.xml``)."""
+    rels = "xl/_rels/workbook.xml.rels"
+    if rels not in names:
+        return {}
+    moves: dict[str, str] = {}
+    for rel in _relationships(read(rels)):
+        folder = _SHEET_FOLDERS.get(rel.get("Type", "").rsplit("/", 1)[-1])
+        if folder is None or rel.get("TargetMode") == "External" or not rel.get("Target"):
+            continue
+        part = _part_path("xl", rel["Target"])
+        if part not in names or posixpath.dirname(part) + "/" == folder or part in moves:
+            continue
+        new, number = folder + posixpath.basename(part), 1
+        while new in names or new in moves.values():
+            new, number = f"{folder}moved{number}_{posixpath.basename(part)}", number + 1
+        moves[part] = new
+    return moves
+
+
+def _move_sheets(parts: dict[str, bytes], moves: dict[str, str]) -> None:
+    """Move sheet parts (with their relationships) and update what names them."""
+    def rels_of(part: str) -> str:
+        return f"{posixpath.dirname(part)}/_rels/{posixpath.basename(part)}.rels"
+
+    def retarget(rels: bytes, old_folder: str, new_folder: str) -> bytes:
+        def tag(match):
+            attributes = _relationships(match.group(0))[0]
+            target = attributes.get("Target", "")
+            if attributes.get("TargetMode") == "External" or not target:
+                return match.group(0)
+            part = _part_path(old_folder, target)
+            if target.startswith("/"):
+                if part not in moves:
+                    return match.group(0)
+                relative = f"/{moves[part]}".encode()
+            else:
+                relative = posixpath.relpath(moves.get(part, part), new_folder).encode()
+            return _TARGET.sub(lambda m: m.group(1) + relative + m.group(3), match.group(0), count=1)
+        return _RELATIONSHIP.sub(tag, rels)
+
+    for old, new in moves.items():
+        parts[new] = parts.pop(old)
+        if rels_of(old) in parts:
+            parts[rels_of(new)] = retarget(parts.pop(rels_of(old)), posixpath.dirname(old), posixpath.dirname(new))
+    parts["xl/_rels/workbook.xml.rels"] = retarget(parts["xl/_rels/workbook.xml.rels"], "xl", "xl")
+    if "[Content_Types].xml" in parts:
+        types = parts["[Content_Types].xml"]
+        for old, new in moves.items():
+            types = types.replace(f'PartName="/{old}"'.encode(), f'PartName="/{new}"'.encode())
+        parts["[Content_Types].xml"] = types
 
 
 def _part_names(archive: zipfile.ZipFile) -> dict[str, str]:

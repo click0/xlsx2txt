@@ -3,6 +3,7 @@ exporter.readable_package): the workbook is exported instead of failing."""
 
 import re
 import zipfile
+from pathlib import Path
 from xml.etree.ElementTree import fromstring, tostring
 
 import pytest
@@ -517,3 +518,80 @@ def test_last_results_of_formulas_in_one_reading(tmp_path, monkeypatch):
     cells = export_model(path)["sheets"][0]["cells"]
     assert len(calls) == 1
     assert (cells["A2"]["v"], cells["B1"]["v"], cells["B1"]["vt"]) == (4, "ab", "s")
+
+
+def _move_sheets_out(content: bytes) -> bytes:
+    """The package with every sheet moved out of its folder into xl/ (as some
+    tools write it), the workbook naming half of them with absolute paths."""
+    import io
+
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    folders = ("worksheets", "chartsheets", "dialogsheets", "macrosheets")
+    moved = {name: f"xl/out_{name.split('/')[1]}_{name.rsplit('/', 1)[1]}" for name in parts
+             if re.fullmatch(rf"xl/({'|'.join(folders)})/[^/]+\.xml", name)}
+    result = {}
+    for name, data in parts.items():
+        match = re.fullmatch(rf"xl/({'|'.join(folders)})/_rels/([^/]+\.xml)\.rels", name)
+        if name in moved:
+            result[moved[name]] = data
+        elif match:  # targets were relative to xl/<folder>/, now to xl/
+            new = moved[f"xl/{match.group(1)}/{match.group(2)}"]
+            result[f"xl/_rels/{new[3:]}.rels"] = data.replace(b'Target="../', b'Target="')
+        else:
+            for number, (old, new) in enumerate(moved.items()):
+                if name == "xl/_rels/workbook.xml.rels":
+                    target = f"/{new}" if number % 2 else new[3:]
+                    data = re.sub(rf'Target="(/xl/)?{old[3:]}"'.encode(), f'Target="{target}"'.encode(), data)
+                elif name == "[Content_Types].xml":
+                    data = data.replace(f'PartName="/{old}"'.encode(), f'PartName="/{new}"'.encode())
+            result[name] = data
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in result.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+EXAMPLE_FILES = sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.xls[xm]"))
+
+
+@pytest.mark.parametrize("example", EXAMPLE_FILES, ids=lambda p: p.stem)
+def test_sheets_outside_their_folder(example, tmp_path):
+    """Some tools write sheets as xl/sheet1.xml: their controls, shapes,
+    extensions, threaded comments... were not read. Such sheets are now
+    read as if they were in their folder."""
+    from xlsx2txt import diff_models
+
+    moved = tmp_path / example.name
+    moved.write_bytes(_move_sheets_out(example.read_bytes()))
+    with zipfile.ZipFile(moved) as archive:
+        assert not any(n.startswith("xl/worksheets/") for n in archive.namelist())
+    original, model = export_model(example), export_model(moved)
+    assert diff_models(original, model) == []
+    assert model["manifest"]["warnings"] == original["manifest"]["warnings"]
+
+
+@pytest.mark.parametrize("encoding", ["ISO-8859-1", "UTF-16"])
+def test_parts_in_another_encoding(tmp_path, encoding):
+    """A sheet written in ISO-8859-1 (or UTF-16) made xlsx2txt fail: it reads
+    the XML of parts as UTF-8. Such parts are converted first."""
+    wb = Workbook()
+    wb.active["A1"] = "Série"
+    wb.active["A2"] = "x"
+    path = tmp_path / "book.xlsx"
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    xml = parts["xl/worksheets/sheet1.xml"].decode("utf-8")
+    xml = xml.replace("<sheetData>", '<sheetData><row r="3"><c r="A3" t="inlineStr"><is><t>Nº</t></is></c></row>', 1)
+    xml = re.sub(r"^<\?xml[^>]*\?>", "", xml)
+    parts["xl/worksheets/sheet1.xml"] = f'<?xml version="1.0" encoding="{encoding}"?>{xml}'.encode(
+        encoding.lower())
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+    model = export_model(path)
+    cells = model["sheets"][0]["cells"]
+    assert (cells["A1"]["v"], cells["A3"]["v"]) == ("Série", "Nº")
+    assert roundtrip_diff(model) == []
