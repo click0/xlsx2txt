@@ -891,14 +891,14 @@ def _ordered_ranges(self) -> list:
 
 
 def check_openpyxl() -> None:
-    """Refuse to work with an openpyxl that reads and writes with lxml: it was
-    imported, with lxml installed, before xlsx2txt could load it without
-    (see xlsx2txt/__init__.py), and parts of workbooks would be lost."""
+    """Refuse to work with an openpyxl set to read and write with lxml (which
+    xlsx2txt.openpyxl_backend switches off when xlsx2txt is imported):
+    parts of workbooks would be lost."""
     from openpyxl import xml
 
     if xml.LXML:
-        raise RuntimeError("openpyxl was imported with lxml before xlsx2txt, which needs openpyxl without it: "
-                           "import xlsx2txt first, or set the environment variable OPENPYXL_LXML=False")
+        raise RuntimeError("openpyxl is set to read and write with lxml, which xlsx2txt does not support; "
+                           "set the environment variable OPENPYXL_LXML=False")
 
 
 def _replace(cls, name: str, descriptor) -> None:

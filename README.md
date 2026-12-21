@@ -78,10 +78,10 @@ pip install git+https://github.com/click0/xlsx2txt.git
 pip install "xlsx2txt[vba] @ git+https://github.com/click0/xlsx2txt.git"
 ```
 
-From Python, import `xlsx2txt` before `openpyxl`: it loads openpyxl without
-lxml (which openpyxl uses when it is installed, and which xlsx2txt does not
-support). If openpyxl was already imported with lxml, export and import
-stop with an error; set `OPENPYXL_LXML=False` in the environment instead.
+openpyxl reads and writes with lxml when it is installed; xlsx2txt needs the
+standard library's ElementTree, so importing `xlsx2txt` loads openpyxl
+without lxml, or switches an openpyxl already imported with it to
+ElementTree, for the whole program. Exports are the same either way.
 
 ## Quick Start
 

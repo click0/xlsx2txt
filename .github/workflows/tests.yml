@@ -23,7 +23,9 @@ jobs:
         run: pytest -q --cov=xlsx2txt --cov-report=term-missing
 
   # openpyxl switches to lxml and defusedxml when they are installed, as they
-  # often are; xlsx2txt loads it without lxml. Check that nothing changes.
+  # often are; xlsx2txt loads it without lxml, or switches it to ElementTree
+  # when it was imported first (tests/openpyxl_first.py). Check that nothing
+  # changes either way.
   test-with-lxml:
     runs-on: ubuntu-latest
     steps:
@@ -35,3 +37,5 @@ jobs:
         run: pip install -e ".[dev]" lxml defusedxml
       - name: Test
         run: pytest -q
+      - name: Test with openpyxl imported first
+        run: python -m pytest -q -p tests.openpyxl_first

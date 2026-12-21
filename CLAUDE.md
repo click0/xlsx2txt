@@ -19,6 +19,7 @@ Git-friendly JSON directory layout, with full round-trip.
 - `xlsx2txt/elements.py` — other worksheet/workbook elements openpyxl drops (`xmlElements`, schema order)
 - `xlsx2txt/xmlfrag.py` — XML fragments kept byte for byte (split children, inherited namespaces)
 - `xlsx2txt/package.py` — direct zip work: printer settings, shapes, extensions, threaded comments, background and header/footer pictures, charts as stored, parts kept as they are (connections, queries, Power Query, data model), Excel 4.0 macro sheets and Excel 5 dialog sheets, document properties openpyxl does not write (company, manager), warnings about parts that are not exported
+- `xlsx2txt/openpyxl_backend.py` — makes openpyxl read and write with ElementTree, not lxml
 - `xlsx2txt/openpyxl_fixes.py` — fixes for parts openpyxl cannot read, and what it drops: extensions of cell and differential formats (checkboxes in cells), workbook options, comment formatting and boxes, pictures as stored, recent colors, attributes openpyxl cannot take (dropped with a warning) (applied when xlsx2txt is imported); `exporter.readable_package()` rewrites Strict files and alternative content in the styles before reading
 - `xlsx2txt/compare.py` — semantic diff and validation
 - `xlsx2txt/text.py` — plain-text rendering for `cat` / git textconv
@@ -43,9 +44,9 @@ changing the export format or the examples, run `python examples/generate.py`
 and commit the result — `tests/test_examples.py` fails otherwise. Never commit
 users' own Excel files.
 
-xlsx2txt loads openpyxl without lxml (`xlsx2txt/__init__.py`): import
-`xlsx2txt` before `openpyxl` in scripts and tests; CI also runs the tests with
-lxml installed.
+xlsx2txt loads openpyxl without lxml, or switches it to ElementTree when it
+was imported first (`xlsx2txt/openpyxl_backend.py`); CI also runs the tests
+with lxml installed, both ways (`python -m pytest -p tests.openpyxl_first`).
 
 Python 3.11 or newer is required (`requires-python = ">=3.11"`); CI
 (`.github/workflows/tests.yml`) runs the tests on Python 3.11–3.14. Use syntax
