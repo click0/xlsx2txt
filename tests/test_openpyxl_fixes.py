@@ -620,3 +620,29 @@ def test_order_of_ranges_is_kept(tmp_path):
     with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
         xml = archive.read("xl/worksheets/sheet1.xml").decode()
     assert 'sqref="M7 J7 D7"' in xml and 'sqref="G17:K17 D8:K8"' in xml
+
+
+def test_openpyxl_is_loaded_without_lxml(tmp_path, monkeypatch):
+    """openpyxl switches to lxml when it is installed, and xlsx2txt (which
+    patches what ElementTree reads and writes) lost parts of workbooks.
+    xlsx2txt loads openpyxl without it, and refuses to run when openpyxl
+    was already imported with lxml."""
+    import os
+    import subprocess
+    import sys
+
+    from openpyxl import xml
+
+    assert xml.LXML is False
+    # A stand-in lxml: whether openpyxl would use it is all that matters.
+    code = ("import os, sys, types; lxml = types.ModuleType('lxml'); etree = types.ModuleType('lxml.etree'); "
+            "etree.LXML_VERSION = (9, 9, 9, 0); sys.modules.update({'lxml': lxml, 'lxml.etree': etree}); "
+            "import xlsx2txt, openpyxl.xml; "
+            "print(openpyxl.xml.lxml_available(), openpyxl.xml.lxml_env_set(), openpyxl.xml.LXML, "
+            "os.environ.get('OPENPYXL_LXML'))")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={
+        k: v for k, v in os.environ.items() if k != "OPENPYXL_LXML"})
+    assert result.stdout.split() == ["True", "True", "False", "None"], result.stderr
+    monkeypatch.setattr(xml, "LXML", True)
+    with pytest.raises(RuntimeError, match="import xlsx2txt first"):
+        export_model(_workbook(tmp_path))

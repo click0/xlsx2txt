@@ -43,6 +43,10 @@ changing the export format or the examples, run `python examples/generate.py`
 and commit the result — `tests/test_examples.py` fails otherwise. Never commit
 users' own Excel files.
 
+xlsx2txt loads openpyxl without lxml (`xlsx2txt/__init__.py`): import
+`xlsx2txt` before `openpyxl` in scripts and tests; CI also runs the tests with
+lxml installed.
+
 Python 3.11 or newer is required (`requires-python = ">=3.11"`); CI
 (`.github/workflows/tests.yml`) runs the tests on Python 3.11–3.14. Use syntax
 available in 3.11 (`list[str]`, `X | None` are fine; no `type X = ...`

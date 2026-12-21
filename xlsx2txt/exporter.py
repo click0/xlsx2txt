@@ -51,7 +51,7 @@ from xlsx2txt.package import (
 from xlsx2txt import phonetic
 from xlsx2txt.pivots import export_pivots
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name
-from xlsx2txt.openpyxl_fixes import stylesheet_extensions
+from xlsx2txt.openpyxl_fixes import check_openpyxl, stylesheet_extensions
 from xlsx2txt.styles import (
     StyleTable,
     color_to_json,
@@ -653,6 +653,7 @@ def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]
         cached_values: Also store the last calculated values of formula cells
             (read-only information, useful for review and diffs).
     """
+    check_openpyxl()
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")

@@ -69,7 +69,7 @@ Install it from GitHub:
 
 ```bash
 # latest release (replace the version with the one you need)
-pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.8/xlsx2txt-0.9.8-py3-none-any.whl
+pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.9/xlsx2txt-0.9.9-py3-none-any.whl
 
 # or the current main branch
 pip install git+https://github.com/click0/xlsx2txt.git
@@ -77,6 +77,11 @@ pip install git+https://github.com/click0/xlsx2txt.git
 # with VBA source extraction
 pip install "xlsx2txt[vba] @ git+https://github.com/click0/xlsx2txt.git"
 ```
+
+From Python, import `xlsx2txt` before `openpyxl`: it loads openpyxl without
+lxml (which openpyxl uses when it is installed, and which xlsx2txt does not
+support). If openpyxl was already imported with lxml, export and import
+stop with an error; set `OPENPYXL_LXML=False` in the environment instead.
 
 ## Quick Start
 

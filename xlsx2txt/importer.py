@@ -42,6 +42,7 @@ from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.worksheet.table import Table
 from openpyxl.xml.functions import fromstring
 
+from xlsx2txt.openpyxl_fixes import check_openpyxl
 from xlsx2txt.drawings import build_image, chart_from_json
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.package import patch_package, ribbon_relationships
@@ -558,6 +559,7 @@ def _exact_numbers():
 
 def import_model(model: dict[str, Any], output: str | Path) -> Path:
     """Build a workbook from a model and save it to ``output``."""
+    check_openpyxl()
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with _exact_numbers():
