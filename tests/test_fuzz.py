@@ -1,8 +1,11 @@
 """Fuzz tests.
 
-Generative: random workbooks (values of every kind, styles, merged cells,
-comments, hyperlinks, data validation, conditional formatting, names, sizes,
-hidden rows and columns, frozen panes, tab colors, protection, sheet names)
+Generative: random workbooks (values of every kind, rich text, styles, merged
+cells, comments, hyperlinks, data validation, conditional formatting of several
+kinds, tables, charts, pictures, outlines, print settings, headers and
+footers, auto filters, views, formats of whole rows and columns, hidden sheets,
+names, sizes, hidden rows and columns, frozen panes, tab
+colors, protection, document properties, sheet names)
 must come back unchanged through export, the directory and import.
 
 Mutation: broken variants of the example workbooks (attributes and elements
@@ -30,18 +33,27 @@ import pytest
 hypothesis = pytest.importorskip("hypothesis")
 from hypothesis import HealthCheck, assume, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
+from PIL import Image as PILImage  # noqa: E402
 from openpyxl import Workbook, load_workbook  # noqa: E402
 from openpyxl.comments import Comment  # noqa: E402
-from openpyxl.formatting.rule import CellIsRule  # noqa: E402
+from openpyxl.drawing.image import Image  # noqa: E402
+from openpyxl.cell.rich_text import CellRichText, TextBlock  # noqa: E402
+from openpyxl.cell.text import InlineFont  # noqa: E402
+from openpyxl.chart import BarChart, LineChart, PieChart, Reference  # noqa: E402
+from openpyxl.formatting.rule import CellIsRule, ColorScaleRule, DataBarRule, FormulaRule  # noqa: E402
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side  # noqa: E402
 from openpyxl.utils import get_column_letter  # noqa: E402
 from openpyxl.utils.exceptions import IllegalCharacterError  # noqa: E402
 from openpyxl.workbook.defined_name import DefinedName  # noqa: E402
 from openpyxl.worksheet.datavalidation import DataValidation  # noqa: E402
+from openpyxl.worksheet.pagebreak import Break  # noqa: E402
+from openpyxl.worksheet.table import Table, TableStyleInfo  # noqa: E402
 
 from xlsx2txt import diff_models, export_model, export_xlsx, import_dir, load_model  # noqa: E402
 from xlsx2txt.converter import roundtrip_diff  # noqa: E402
 from xlsx2txt.importer import import_model  # noqa: E402
+
+from .test_xml_paths import ALLOWED, _collect  # noqa: E402
 
 EXAMPLES = int(os.environ.get("XLSX2TXT_FUZZ_EXAMPLES", "25"))
 FUZZ = settings(max_examples=EXAMPLES, deadline=None, derandomize="XLSX2TXT_FUZZ_EXAMPLES" not in os.environ,
@@ -57,7 +69,8 @@ NUMBER = st.one_of(
 )
 DATE = st.datetimes(min_value=datetime.datetime(1900, 3, 1), max_value=datetime.datetime(9999, 12, 31)).map(
     lambda d: d.replace(microsecond=d.microsecond // 1000 * 1000))
-VALUE = st.one_of(TEXT.filter(lambda s: not s.startswith("=")), NUMBER, st.booleans(), DATE,
+# No empty text: openpyxl writes an empty cell for it, which is read as none.
+VALUE = st.one_of(TEXT.filter(lambda s: s and not s.startswith("=")), NUMBER, st.booleans(), DATE,
                   st.sampled_from(["=1+2", "=SUM(A1:A3)", '="x"&"y"', "=TODAY()", "=A1*2"]))
 COLOR = st.integers(0, 0xFFFFFF).map(lambda c: f"FF{c:06X}")
 NUMBER_FORMAT = st.sampled_from(["General", "0", "0.00", "#,##0", "0%", "yyyy-mm-dd", "@", '"x" 0.0;[Red]-0.0',
@@ -133,15 +146,94 @@ def workbooks(draw):
                 formula=["1", "5"], font=Font(color=draw(COLOR), bold=draw(st.booleans())),
                 fill=PatternFill("solid", bgColor=draw(COLOR))))
         if draw(st.booleans()):
+            ws.conditional_formatting.add(f"C1:C{draw(st.integers(1, 20))}", draw(st.sampled_from([
+                ColorScaleRule(start_type="min", start_color="FFF8696B", end_type="max", end_color="FF63BE7B"),
+                DataBarRule(start_type="min", end_type="max", color="FF638EC6", showValue=False),
+                FormulaRule(formula=["ISBLANK(C1)"], fill=PatternFill("solid", bgColor="FFFFC7CE"),
+                            stopIfTrue=True)])))
+        if draw(st.booleans()):
             ws.sheet_properties.tabColor = draw(COLOR)
+        if draw(st.booleans()):  # rich text below the cells
+            blocks = [TextBlock(InlineFont(b=draw(st.booleans()), i=draw(st.booleans()), color=draw(COLOR),
+                                           sz=draw(st.sampled_from([9, 11, 14]))), text)
+                      for text in draw(st.lists(TEXT.map(lambda t: t or "x"), min_size=1, max_size=3))]
+            ws.cell(40, draw(st.integers(1, 8))).value = CellRichText(*blocks)
+        if draw(st.booleans()):  # a table below the cells
+            top = 42
+            width, height = draw(st.integers(1, 4)), draw(st.integers(1, 5))
+            for column in range(1, width + 1):
+                ws.cell(top, column, f"Head{column}")
+                for row in range(top + 1, top + height + 1):
+                    ws.cell(row, column, draw(st.one_of(NUMBER, TEXT.filter(lambda t: t and not t.startswith("=")))))
+            table = Table(displayName=f"T{len(wb.sheetnames)}_{draw(st.integers(0, 999))}",
+                          ref=f"A{top}:{get_column_letter(width)}{top + height}")
+            table.tableStyleInfo = TableStyleInfo(name=draw(st.sampled_from(
+                ["TableStyleMedium9", "TableStyleLight1", "TableStyleDark3"])), showRowStripes=draw(st.booleans()))
+            ws.add_table(table)
+        if draw(st.booleans()):  # a chart of the first columns
+            chart = draw(st.sampled_from([BarChart, LineChart, PieChart]))()
+            chart.title = draw(TEXT) or None
+            chart.add_data(Reference(ws, min_col=1, min_row=1, max_col=draw(st.integers(1, 3)),
+                                     max_row=draw(st.integers(2, 10))), titles_from_data=True)
+            ws.add_chart(chart, f"J{draw(st.integers(1, 20))}")
+        if draw(st.booleans()):
+            for row in range(draw(st.integers(1, 5)), draw(st.integers(6, 12))):
+                ws.row_dimensions[row].outlineLevel = draw(st.integers(1, 3))
+            ws.column_dimensions.group("B", "C", outline_level=draw(st.integers(1, 2)),
+                                       hidden=draw(st.booleans()))
+        if draw(st.booleans()):  # print settings
+            ws.page_setup.orientation = draw(st.sampled_from(["portrait", "landscape"]))
+            ws.page_setup.paperSize = draw(st.sampled_from([1, 9, 11]))
+            ws.page_setup.fitToWidth = draw(st.integers(0, 3))
+            ws.page_margins.left = draw(st.sampled_from([0.25, 0.7, 1.0]))
+            if draw(st.booleans()):  # (off is the default, which is not written back)
+                ws.print_options.gridLines = True
+            ws.print_area = f"A1:D{draw(st.integers(1, 30))}"
+            ws.print_title_rows = "1:1"
+            ws.oddHeader.center.text = draw(TEXT.filter(lambda t: "&" not in t)) or "Title"
+            ws.oddFooter.right.text = "Page &P of &N"
+            ws.row_breaks.append(Break(id=draw(st.integers(1, 30))))
+        if draw(st.booleans()):
+            ws.auto_filter.ref = f"A1:C{draw(st.integers(2, 30))}"
+        if draw(st.booleans()):  # a picture
+            buffer = io.BytesIO()
+            PILImage.new("RGB", (draw(st.integers(1, 40)), draw(st.integers(1, 40))),
+                         draw(st.tuples(st.integers(0, 255), st.integers(0, 255), st.integers(0, 255)))
+                         ).save(buffer, format=draw(st.sampled_from(["PNG", "JPEG", "GIF"])))
+            ws.add_image(Image(buffer), f"{get_column_letter(draw(st.integers(1, 12)))}{draw(st.integers(1, 40))}")
+        if draw(st.booleans()):  # the view
+            ws.sheet_view.zoomScale = draw(st.sampled_from([50, 85, 100, 150, 400]))
+            ws.sheet_view.showGridLines = draw(st.booleans())
+            ws.sheet_view.rightToLeft = draw(st.booleans())
+        if draw(st.booleans()):  # formats of whole columns and rows
+            style = draw(styles())
+            column = ws.column_dimensions[get_column_letter(draw(st.integers(1, 8)))]
+            column.font, column.fill = style["font"], style["fill"]
+            row = ws.row_dimensions[draw(st.integers(1, 30))]
+            row.font, row.number_format = style["font"], style["number_format"]
+        if len(names) > 1 and draw(st.booleans()):
+            ws.sheet_state = draw(st.sampled_from(["hidden", "veryHidden"]))
         if draw(st.booleans()):
             ws.protection.sheet = True
             ws.protection.formatCells = draw(st.booleans())
+    if all(ws.sheet_state != "visible" for ws in wb.worksheets):
+        wb.worksheets[0].sheet_state = "visible"
+    wb.active = next(i for i, ws in enumerate(wb.worksheets) if ws.sheet_state == "visible")
+    if draw(st.booleans()):
+        wb.properties.title = draw(TEXT) or None
+        wb.properties.creator = draw(TEXT) or None
     if draw(st.booleans()):
         sheet = wb.sheetnames[0].replace("'", "''")
         name = f"Data_{draw(st.integers(0, 99))}"
         wb.defined_names[name] = DefinedName(name, attr_text=f"'{sheet}'!$A$1:$B${draw(st.integers(1, 30))}")
     return wb
+
+
+# Fonts, fills and borders no cell uses (openpyxl adds one each time a cell's
+# is set) are not kept, nor an empty <alignment/>; the formats of the cells
+# are compared in the models.
+UNUSED = [(r"xl/styles\.xml", r"/styleSheet/(fonts|fills|borders|numFmts)/.*"),
+          (r"xl/styles\.xml", r"/styleSheet/cellXfs/xf(/alignment|@applyAlignment)")]
 
 
 def _values(path):
@@ -178,6 +270,12 @@ def test_random_workbooks_round_trip(tmp_path_factory, wb):
     assert before.keys() == after.keys()
     for key, value in before.items():
         assert _same(value, after[key]), (key, value, after[key])
+    # No XML element or attribute vanishes (what neither openpyxl nor
+    # xlsx2txt reads back).
+    original, copy = _collect(source), _collect(tmp / "again.xlsx")
+    assert sorted((part, path) for part, paths in original.items() for path in paths
+                  if not copy.get(part, {}).get(path)
+                  and not any(re.fullmatch(p, part) and re.fullmatch(x, path) for p, x in ALLOWED + UNUSED)) == []
 
 
 # ---------------------------------------------------------------------------
