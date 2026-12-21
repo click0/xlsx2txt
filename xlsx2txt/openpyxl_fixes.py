@@ -55,6 +55,7 @@ not protected allows (``<sheetProtection deleteRows="0"/>``) is written too.
 import html
 import inspect
 import re
+import sys
 import warnings
 from copy import copy
 
@@ -86,8 +87,10 @@ from openpyxl.worksheet import _reader as _worksheet_reader
 from openpyxl.workbook.external_link.external import ExternalSheetDataSet
 from openpyxl.cell.cell import MergedCell
 from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
+from openpyxl.worksheet.dimensions import ColumnDimension, RowDimension
 from openpyxl.worksheet.merge import MergedCellRange
 from openpyxl.worksheet.worksheet import Worksheet
+from openpyxl.worksheet import _writer as _worksheet_writer
 from openpyxl.worksheet._writer import WorksheetWriter
 from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
 from openpyxl.worksheet.protection import SheetProtection
@@ -97,6 +100,9 @@ from openpyxl.styles.colors import ColorList
 from openpyxl.writer import excel as _excel_writer
 from openpyxl.writer.excel import ExcelWriter
 from openpyxl.xml.constants import DRAWING_NS, REL_NS, SHEET_DRAWING_NS
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.xml import functions as _xml_functions
+from openpyxl.xml.constants import XML_NS
 from openpyxl.xml.functions import Element, SubElement, tostring
 
 from xlsx2txt.comments import write_shape
@@ -234,7 +240,46 @@ def _expand_named_style(self, style_ref):
     built-in style was changed (``customBuiltin``)."""
     named = _openpyxl_expand_named_style(self, style_ref)
     named.customBuiltin = style_ref.customBuiltin
+    xf = self.cellStyleXfs[style_ref.xfId]
+    applied = {"font": xf.applyFont, "fill": xf.applyFill, "border": xf.applyBorder, "numFmt": xf.applyNumberFormat,
+               **getattr(xf, "applied_as_read", {})}
+    named.excludes = [part for part in STYLE_PARTS_APPLIED if applied.get(part) is not None
+                      and str(applied[part]).lower() in ("0", "false")]
     return named
+
+
+# What a named style may leave out ("Style includes" in Excel: Percent is a
+# number format only), and what a cell may have of its own.
+STYLE_PARTS_APPLIED = {"numFmt": "applyNumberFormat", "font": "applyFont", "fill": "applyFill",
+                       "border": "applyBorder", "alignment": "applyAlignment", "protection": "applyProtection"}
+
+
+def _cell_style_init(self, *args, applyAlignment=None, applyProtection=None, **kwargs):
+    """openpyxl works out these two; a named style may say 0."""
+    _openpyxl_cell_style_init(self, *args, applyAlignment=applyAlignment, applyProtection=applyProtection, **kwargs)
+    self.applied_as_read = {"alignment": applyAlignment, "protection": applyProtection}
+
+
+_openpyxl_cell_style_init = CellStyle.__init__
+_cell_style_init.__wrapped__ = _openpyxl_cell_style_init  # the attributes it takes, for _bad_attributes
+
+
+def _mark_applied(wb, tree) -> None:
+    """Write which parts of its format a cell has of its own, not from its
+    named style (``applyFont="1"``...): openpyxl drops it, and changing the
+    style in Excel would change those cells too. As Excel does, it is
+    written where the part differs from the style's."""
+    parts = {child.tag.rsplit("}", 1)[-1]: child for child in tree}
+    styles = list(parts.get("cellStyleXfs", ()))
+    for named, xf in zip(wb._named_styles, styles):
+        for part in getattr(named, "excludes", None) or ():
+            xf.set(STYLE_PARTS_APPLIED[part], "0")
+    for xf in parts.get("cellXfs", ()):
+        base = styles[int(xf.get("xfId", 0))] if int(xf.get("xfId", 0)) < len(styles) else {}
+        for name, key in (("applyNumberFormat", "numFmtId"), ("applyFont", "fontId"), ("applyFill", "fillId"),
+                          ("applyBorder", "borderId")):
+            if xf.get(key, "0") != base.get(key, "0"):
+                xf.set(name, "1")
 
 
 def _as_name(self):
@@ -503,7 +548,12 @@ def _styleable(self, sheet, style_array=None):
 
 
 def _has_style(self) -> bool:
-    return self._style is not None and (any(self._style) or bool(getattr(self._style, "extLst", None)))
+    if self._style is not None and (any(self._style) or getattr(self._style, "extLst", None)):
+        return True
+    # A cell written with the default format on purpose, over that of its
+    # row or column (set by the importer).
+    cells = getattr(self.parent, "default_format_cells", None)
+    return cells is not None and (getattr(self, "row", None), getattr(self, "column", None)) in cells
 
 
 def _write_workbook_properties(self) -> None:
@@ -650,6 +700,7 @@ def _write_stylesheet(wb):
     """openpyxl's ``write_stylesheet``, also writing the colors used last in
     the color pickers (``wb.recent_colors``, set by the importer)."""
     tree = _openpyxl_write_stylesheet(wb)
+    _mark_applied(wb, tree)
     recent = getattr(wb, "recent_colors", None)
     if recent:
         colors = ColorList(indexedColors=wb._colors, mruColors=recent).to_tree()
@@ -819,6 +870,10 @@ def _bind_cells(self):
     the formulas (``ws.cached_values``: ``{(row, column): value}``)."""
     _openpyxl_bind_cells(self)
     self.ws.cached_values = self.parser.__dict__.get("cached_values", {})
+    # Empty cells with the default format: in a formatted row or column that
+    # is a format of their own (see default_format_cells).
+    self.ws.blank_cells = {coord for coord, cell in self.ws._cells.items()
+                           if cell._value is None and not cell.has_style}
 
 
 _openpyxl_bind_cells = _worksheet_reader.WorksheetReader.bind_cells
@@ -875,6 +930,122 @@ def _pivot_caches(self):
 
 
 _openpyxl_pivot_caches = WorkbookParser.pivot_caches.fget
+
+
+def _whitespace(node) -> None:
+    """openpyxl's ``whitespace``, for text that is nothing but spaces or
+    line breaks too: Excel drops it without ``xml:space="preserve"``, and
+    "red" and "green" with a space of its own between them became
+    "redgreen"."""
+    if not node.text or node.text == node.text.strip():
+        return
+    # (as openpyxl does; nothing but spaces: in texts, formulas and values only,
+    # as other elements, a chart's separator for one, do not take the attribute)
+    if node.text.strip() or node.tag.rsplit("}", 1)[-1] in ("t", "f", "v", "definedName"):
+        node.set(f"{{{XML_NS}}}space", "preserve")
+
+
+def _keep_spaces() -> None:
+    """Use ``_whitespace`` wherever openpyxl's modules took its own."""
+    original = _xml_functions.whitespace
+    for name, module in list(sys.modules.items()):
+        if name.startswith("openpyxl") and getattr(module, "whitespace", None) is original:
+            module.whitespace = _whitespace
+
+
+class _FormulaCell:
+    """Passes a cell with a formula on to the file: the formula marked if it
+    has spaces at an end (openpyxl marks texts only), and with its last
+    result (``ws.formula_results``: ``{(row, column): (type, text)}``, set
+    by the importer), which openpyxl does not write."""
+
+    def __init__(self, xf, result):
+        self._xf = xf
+        self._result = result
+
+    def write(self, element) -> None:
+        for child in element:
+            if child.tag == "f":
+                _whitespace(child)
+            elif child.tag == "v" and self._result is not None:
+                kind, child.text = self._result
+                _whitespace(child)
+                if kind:
+                    element.set("t", kind)
+        self._xf.write(element)
+
+
+def _write_cell(xf, worksheet, cell, styled=None):
+    if cell.data_type == "f":
+        xf = _FormulaCell(xf, getattr(worksheet, "formula_results", {}).get((cell.row, cell.column)))
+    return _openpyxl_write_cell(xf, worksheet, cell, styled)
+
+
+_openpyxl_write_cell = _worksheet_writer.write_cell
+
+
+def _defined_name_to_tree(self, *args, **kwargs):
+    tree = _openpyxl_defined_name_to_tree(self, *args, **kwargs)
+    _whitespace(tree)
+    return tree
+
+
+_openpyxl_defined_name_to_tree = DefinedName.to_tree
+
+
+def _rule_from_tree(cls, node):
+    """openpyxl's ``Rule.from_tree``, reading an empty ``<formula/>`` (some
+    programs write one) as such: it became the formula "None"."""
+    for child in node:
+        if isinstance(child.tag, str) and child.tag.rsplit("}", 1)[-1] == "formula" and child.text is None:
+            child.text = ""
+    return _lenient_from_tree(cls, node)
+
+
+def _is_true(value) -> bool:
+    return str(value).lower() in ("1", "true")
+
+
+def _bind_row_dimensions(self):
+    """openpyxl's ``WorksheetReader.bind_row_dimensions``, keeping what
+    openpyxl fills in: whether a height is Excel's own (it adapts to the
+    text; openpyxl marked every height as set by hand), and that a row has
+    the default format over those of the columns."""
+    _openpyxl_bind_rows(self)
+    for number, data in self.parser.row_dimensions.items():
+        dim = self.ws.row_dimensions[int(number)]
+        if dim.ht is not None and not _is_true(data.get("customHeight")):
+            dim.auto_height = dim.ht
+        dim.default_format = _is_true(data.get("customFormat")) and not dim.has_style
+
+
+def _bind_col_dimensions(self):
+    """The same for columns, whose width openpyxl also makes 13 when there
+    is none (a column with a format only): here it is 0, which is not
+    written."""
+    _openpyxl_bind_cols(self)
+    for letter, data in self.parser.column_dimensions.items():
+        dim = self.ws.column_dimensions[letter]
+        if "width" not in data:
+            dim.no_width, dim.width = True, 0
+        elif not _is_true(data.get("customWidth")):
+            dim.auto_width = dim.width
+
+
+_openpyxl_bind_rows = _worksheet_reader.WorksheetReader.bind_row_dimensions
+_openpyxl_bind_cols = _worksheet_reader.WorksheetReader.bind_col_dimensions
+
+
+def _custom_height(self) -> bool:
+    return self.ht is not None and self.ht != getattr(self, "auto_height", None)
+
+
+def _custom_width(self) -> bool:
+    return bool(self.width) and self.width != getattr(self, "auto_width", None)
+
+
+def _custom_format(self) -> bool:
+    return self.has_style or getattr(self, "default_format", False)
 
 
 def _merged_start_cell(self):
@@ -943,6 +1114,15 @@ Worksheet._clean_merge_range = _clean_merge_range
 MergedCellRange._get_borders = _merged_start_cell
 CellRichText.from_tree = classmethod(_rich_text_from_tree)
 WorkbookParser.pivot_caches = property(_pivot_caches)
+_worksheet_reader.WorksheetReader.bind_row_dimensions = _bind_row_dimensions
+_worksheet_reader.WorksheetReader.bind_col_dimensions = _bind_col_dimensions
+RowDimension.customHeight = property(_custom_height)
+RowDimension.customFormat = property(_custom_format)
+ColumnDimension.customWidth = property(_custom_width)
+Rule.from_tree = classmethod(_rule_from_tree)
+_keep_spaces()
+_worksheet_writer.write_cell = _write_cell
+DefinedName.to_tree = _defined_name_to_tree
 MultiCellRange.__init__ = _multi_cell_range
 MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range
@@ -954,6 +1134,7 @@ PrintArea.__str__ = _print_area_text
 CellStyleList._to_array = lambda self: _CellFormats(_cell_formats(self))
 _excel_reader.apply_stylesheet = _apply_stylesheet_with_extensions
 CellStyle.from_array = classmethod(_from_array)
+CellStyle.__init__ = _cell_style_init
 StyleableObject.__init__ = _styleable
 StyleableObject.has_style = property(_has_style)
 WorkbookWriter.write_properties = _write_workbook_properties

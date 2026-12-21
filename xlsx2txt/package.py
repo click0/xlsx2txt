@@ -22,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree
 
+import openpyxl
 from openpyxl.packaging.relationship import get_dependents, get_rels_path
 
 from xlsx2txt import comments, controls, elements, extensions, phonetic, threads
@@ -1266,7 +1267,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
              sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions,
-             extended_properties, table_extensions]
+             extended_properties is not None, table_extensions]
     path = Path(path)
     if not any(whole) and not any(any(m.values()) for m in per_sheet if m) and not _has_placeholders(path):
         return
@@ -1638,8 +1639,16 @@ def read_core_properties(path) -> bytes | None:
 
 # Document properties openpyxl does not write into docProps/app.xml (File >
 # Info > Properties), in the order Excel writes them: key in the model.
+_OPENPYXL_VERSION = ".".join(openpyxl.__version__.split(".")[:2])
 EXTENDED_PROPERTIES = {"Template": "template", "Manager": "manager", "Company": "company",
                        "HyperlinkBase": "hyperlinkBase"}
+# The program that saved the file, which others go by. LibreOffice reads
+# charts of Excel (and of Excel 2007, 12.0000) with other defaults, and
+# showed data labels and tick marks that were not there; and it trusts files
+# of Excel to have the results of their formulas, without which it showed 0
+# (openpyxl gives its name as "Microsoft Excel Compatible").
+GENERATOR_PROPERTIES = {"Application": "application", "AppVersion": "appVersion"}
+_OWN_NAMES = ("openpyxl", "xlsx2txt")
 
 
 def read_extended_properties(path) -> dict[str, str]:
@@ -1658,19 +1667,28 @@ def read_extended_properties(path) -> dict[str, str]:
             return {}
     result = {}
     for child in root:
-        key = EXTENDED_PROPERTIES.get(child.tag.rsplit("}", 1)[-1])
+        key = {**EXTENDED_PROPERTIES, **GENERATOR_PROPERTIES}.get(child.tag.rsplit("}", 1)[-1])
         if key and (child.text or "").strip():
             result[key] = child.text
+    if any(name in result.get("application", "").lower() for name in _OWN_NAMES):  # nothing to keep
+        del result["application"]
+        if result.get("appVersion") == _OPENPYXL_VERSION:
+            del result["appVersion"]
     return result
 
 
 def _add_extended_properties(parts, properties: dict[str, str]) -> None:
-    if not properties or "docProps/app.xml" not in parts:
+    if "docProps/app.xml" not in parts:
         return
     added = "".join(f"<{name}>{escape_text(properties[key])}</{name}>"
                     for name, key in EXTENDED_PROPERTIES.items() if properties.get(key))
     xml = parts["docProps/app.xml"].decode("utf-8")
     xml = re.sub(r"(<Properties\b[^>]*>)", lambda m: m.group(1) + added, xml, count=1)
+    for name, text in (("Application", properties.get("application") or "xlsx2txt"),
+                       ("AppVersion", properties.get("appVersion"))):
+        if text:
+            value = escape_text(text)
+            xml = re.sub(rf"(<{name}>)[^<]*", lambda m: m.group(1) + value, xml, count=1)
     parts["docProps/app.xml"] = xml.encode("utf-8")
 
 

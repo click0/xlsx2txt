@@ -2,19 +2,19 @@
   "algorithm": "sha256",
   "files": {
     "data/parts/featurePropertyBag_a2b721db54958237.xml": "a2b721db549582370ea25eb34d585c0e01d42989b19ae640966eb89997a3bf22",
-    "data/sheets/Styles.json": "2f031d9fee7c42d8ac766f6870dcbd2cdb4ea07b8d1658734f9f14152625b004",
+    "data/sheets/Styles.json": "6a91b166e618505950ffa6f5d2366dc640ceaaeb3c72d0c9f31fda4a02f4b0e9",
     "data/sheets/_index.json": "de1a3834384ef5718c375034ad76ab9bfc9c64d27c6db24d939032bd871d78a9",
     "data/styles/alignments.json": "d7776c0afecf0da28f165f7b6003c9effdbaa82a8f68cf376881a66794a12c23",
     "data/styles/borders.json": "12cc7e9c16ef44f8ed64d94137b41eacf75e1385f64a7abcd38009d26a0fc3af",
-    "data/styles/cellStyles.json": "5ec38d7f622718ef8f6bdd640cb1359e7cdcac764e0c0a6c54cd0bf6a6da4768",
+    "data/styles/cellStyles.json": "0a277e6e9424f4f03bb8feef2e8ad2ffaaa09aeaabf49ca42efbfb3a929c0b9d",
     "data/styles/colors.json": "d8440cc9fb7fe7f87bc2eeada46031c20a0112dec9624a7007241dd662603443",
     "data/styles/dxfs.json": "79a3cd6e11ce051e3cb0072aea6b49fe1322da3d53086c99448bad4d90ed51ea",
-    "data/styles/fills.json": "28099d122cc8122655a2d65d02dfb19b3bd1aeb2a54224ebbb7463a7bdc0fca4",
+    "data/styles/fills.json": "7b9ae4a1aba088274b2cda235c3545c3f283b01d008475649fa5439e4fb3f0c1",
     "data/styles/fonts.json": "cd651894aab5c69401b48ca261957f1cb49e11fc865feacb6d5c4cc572ee2aff",
-    "data/styles/namedStyles.json": "af3b1574307be854aec5216343a41b53629ba8101dd545c07bb402c29ac47d18",
+    "data/styles/namedStyles.json": "c04ecb9f67e7f3f39ae76f0c5fa6ca3652049fe404546b0728d99d4518116a70",
     "data/styles/protections.json": "1fb78fc2c6cac1dfddf322280f2b5547fc076d54abf544a9f7e7918cc91d7409",
     "data/theme/theme1.xml": "d15e8ebf78ef7b9720839d7ae8fdc81a7df5bc24706d8e137df61a5683c358d9",
     "data/workbook.json": "11607fe291f15eae6958d6279032574d42839f8107c2cc44a8d42b74e7210064",
-    "manifest.json": "360eeb643004ad90b6ab459f0f238f73dcf2ec776533ee772da54af220f152ea"
+    "manifest.json": "ae3594f741c16eccf04e037bcd106b6f2b67fa43862966d9c25e3edab198a633"
   }
 }

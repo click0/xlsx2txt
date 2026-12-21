@@ -6,8 +6,8 @@ from typing import Any
 
 from xlsx2txt.compare import diff_models, validate_model
 from xlsx2txt.exporter import export_model
-from xlsx2txt.importer import import_model
-from xlsx2txt.storage import check_checksums, read_model, write_model
+from xlsx2txt.importer import has_macros, import_model
+from xlsx2txt.storage import FormatError, check_checksums, read_model, write_model
 
 EXCEL_SUFFIXES = {".xlsx", ".xlsm", ".xltx", ".xltm"}
 
@@ -28,7 +28,18 @@ def import_dir(input_dir: PathLike, output_file: PathLike) -> Path:
     errors = validate_model(model)
     if errors:
         raise ValueError("Invalid xlsx2txt data:\n  " + "\n  ".join(errors))
-    return import_model(model, output_file)
+    return import_model(model, output_file, results=_is_as_exported(input_dir))
+
+
+def _is_as_exported(input_dir: PathLike) -> bool:
+    """Whether the cells of an export are those it was written with: the last
+    results of formulas are then still right."""
+    try:
+        checks = check_checksums(input_dir)
+    except FormatError:  # no checksums
+        return False
+    changed = set(checks["modified"]) - set(checks["lineEnds"]) | set(checks["missing"]) | set(checks["extra"])
+    return not any(name.startswith(("data/sheets/", "data/workbook.json")) for name in changed)
 
 
 def load_model(path: PathLike, cached_values: bool = True) -> dict[str, Any]:
@@ -41,10 +52,10 @@ def load_model(path: PathLike, cached_values: bool = True) -> dict[str, Any]:
 
 def roundtrip_diff(model: dict[str, Any]) -> list[str]:
     """Import a model into a temporary workbook, re-export it and compare."""
-    suffix = ".xlsm" if model.get("vba") else ".xlsx"
+    suffix = ".xlsm" if has_macros(model) or model["workbook"].get("macroEnabled") else ".xlsx"
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / f"roundtrip{suffix}"
-        import_model(model, target)
+        import_model(model, target, results=True)
         again = export_model(target, cached_values=False)
     return diff_models(model, again, ignore_cached=True)
 

@@ -2,6 +2,7 @@
 
 Layout::
 
+    .gitattributes                 (so that Git keeps line ends as they are)
     manifest.json
     data/workbook.json
     data/sheets/_index.json
@@ -60,6 +61,17 @@ VBA_SOURCES_DIR = "vba/modules"
 CHECKSUMS = "_verify/checksums.json"
 
 MANAGED = [MANIFEST, "data", VBA_DIR, "_verify"]
+
+# Git on Windows converts line ends unless told not to, and the files would
+# no longer be the ones exported (XML parts are kept byte for byte). Written
+# once; a .gitattributes that is there is left alone.
+GIT_ATTRIBUTES = ".gitattributes"
+_GIT_ATTRIBUTES = b"""# Written by xlsx2txt: Git must not convert the line ends of these files.
+/manifest.json -text
+/data/** -text
+/vba/** -text
+/_verify/** -text
+"""
 
 _LINE_WIDTH = 100
 # Objects with scalar values only (e.g. cells) stay on one line up to this size.
@@ -249,6 +261,8 @@ def write_model(model: dict[str, Any], out_dir: str | Path, force: bool = False)
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
+    if not (out_dir / GIT_ATTRIBUTES).exists():
+        (out_dir / GIT_ATTRIBUTES).write_bytes(_GIT_ATTRIBUTES)
     return sorted(files)
 
 
@@ -464,19 +478,24 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
 def check_checksums(in_dir: str | Path) -> dict[str, list[str]]:
     """Compare files against ``_verify/checksums.json``.
 
-    Returns a dict with ``modified``, ``missing`` and ``extra`` file lists.
+    Returns a dict with ``modified``, ``missing`` and ``extra`` file lists,
+    and ``lineEnds``: the modified files whose line ends only were converted.
     """
     in_dir = Path(in_dir)
     data = _load_json(in_dir / CHECKSUMS)
     expected: dict[str, str] = data.get("files", {})
-    result: dict[str, list[str]] = {"modified": [], "missing": [], "extra": []}
+    result: dict[str, list[str]] = {"modified": [], "missing": [], "extra": [], "lineEnds": []}
 
     for rel, digest in sorted(expected.items()):
         path = in_dir / rel
         if not path.exists():
             result["missing"].append(rel)
-        elif hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            continue
+        content = path.read_bytes()
+        if hashlib.sha256(content).hexdigest() != digest:
             result["modified"].append(rel)
+            if hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest() == digest:
+                result["lineEnds"].append(rel)
 
     actual = set()
     for top in ("data", VBA_DIR):

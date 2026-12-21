@@ -353,3 +353,282 @@ def test_the_active_sheet_is_a_visible_one(tmp_path):
     model = export_model(path)
     assert model["workbook"]["activeSheet"] == 1
     assert roundtrip_diff(model) == []
+
+
+def test_spaces_at_the_ends_of_texts_are_marked(tmp_path):
+    """Excel drops spaces at the ends of a text without xml:space="preserve",
+    which openpyxl leaves out for a text of nothing but spaces: "Red Green"
+    with a space of its own between two colored words became "RedGreen".
+    (openpyxl reads such texts whole, so this looks at the XML.)"""
+    from openpyxl.cell.rich_text import CellRichText, TextBlock
+    from openpyxl.cell.text import InlineFont
+
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"], ws["A2"], ws["A3"], ws["A4"] = " ", "\n", " a", '=" "&A1 '
+    ws["A5"] = CellRichText(TextBlock(InlineFont(b=True), "Red"), " ", TextBlock(InlineFont(i=True), "Green"))
+    ws["A6"] = "a b"
+    ws["A1"].comment = Comment(" ", "author")
+    ws.oddHeader.center.text = "x "
+    wb.defined_names["name"] = DefinedName("name", attr_text="Sheet!$A$1 ")
+    wb.save(tmp_path / "book.xlsx")
+    model = export_model(tmp_path / "book.xlsx")
+    import_model(model, tmp_path / "again.xlsx")
+    marked = {}
+    with zipfile.ZipFile(tmp_path / "again.xlsx") as archive:
+        for name in archive.namelist():
+            for tag, attributes, text in re.findall(r"<(t|f|v|oddHeader|definedName)\b([^>]*)>([^<]*)</",
+                                                    archive.read(name).decode("utf-8", "replace")):
+                if text != text.strip():
+                    marked.setdefault(tag, []).append('xml:space="preserve"' in attributes)
+    assert {tag: all(found) for tag, found in marked.items()} == dict.fromkeys(
+        ("t", "f", "oddHeader", "definedName"), True)
+    assert len(marked["t"]) == 5
+    assert diff_models(model, export_model(tmp_path / "again.xlsx"), ignore_cached=True) == []
+
+
+# ---------------------------------------------------------------------------
+# Files as Excel and Git want them
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("suffix, content_type", [
+    (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
+    (".xltx", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"),
+    (".xlsm", "application/vnd.ms-excel.sheet.macroEnabled.main+xml"),
+    (".xltm", "application/vnd.ms-excel.template.macroEnabled.main+xml"),
+    (".XLTX", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"),
+])
+def test_the_content_type_is_that_of_the_extension(tmp_path, suffix, content_type):
+    """Templates were restored with the type of a workbook, and a workbook
+    without macros imported as .xlsm with that of an .xlsx: Excel refuses to
+    open a file whose type is not that of its extension."""
+    path = import_model(export_model(BASIC), tmp_path / f"book{suffix}")
+    with zipfile.ZipFile(path) as archive:
+        types = archive.read("[Content_Types].xml").decode()
+    override = next(tag for tag in re.findall(r"<Override[^>]*>", types) if '"/xl/workbook.xml"' in tag)
+    assert f'"{content_type}"' in override
+    assert diff_models(export_model(BASIC), {**export_model(path), "workbook": {
+        k: v for k, v in export_model(path)["workbook"].items() if k != "macroEnabled"}}) == []
+
+
+def test_macros_need_a_file_for_macros(tmp_path):
+    export_xlsx(EXAMPLES_DIR / "11-macro-sheet.xlsm", tmp_path / "out")
+    result = CliRunner().invoke(main, ["import", str(tmp_path / "out"), str(tmp_path / "book.xlsx")])
+    assert result.exit_code == 1 and "import it as .xlsm" in result.output
+    assert not (tmp_path / "book.xlsx").exists()
+
+
+def test_git_keeps_line_ends(tmp_path):
+    """Git on Windows converted the line ends of an export: `verify` found
+    every file modified, and parts kept byte for byte changed."""
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
+    import subprocess
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.autocrlf=true",
+                        "-c", "core.safecrlf=false", *args], cwd=tmp_path, check=True, capture_output=True)
+    for name in ("06-workbook-features.xlsx", "11-macro-sheet.xlsm"):
+        export_xlsx(EXAMPLES_DIR / name, tmp_path / Path(name).stem)
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-q", "-m", "exports")
+    for name in ("06-workbook-features", "11-macro-sheet"):
+        shutil.rmtree(tmp_path / name)
+    git("checkout", "--", ".")
+    for name in ("06-workbook-features", "11-macro-sheet"):
+        assert verify_dir(tmp_path / name)["ok"]
+
+
+def test_converted_line_ends_are_named(tmp_path):
+    export_xlsx(BASIC, tmp_path / "out")
+    path = tmp_path / "out" / "data" / "workbook.json"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    result = CliRunner().invoke(main, ["verify", str(tmp_path / "out")])
+    assert result.exit_code == 1
+    assert "MODIFIED  data/workbook.json (line ends only)" in result.output and ".gitattributes" in result.output
+
+
+def test_gitattributes_of_the_user_stay(tmp_path):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / ".gitattributes").write_text("mine\n")
+    export_xlsx(BASIC, tmp_path / "out", force=True)
+    export_xlsx(BASIC, tmp_path / "out")
+    assert (tmp_path / "out" / ".gitattributes").read_text() == "mine\n"
+
+
+# ---------------------------------------------------------------------------
+# What the pages look like (found by rendering files and their restored
+# copies in LibreOffice, and by reading both with another library)
+# ---------------------------------------------------------------------------
+
+def _edit(path, part, change):
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts[part] = change(parts[part].decode()).encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+
+def _part(path, part):
+    with zipfile.ZipFile(path) as archive:
+        return archive.read(part).decode()
+
+
+SHEET = "xl/worksheets/sheet1.xml"
+
+
+def _tags(xml, name):
+    return [dict(re.findall(r'([\w:]+)="([^"]*)"', tag)) for tag in re.findall(rf"<{name}\b[^>]*>", xml)]
+
+
+@pytest.fixture
+def lines_book(tmp_path):
+    """Rows and columns as Excel writes them: heights and widths of its own,
+    formats, and cells with the default format over those of a column."""
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    wb.active["A1"], wb.active["B1"], wb.active["A5"] = "a", "b", 5
+    wb.active["B1"].font = Font(bold=True)
+    path = tmp_path / "lines.xlsx"
+    wb.save(path)
+    _edit(path, SHEET, lambda xml: re.sub(r"<sheetData>.*</sheetData>", (
+        '<cols><col min="1" max="1" width="9.5" style="1"/><col min="2" max="2" style="1"/>'
+        '<col min="3" max="3" width="20" customWidth="1"/></cols><sheetData>'
+        '<row r="1" ht="18.75"><c r="A1" s="1" t="inlineStr"><is><t>a</t></is></c><c r="B1"/></row>'
+        '<row r="2" ht="30" customHeight="1"><c r="A2" t="n"><v>2</v></c></row>'
+        '<row r="3" s="0" customFormat="1" thickTop="1"/><row r="4" thickBot="1" ht="15.75"/></sheetData>'), xml,
+        flags=re.S))
+    return path
+
+
+def test_rows_and_columns_as_excel_wrote_them(lines_book, tmp_path):
+    """Every row with a height came back with one set by hand (Excel then no
+    longer adapts it to the text), columns without a width got 13, and cells
+    and rows with the default format took on that of their column."""
+    model = export_model(lines_book)
+    sheet = model["sheets"][0]
+    assert sheet["dimensions"] == {
+        "columns": {"A": {"width": 9.5, "autoWidth": True, "s": 1}, "B": {"s": 1}, "C": {"width": 20.0}},
+        "rows": {"1": {"height": 18.75, "autoHeight": True}, "2": {"height": 30.0}, "3": {"thickTop": True, "s": 0},
+                 "4": {"height": 15.75, "autoHeight": True, "thickBot": True}}}
+    assert sheet["cells"]["B1"] == {"s": 0}
+    import_model(model, tmp_path / "again.xlsx")
+    xml = _part(tmp_path / "again.xlsx", SHEET)
+    a, b, c = _tags(xml, "col")
+    assert "customWidth" not in a and "width" not in b and c["customWidth"] == "1"
+    rows = {row["r"]: row for row in _tags(xml, "row")}
+    assert ["customHeight" in rows[r] for r in "1234"] == [False, True, False, False]
+    assert rows["3"]["customFormat"] == "1" and rows["3"]["thickTop"] == "1" and rows["4"]["thickBot"] == "1"
+    cells = {cell["r"]: cell for cell in _tags(xml, "c")}
+    assert cells["B1"]["s"] == "0" and cells["A2"]["s"] == "0"
+    assert diff_models(model, export_model(tmp_path / "again.xlsx"), ignore_cached=True) == []
+
+
+def test_a_height_changed_later_is_set_by_hand(lines_book, tmp_path):
+    """The automatic height is the one read: other programs in the same
+    process that change it still get theirs."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(lines_book)
+    wb.active.row_dimensions[1].height = 50
+    wb.save(tmp_path / "changed.xlsx")
+    assert _tags(_part(tmp_path / "changed.xlsx", SHEET), "row")[0]["customHeight"] == "1"
+
+
+def test_formats_of_a_cell_are_marked_as_its_own(tmp_path):
+    """Without applyFont="1"... a cell's font is that of its named style:
+    changing the style in Excel changed the cell too. And a style that is a
+    number format only (Percent) became one of everything."""
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"], ws["A2"] = 0.5, 1
+    ws["A1"].style = "Percent"
+    ws["A2"].font = Font(bold=True)
+    path = tmp_path / "book.xlsx"
+    wb.save(path)
+    parts = '<xf numFmtId="9" fontId="0" fillId="0" borderId="0" applyFont="0" applyFill="0" applyBorder="0" ' \
+            'applyAlignment="0" applyProtection="0"/>'
+    _edit(path, "xl/styles.xml", lambda xml: re.sub(r'<xf numFmtId="9"[^>]*/>', parts, xml, count=1))
+    model = export_model(path)
+    percent = next(style for style in model["styles"]["namedStyles"] if style["name"] == "Percent")
+    assert percent["excludes"] == ["font", "fill", "border", "alignment", "protection"]
+    import_model(model, tmp_path / "again.xlsx")
+    xml = _part(tmp_path / "again.xlsx", "xl/styles.xml")
+    named = _tags(re.search(r"<cellStyleXfs.*?</cellStyleXfs>", xml).group(0), "xf")
+    assert named[-1]["applyFont"] == "0" and named[-1]["applyProtection"] == "0"
+    index = int(next(cell["s"] for cell in _tags(_part(tmp_path / "again.xlsx", SHEET), "c") if cell["r"] == "A2"))
+    bold = _tags(re.search(r"<cellXfs.*?</cellXfs>", xml).group(0), "xf")[index]
+    assert bold["applyFont"] == "1" and "applyFill" not in bold and "applyNumberFormat" not in bold
+    assert roundtrip_diff(model) == []
+
+
+def test_an_empty_formula_of_a_rule_stays_empty(tmp_path):
+    """<formula/> became the formula "None", and the rule no longer held."""
+    from openpyxl.formatting.rule import FormulaRule
+
+    wb = Workbook()
+    wb.active.conditional_formatting.add("A1", FormulaRule(formula=["$C$1=5"], font=None))
+    path = tmp_path / "book.xlsx"
+    wb.save(path)
+    _edit(path, SHEET, lambda xml: xml.replace("<formula>", "<formula></formula><formula>"))
+    model = export_model(path)
+    assert model["sheets"][0]["conditionalFormatting"][0]["rules"][0]["formula"] == ["", "$C$1=5"]
+    import_model(model, tmp_path / "again.xlsx")
+    assert "None" not in _part(tmp_path / "again.xlsx", SHEET)
+
+
+@pytest.fixture
+def results_book(tmp_path):
+    """Formulas with last results of every type, saved by Excel."""
+    wb = Workbook()
+    ws = wb.active
+    kinds = {"A1": ("", "4.5"), "A2": (' t="str"', " a"), "A3": (' t="b"', "1"), "A4": (' t="e"', "#N/A"),
+             "A5": ("", "46000")}
+    for coord in kinds:
+        ws[coord] = "=B1"
+    ws["A5"].number_format = "yyyy-mm-dd"
+    ws["B1"] = 1
+    path = tmp_path / "results.xlsx"
+    wb.save(path)
+
+    def change(xml):
+        for coord, (kind, value) in kinds.items():
+            xml = re.sub(rf'(<c r="{coord}"[^>]*)>(<f>B1</f>)<v ?/>', rf"\1{kind}>\2<v>{value}</v>", xml)
+        return xml
+    _edit(path, SHEET, change)
+    _edit(path, "docProps/app.xml", lambda xml: re.sub(r"(<Application>)[^<]*(.*<AppVersion>)[^<]*",
+                                                       r"\1Microsoft Excel\g<2>12.0000", xml))
+    return path
+
+
+def _results(path):
+    return re.findall(r'<c r="A(\d)"[^>]*?(?: t="(\w+)")?><f>B1</f><v[^>]*>([^<]*)</v>', _part(path, SHEET))
+
+
+def test_results_of_formulas_come_back(results_book, tmp_path):
+    """LibreOffice showed 0 for every formula of a restored workbook, and
+    programs that do not calculate (pandas) nothing."""
+    export_xlsx(results_book, tmp_path / "out")
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    assert _results(tmp_path / "again.xlsx") == [
+        ("1", "", "4.5"), ("2", "str", " a"), ("3", "b", "1"), ("4", "e", "#N/A"), ("5", "", "46000")]
+    app = _part(tmp_path / "again.xlsx", "docProps/app.xml")
+    assert "<Application>Microsoft Excel</Application>" in app and "<AppVersion>12.0000</AppVersion>" in app
+    assert 'fullCalcOnLoad="1"' in _part(tmp_path / "again.xlsx", "xl/workbook.xml")
+
+
+@pytest.mark.parametrize("edited", ["data/sheets/Sheet.json", "data/workbook.json"])
+def test_results_of_an_edited_export_are_not_written(results_book, tmp_path, edited):
+    """They may no longer be right. The file then does not say it is of Excel,
+    so that LibreOffice calculates it."""
+    export_xlsx(results_book, tmp_path / "out")
+    path = tmp_path / "out" / edited
+    path.write_text(path.read_text(encoding="utf-8").replace("}", " }", 1), encoding="utf-8")
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    assert _results(tmp_path / "again.xlsx") == []
+    assert "<Application>xlsx2txt</Application>" in _part(tmp_path / "again.xlsx", "docProps/app.xml")

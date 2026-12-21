@@ -1,0 +1,5 @@
+# Written by xlsx2txt: Git must not convert the line ends of these files.
+/manifest.json -text
+/data/** -text
+/vba/** -text
+/_verify/** -text

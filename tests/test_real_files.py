@@ -30,7 +30,7 @@ def _rewrite(path, changes):
 
 
 def _roundtrip(model, tmp_path):
-    restored = tmp_path / "restored.xlsx"
+    restored = tmp_path / f"restored{'.xlsm' if model['workbook'].get('macroEnabled') else '.xlsx'}"
     import_model(model, restored)
     return restored, export_model(restored)
 

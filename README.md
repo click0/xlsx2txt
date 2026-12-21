@@ -137,6 +137,7 @@ print(diff_models(load_model("report.xlsx"), load_model("report_new.xlsx")))
 
 ```
 report/
+├── .gitattributes          # Keeps Git from converting line ends
 ├── manifest.json           # Format version, source file, warnings
 ├── data/
 │   ├── workbook.json       # Properties, sheet order, defined names, epoch, options, windows, comment authors
@@ -190,7 +191,10 @@ style), `link` hyperlink, `comment` comment (`text`, `author` and, for formatted
 text, `runs` as in rich text values; if `text` is edited so that it no longer
 matches the runs, the plain text is imported; `shape` is the comment's box as
 Excel stores it, a VML shape, left out when it is the box openpyxl writes). For formula cells `v` is the last
-value calculated by Excel; it is informational and ignored on import.
+value calculated by Excel (written back only when the export was not edited).
+In an empty cell `s` is 0 when it has the default format over that of its row or
+column. In `dimensions`, `autoHeight` and `autoWidth` mark sizes that Excel set
+itself.
 
 Shapes are listed in the sheet file under `shapes`: `name` and `text` are a
 preview for diffs, `xml` is the shape as Excel stores it and is what import
@@ -260,8 +264,9 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   shapes, embedded data and pictures; then features openpyxl does not know are lost.
 - The drawing order of shapes relative to pictures and charts is kept; pictures
   and charts among themselves are restored charts first.
-- Formula results are not recalculated; Excel recalculates them when the
-  restored file is opened.
+- Formulas are not calculated. The last results are written back when the
+  export was not edited, else left out; Excel calculates all formulas when
+  the restored file is opened, and so does LibreOffice when there are none.
 - Strict Open XML workbooks are restored as standard (transitional) ones.
 - Some files openpyxl alone cannot open are read anyway: pivot tables with
   grouped items or consolidated page fields, empty fills and conditional

@@ -113,7 +113,10 @@ def verify(input_dir, against, no_roundtrip):
 
     checks = report["checksums"]
     for rel in checks["modified"]:
-        click.echo(f"MODIFIED  {rel}")
+        click.echo(f"MODIFIED  {rel}" + (" (line ends only)" if rel in checks["lineEnds"] else ""))
+    if checks["lineEnds"]:
+        click.echo("Line ends were converted, as Git does on Windows: a .gitattributes with \"* -text\" in the "
+                   "directory prevents it (export writes one); export again or check the files out again", err=True)
     for rel in checks["missing"]:
         click.echo(f"MISSING   {rel}")
     for rel in checks["extra"]:

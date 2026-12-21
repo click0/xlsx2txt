@@ -24,7 +24,8 @@ from openpyxl.cell.cell import MergedCell
 from openpyxl.comments import Comment
 from openpyxl.formatting.rule import ColorScale, DataBar, IconSet, Rule
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
-from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900
+from openpyxl.cell.cell import ERROR_CODES
+from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900, to_excel
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.packaging.relationship import Relationship
 from openpyxl.workbook.defined_name import DefinedName
@@ -46,7 +47,8 @@ from openpyxl.xml.functions import fromstring
 from xlsx2txt.openpyxl_fixes import check_openpyxl
 from xlsx2txt.drawings import build_image, chart_from_json
 from xlsx2txt.extensions import cf_key
-from xlsx2txt.package import patch_package, ribbon_relationships
+from xlsx2txt.exporter import formatted_lines
+from xlsx2txt.package import MACRO_SHEETS, patch_package, ribbon_relationships
 from xlsx2txt import phonetic
 from xlsx2txt.pivots import PivotBuilder
 from xlsx2txt.styles import (
@@ -61,7 +63,7 @@ from xlsx2txt.styles import (
     renumber_dxfs,
     table_styles_from_json,
 )
-from xlsx2txt.xmlfrag import carriage_returns_kept, escape_text, local_name
+from xlsx2txt.xmlfrag import carriage_returns_kept, escape_text, local_name, space_attribute
 
 EXTERNAL_LINK_PATH = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
 
@@ -176,8 +178,9 @@ def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -
 def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
     for letter, data in dims.get("columns", {}).items():
         dim = ws.column_dimensions[letter]
-        if "width" in data:
-            dim.width = data["width"]
+        dim.width = data.get("width", 0)  # (0 is not written: a column without a width)
+        if data.get("autoWidth"):
+            dim.auto_width = dim.width
         dim.hidden = data.get("hidden", False)
         dim.outline_level = data.get("outlineLevel", 0)
         dim.collapsed = data.get("collapsed", False)
@@ -192,6 +195,10 @@ def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
         dim = ws.row_dimensions[int(number)]
         if "height" in data:
             dim.height = data["height"]
+            if data.get("autoHeight"):
+                dim.auto_height = dim.height
+        dim.thickTop, dim.thickBot = data.get("thickTop"), data.get("thickBot")
+        dim.default_format = data.get("s") == 0
         dim.hidden = data.get("hidden", False)
         dim.outline_level = data.get("outlineLevel", 0)
         dim.collapsed = data.get("collapsed", False)
@@ -250,8 +257,15 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     _set_attrs(ws.sheet_format, sheet.get("format", {}))
     _import_dimensions(ws, sheet.get("dimensions", {}), applier)
 
+    formatted = formatted_lines(sheet.get("dimensions", {}))
+    ws.default_format_cells = set()  # written with s="0": see openpyxl_fixes
     for coord, record in sheet.get("cells", {}).items():
         try:
+            if not record.get("s"):
+                column, row = coordinate_from_string(coord)
+                place = (row, column_index_from_string(column))
+                if "s" in record or formatted(*place):
+                    ws.default_format_cells.add(place)
             _write_cell(ws, coord, record, applier)
         except _BAD_VALUES as error:  # (not _located: a context manager per cell is slow)
             raise ModelError(f"{coord}: {_explain(error)}") from error
@@ -516,7 +530,7 @@ def _header_footer(sheet: dict[str, Any]) -> list[str]:
     if not data:
         return []
     flags = "".join(f' {name}="{int(data[name])}"' for name in _HEADER_FOOTER_FLAGS if name in data)
-    parts = "".join(f"<{name}>{escape_text(data[name])}</{name}>" for name in
+    parts = "".join(f"<{name}{space_attribute(data[name])}>{escape_text(data[name])}</{name}>" for name in
                     ("oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter")
                     if name in data)
     return [f'<headerFooter xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"{flags}>{parts}'
@@ -580,19 +594,58 @@ def _exact_numbers():
             module.safe_string = original
 
 
-def import_model(model: dict[str, Any], output: str | Path) -> Path:
+def _formula_result(record: dict[str, Any], epoch) -> tuple[str | None, str] | None:
+    """The type and text of the last result of a formula, as in a file."""
+    if record.get("t") != "f" or record.get("v") is None:
+        return None
+    value = decode_value(record["v"], record.get("vt", "n"))
+    if isinstance(value, bool):
+        return "b", str(int(value))
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time, datetime.timedelta)):
+        value = to_excel(value, epoch)
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        return None, str(int(value)) if abs(value) < 1e15 and value == int(value) else repr(value)
+    text = str(value)
+    return ("e" if text in ERROR_CODES else "str"), text
+
+
+def _add_results(wb: Workbook, model: dict[str, Any]) -> bool:
+    """Set the last results of formulas to be written (by openpyxl_fixes);
+    whether there are any, or no formulas at all."""
+    formulas = found = 0
+    for sheet in model["sheets"]:
+        results = {}
+        for coord, record in sheet.get("cells", {}).items():
+            if record.get("t") == "f":
+                formulas += 1
+                result = _formula_result(record, wb.epoch)
+                if result is not None:
+                    column, row = coordinate_from_string(coord)
+                    results[row, column_index_from_string(column)] = result
+        found += len(results)
+        wb[sheet["name"]].formula_results = results
+    return bool(found) or not formulas
+
+
+def import_model(model: dict[str, Any], output: str | Path, results: bool = False) -> Path:
     """Build a workbook from a model and save it to ``output``.
 
     A model with a value that cannot be written raises a ``ValueError``; an
     existing ``output`` is replaced only once the workbook is complete.
+
+    ``results``: also write the last results of formulas the model has. Only
+    for a model that was not edited since it was exported: Excel calculates
+    all formulas when it opens the file, other programs show what is there.
     """
     check_openpyxl()
     output = Path(output)
     with tempfile.TemporaryDirectory() as tmp:
-        built = Path(tmp) / f"workbook{output.suffix}"
+        built = Path(tmp) / f"workbook{output.suffix.lower()}"
         try:
             with carriage_returns_kept():
-                _write_workbook(model, built)
+                _write_workbook(model, built, results)
             _check_xml(built, model)
         except ValueError:
             raise
@@ -624,9 +677,23 @@ def _check_xml(path: Path, model: dict[str, Any]) -> None:
                 raise ModelError(f"The XML kept in the model makes {name} invalid: {error}") from error
 
 
-def _write_workbook(model: dict[str, Any], output: Path) -> None:
+def has_macros(model: dict[str, Any]) -> bool:
+    return bool(model.get("vba")) or any(sheet.get("type") in MACRO_SHEETS for sheet in model["sheets"])
+
+
+def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
+    # Excel opens a file only if its content type is that of its extension.
+    macro_enabled = {".xlsx": False, ".xltx": False, ".xlsm": True, ".xltm": True}.get(
+        output.suffix, bool(model["workbook"].get("macroEnabled")))
+    if has_macros(model) and not macro_enabled and output.suffix:
+        raise ValueError(f"The workbook has macros, and Excel does not open a {output.suffix} file with macros: "
+                         "import it as .xlsm (or .xltm)")
     with _exact_numbers():
         wb = build_workbook(model)
+        wb.template = output.suffix in (".xltx", ".xltm")
+        properties = dict(model["workbook"].get("extendedProperties") or {})
+        if not (results and _add_results(wb, model)):
+            properties.pop("application", None)  # so that programs other than Excel calculate too
         # The font of each sheet's phonetic guides (see _phonetic_elements).
         phonetic_fonts = {s["name"]: wb._fonts.add(font_from_json(s["phoneticFont"]))
                           for s in model["sheets"] if s.get("phoneticFont")}
@@ -704,9 +771,9 @@ def _write_workbook(model: dict[str, Any], output: Path) -> None:
                            if name not in model["workbook"].get("properties", {})],
         rich_data_files=model.get("richData") or {},
         sheet_kinds={s["name"]: s["type"] for s in model["sheets"] if s.get("type")},
-        macro_enabled_workbook=bool(model["workbook"].get("macroEnabled")),
+        macro_enabled_workbook=macro_enabled,
         root_relationships=ribbon_relationships((model.get("vba") or {}).get("_rels/.rels")),
-        extended_properties=model["workbook"].get("extendedProperties"),
+        extended_properties=properties,
         cell_phonetics=cell_phonetics,
         table_extensions=_table_extensions(model),
     )

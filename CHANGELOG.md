@@ -6,6 +6,41 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- Restored workbooks showed 0 for every formula in LibreOffice, and nothing
+  in programs that do not calculate (pandas): the last results of formulas
+  were exported but not written back, while openpyxl's name for itself
+  ("Microsoft Excel Compatible") made LibreOffice expect them. `import` now
+  writes them when the export was not edited (by its checksums); else the
+  file says it is of `xlsx2txt`, and LibreOffice calculates. Excel
+  calculates either way.
+- Every row with a height came back with one set by hand, so Excel no longer
+  adapted it to the text: 210 of 2246 test files. Such heights and column
+  widths are now marked `autoHeight` and `autoWidth`; columns without a
+  width no longer get 13; `thickTop` and `thickBot` of rows are kept.
+- An empty cell or a row with the default format in a formatted column took
+  on the column's format; it is now exported (`"s": 0`).
+- Text of nothing but spaces or line breaks was dropped by Excel: "Red
+  Green" with a space of its own between two formatted words became
+  "RedGreen" (46 test files). Spaces at the ends of formulas, headers, names
+  and threaded comments are kept too.
+- Charts looked different in LibreOffice (data labels and tick marks that
+  were not there), which goes by the version of Excel that saved the file:
+  it is now kept (`application` and `appVersion` in `extendedProperties`).
+- Cells lost the marks of what is their own format and not their style's
+  (`applyFont`...): changing a style in Excel could change them, and
+  LibreOffice drew borders of pivot tables differently. Named styles keep
+  what they do not include (`excludes`: Percent is a number format only).
+- An empty formula of a conditional format became the formula "None".
+- Templates (`.xltx`, `.xltm`) were restored with the type of a workbook, and
+  a workbook without macros as `.xlsm` with that of an `.xlsx`: Excel does
+  not open such files. Importing a workbook with macros as `.xlsx` is now an
+  error that says to use `.xlsm`.
+- Git on Windows converted the line ends of an export: `verify` found every
+  file modified, and parts kept byte for byte changed. `export` now writes a
+  `.gitattributes` that prevents it (unless there is one), and `verify` says
+  when only line ends differ.
+
 ## [0.9.10] - 2026-12-21
 
 ### Changed
