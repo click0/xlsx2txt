@@ -21,3 +21,17 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Test
         run: pytest -q --cov=xlsx2txt --cov-report=term-missing
+
+  # openpyxl switches to lxml and defusedxml when they are installed, as they
+  # often are; xlsx2txt loads it without lxml. Check that nothing changes.
+  test-with-lxml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e ".[dev]" lxml defusedxml
+      - name: Test
+        run: pytest -q

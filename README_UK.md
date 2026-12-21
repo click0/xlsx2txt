@@ -69,7 +69,7 @@
 
 ```bash
 # останній реліз (підставте потрібну версію)
-pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.8/xlsx2txt-0.9.8-py3-none-any.whl
+pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.9/xlsx2txt-0.9.9-py3-none-any.whl
 
 # або поточна гілка main
 pip install git+https://github.com/click0/xlsx2txt.git
@@ -77,6 +77,12 @@ pip install git+https://github.com/click0/xlsx2txt.git
 # з витягуванням коду VBA
 pip install "xlsx2txt[vba] @ git+https://github.com/click0/xlsx2txt.git"
 ```
+
+У Python імпортуйте `xlsx2txt` раніше за `openpyxl`: він завантажує
+openpyxl без lxml (який openpyxl використовує, коли той встановлений, і
+який xlsx2txt не підтримує). Якщо openpyxl уже імпортовано з lxml, експорт
+та імпорт зупиняються з помилкою; тоді задайте в оточенні
+`OPENPYXL_LXML=False`.
 
 ## Швидкий старт
 

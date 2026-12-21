@@ -16,6 +16,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+import xlsx2txt  # noqa: F401  (first: it loads openpyxl without lxml and applies its fixes)
 from openpyxl import Workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont

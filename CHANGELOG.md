@@ -24,6 +24,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   sorted (`M7 J7 D7` as `D7 J7 M7`): openpyxl keeps them in a set. Their
   order is now kept in the export and written back. Example 02 has a data
   validation over ranges out of order; found on 13 test files.
+- With lxml installed (as it often is, e.g. with pandas), openpyxl reads
+  and writes through it, and xlsx2txt lost parts of workbooks: comment
+  boxes and formatting, sheet elements, pictures as stored, chart sheet
+  settings, the last results of formulas and more (22 tests failed).
+  xlsx2txt now loads openpyxl without lxml; if openpyxl was imported with
+  it before xlsx2txt, export and import stop with an error saying what to
+  do. CI also runs the tests with lxml and defusedxml installed.
 
 ## [0.9.9] - 2026-12-21
 

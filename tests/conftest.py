@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+import xlsx2txt  # noqa: F401  (first: it loads openpyxl without lxml, as the tests expect)
+
 from tests.create_fixtures import main as create_fixtures
 from tests.rich_workbook import build_rich_workbook
 
