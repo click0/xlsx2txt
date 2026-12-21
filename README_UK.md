@@ -69,7 +69,7 @@
 
 ```bash
 # останній реліз (підставте потрібну версію)
-pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.9/xlsx2txt-0.9.9-py3-none-any.whl
+pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.10/xlsx2txt-0.9.10-py3-none-any.whl
 
 # або поточна гілка main
 pip install git+https://github.com/click0/xlsx2txt.git

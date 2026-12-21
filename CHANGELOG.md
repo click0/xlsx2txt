@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-21
+
 ### Changed
 - Numbers in restored files are written in the shortest text that gives
   them back (a column width of 9.567768 was written 9.567767999999999,
@@ -768,7 +770,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.9...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.10...HEAD
+[0.9.10]: https://github.com/click0/xlsx2txt/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/click0/xlsx2txt/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/click0/xlsx2txt/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/click0/xlsx2txt/compare/v0.9.6...v0.9.7

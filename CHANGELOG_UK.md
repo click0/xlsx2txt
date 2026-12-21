@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-21
+
 ### Змінено
 - Числа у відновлених файлах записуються найкоротшим текстом, що дає те
   саме число (ширина стовпця 9.567768 записувалась як
@@ -809,7 +811,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.9...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.10...HEAD
+[0.9.10]: https://github.com/click0/xlsx2txt/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/click0/xlsx2txt/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/click0/xlsx2txt/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/click0/xlsx2txt/compare/v0.9.6...v0.9.7
