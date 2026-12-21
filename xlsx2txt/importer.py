@@ -529,8 +529,9 @@ def _phonetic_elements(fragments: list[str], font_id: int | None) -> list[str]:
 @contextmanager
 def _exact_numbers():
     """openpyxl writes numbers with 16 significant digits ("%.16g"), so a
-    value Excel stored with 17 (0.020833333333333332) would change slightly;
-    such values are written in full while saving."""
+    value Excel stored with 17 (0.020833333333333332) would change slightly,
+    and others got needless digits (9.567768 as 9.567767999999999); numbers
+    are written in the shortest text that gives them back while saving."""
     from openpyxl.compat import strings
 
     original = strings.safe_string
@@ -538,9 +539,10 @@ def _exact_numbers():
     def safe_string(value):
         text = original(value)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and text \
-                and not (isinstance(value, float) and (math.isnan(value) or math.isinf(value))) \
-                and float(text) != value:
-            text = repr(value)
+                and not (isinstance(value, float) and (math.isnan(value) or math.isinf(value))):
+            shortest = repr(value)  # the shortest text giving the number back
+            if float(text) != value or len(shortest) < len(text):
+                text = shortest
         return text
 
     modules = [m for name, m in list(sys.modules.items())
