@@ -6,16 +6,19 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-21
+
 ### Added
 - Fuzz tests (`tests/test_fuzz.py`, with Hypothesis): random workbooks
-  (values of every kind, rich text, styles, merged cells, comments, tables,
-  charts, pictures, conditional formatting, print settings, outlines,
-  hidden sheets and more) must come back unchanged through export, the
-  directory and import, with no XML element or attribute vanishing; broken copies of the examples (values
-  and attributes changed or removed, elements dropped or doubled, parts
-  missing or cut short) must either fail to export with an error or export
-  to a model that imports again. `XLSX2TXT_FUZZ_EXAMPLES` sets how many
-  examples to try; the `fuzz` workflow runs 2000 every week and on demand.
+  (values of every kind, rich text, styles, merged cells, comments,
+  tables, charts, pictures, conditional formatting, print settings,
+  outlines, hidden sheets and more) must come back unchanged through
+  export, the directory and import, with no XML element or attribute
+  vanishing; broken copies of the examples (values and attributes changed
+  or removed, elements dropped or doubled, parts missing or cut short)
+  must either fail to export with an error or export to a model that
+  imports again. `XLSX2TXT_FUZZ_EXAMPLES` sets how many examples to try;
+  the `fuzz` workflow runs 2000 every week and on demand.
 
 ### Changed
 - Exporting is about four times faster on large sheets: the last results
@@ -705,7 +708,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.8...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.9...HEAD
+[0.9.9]: https://github.com/click0/xlsx2txt/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/click0/xlsx2txt/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/click0/xlsx2txt/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/click0/xlsx2txt/compare/v0.9.5...v0.9.6
