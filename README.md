@@ -69,7 +69,7 @@ Install it from GitHub:
 
 ```bash
 # latest release (replace the version with the one you need)
-pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.10/xlsx2txt-0.9.10-py3-none-any.whl
+pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.11/xlsx2txt-0.9.11-py3-none-any.whl
 
 # or the current main branch
 pip install git+https://github.com/click0/xlsx2txt.git

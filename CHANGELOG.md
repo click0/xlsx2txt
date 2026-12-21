@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-21
+
 ### Fixed
 - Restored workbooks showed 0 for every formula in LibreOffice, and nothing
   in programs that do not calculate (pandas): the last results of formulas
@@ -805,7 +807,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.10...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.11...HEAD
+[0.9.11]: https://github.com/click0/xlsx2txt/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/click0/xlsx2txt/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/click0/xlsx2txt/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/click0/xlsx2txt/compare/v0.9.7...v0.9.8
