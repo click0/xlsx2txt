@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-21
+
 ### Виправлено
 - Відновлені книги показували в LibreOffice 0 замість кожної формули, а в
   програмах, які не рахують (pandas), — нічого: останні результати формул
@@ -847,7 +849,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.10...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.11...HEAD
+[0.9.11]: https://github.com/click0/xlsx2txt/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/click0/xlsx2txt/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/click0/xlsx2txt/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/click0/xlsx2txt/compare/v0.9.7...v0.9.8
