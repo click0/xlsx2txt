@@ -28,9 +28,12 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   and writes through it, and xlsx2txt lost parts of workbooks: comment
   boxes and formatting, sheet elements, pictures as stored, chart sheet
   settings, the last results of formulas and more (22 tests failed).
-  xlsx2txt now loads openpyxl without lxml; if openpyxl was imported with
-  it before xlsx2txt, export and import stop with an error saying what to
-  do. CI also runs the tests with lxml and defusedxml installed.
+  The same file also exported differently (`<x/>` or `<x />` in the model)
+  depending on whether lxml was installed. xlsx2txt now loads openpyxl
+  without lxml, and switches an openpyxl already imported with it to
+  ElementTree, so exports are the same either way. CI also runs the tests
+  with lxml and defusedxml installed, with openpyxl imported before
+  xlsx2txt or after.
 
 ## [0.9.9] - 2026-12-21
 

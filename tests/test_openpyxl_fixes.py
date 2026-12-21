@@ -625,8 +625,8 @@ def test_order_of_ranges_is_kept(tmp_path):
 def test_openpyxl_is_loaded_without_lxml(tmp_path, monkeypatch):
     """openpyxl switches to lxml when it is installed, and xlsx2txt (which
     patches what ElementTree reads and writes) lost parts of workbooks.
-    xlsx2txt loads openpyxl without it, and refuses to run when openpyxl
-    was already imported with lxml."""
+    xlsx2txt loads openpyxl without it, leaving the environment as it was;
+    export and import refuse to run if openpyxl were still set to use it."""
     import os
     import subprocess
     import sys
@@ -644,5 +644,27 @@ def test_openpyxl_is_loaded_without_lxml(tmp_path, monkeypatch):
         k: v for k, v in os.environ.items() if k != "OPENPYXL_LXML"})
     assert result.stdout.split() == ["True", "True", "False", "None"], result.stderr
     monkeypatch.setattr(xml, "LXML", True)
-    with pytest.raises(RuntimeError, match="import xlsx2txt first"):
+    with pytest.raises(RuntimeError, match="lxml"):
         export_model(_workbook(tmp_path))
+
+
+def test_openpyxl_imported_with_lxml_is_switched(tmp_path):
+    """When openpyxl was imported with lxml before xlsx2txt, xlsx2txt
+    switches it to ElementTree: the export is the same as without lxml."""
+    import json
+    import subprocess
+    import sys
+
+    pytest.importorskip("lxml")
+    example = Path(__file__).resolve().parent.parent / "examples" / "09-extensions.xlsx"
+    code = ("import json, sys, openpyxl.xml; assert openpyxl.xml.LXML; import xlsx2txt; "
+            "from xlsx2txt.importer import import_model; model = xlsx2txt.export_model(sys.argv[1]); "
+            "import_model(model, sys.argv[2]); print(openpyxl.xml.LXML); print(json.dumps(model['sheets']))")
+    again = tmp_path / "again.xlsx"
+    result = subprocess.run([sys.executable, "-c", code, str(example), str(again)], capture_output=True, text=True,
+                            env={k: v for k, v in __import__("os").environ.items() if k != "OPENPYXL_LXML"})
+    assert result.returncode == 0, result.stderr
+    switched, sheets = result.stdout.split("\n", 1)
+    assert switched == "False"
+    assert json.loads(sheets) == json.loads(json.dumps(export_model(example)["sheets"]))
+    assert roundtrip_diff(export_model(again)) == []

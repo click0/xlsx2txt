@@ -78,11 +78,10 @@ pip install git+https://github.com/click0/xlsx2txt.git
 pip install "xlsx2txt[vba] @ git+https://github.com/click0/xlsx2txt.git"
 ```
 
-У Python імпортуйте `xlsx2txt` раніше за `openpyxl`: він завантажує
-openpyxl без lxml (який openpyxl використовує, коли той встановлений, і
-який xlsx2txt не підтримує). Якщо openpyxl уже імпортовано з lxml, експорт
-та імпорт зупиняються з помилкою; тоді задайте в оточенні
-`OPENPYXL_LXML=False`.
+openpyxl читає й пише через lxml, коли той встановлений; xlsx2txt потрібен
+ElementTree зі стандартної бібліотеки, тож імпорт `xlsx2txt` завантажує
+openpyxl без lxml або перемикає на ElementTree openpyxl, уже імпортований
+з ним, — для всієї програми. Експорт однаковий в обох випадках.
 
 ## Швидкий старт
 
