@@ -19,7 +19,7 @@ import html
 import re
 from typing import Any
 
-from xlsx2txt.xmlfrag import self_contained, split_children
+from xlsx2txt.xmlfrag import escape_attribute, self_contained, split_children
 
 X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
 CF_EXT_URI = "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"
@@ -126,7 +126,7 @@ def _link_rules(sheet_xml: str, ids: dict[str, str]) -> str:
                 return rule_match.group(0)
             # The rule's extLst is its last child.
             link = (f'<{prefix}extLst><{prefix}ext uri="{CF_EXT_URI}" xmlns:x14="{X14_NS}">'
-                    f"<x14:id>{html.escape(ext_id)}</x14:id></{prefix}ext></{prefix}extLst>")
+                    f"<x14:id>{escape_attribute(ext_id)}</x14:id></{prefix}ext></{prefix}extLst>")
             return f"<{prefix}cfRule{attrs}>{inner or ''}{link}</{prefix}cfRule>"
         body = _CF_RULE.sub(rule, match.group(2))
         return match.group(0)[:match.start(2) - match.start()] + body + match.group(0)[match.end(2) - match.start():]

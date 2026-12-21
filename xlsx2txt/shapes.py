@@ -23,7 +23,7 @@ from typing import Any, Callable
 from xml.etree import ElementTree
 
 from xlsx2txt.drawings import chart_readable, media_name
-from xlsx2txt.xmlfrag import self_contained as _self_contained
+from xlsx2txt.xmlfrag import escape_attribute, self_contained as _self_contained
 from xlsx2txt.xmlfrag import split_children as drawing_children
 
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -373,8 +373,10 @@ def normalized(shapes: list[dict[str, Any]]) -> list[str]:
 
         def resolve(match: re.Match) -> str:
             rel = rels.get(match.group(2))
-            value = (rel.get("file") or rel.get("target")) if rel else match.group(2)
-            return f'r:{match.group(1)}="{html.escape(str(value))}"'
+            value = match.group(2)
+            if rel:
+                value = f"{rel.get('file') or rel.get('target')}|{rel.get('type')}|{bool(rel.get('external'))}"
+            return f'r:{match.group(1)}="{escape_attribute(value)}"'
         fragment = _REL_ATTR.sub(resolve, shape.get("xml", ""))
         # Namespace declarations on the anchor depend on the drawing it came from.
         first = re.match(r"<[^>]*>", fragment)

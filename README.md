@@ -116,8 +116,8 @@ features together with their exports, e.g. [`examples/02-styles/`](https://githu
 
 | Command | Description |
 |---------|-------------|
-| `export FILE [DIR]` | Export `.xlsx`/`.xlsm` into a directory (default: file name without extension). `--no-cached-values` skips last calculated formula results, `--force` writes into a non-empty foreign directory, `--mode debug` lists written files. |
-| `import DIR [FILE]` | Build an Excel file (default: directory name + original extension). Refuses to overwrite an existing file without `--force`. |
+| `export FILE [DIR]` | Export `.xlsx`/`.xlsm` into a directory (default: file name without extension). `--no-cached-values` skips last calculated formula results, `--force` writes into a non-empty foreign directory (its other files stay), `--mode debug` lists written files. |
+| `import DIR [FILE]` | Build an Excel file (default: directory name + original extension). Refuses to overwrite an existing file without `--force`, and replaces it only once the new one is complete. |
 | `verify DIR` | Checks checksums, internal consistency and that the data survives an import → export round-trip (`--no-roundtrip` to skip). `--against FILE` also compares with an Excel file. Exit code 1 on problems. |
 | `diff A B` | Semantic diff of two exports or Excel files (styles are compared by content, not by index). `--ignore-cached` ignores cached formula results. Exit code 1 when different. |
 | `info PATH` | Sheets, cell/formula counts, VBA presence and unsupported features. |

@@ -539,7 +539,12 @@ class StyleApplier:
                 hidden=entry.get("hidden", False),
             )
             named.customBuiltin = entry.get("customBuiltin")  # written by openpyxl_fixes
-            wb.add_named_style(named)
+            # wb.add_named_style() compares the name with all those before it: a
+            # workbook with 22,000 styles took half a minute.
+            existing.add(entry["name"])
+            named._style.xfId = len(wb._named_styles)
+            list.append(wb._named_styles, named)
+            named.bind(wb)
 
     def apply(self, obj, index: int) -> None:
         from copy import copy

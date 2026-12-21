@@ -16,9 +16,12 @@ from xlsx2txt.compare import diff_models
 from xlsx2txt.storage import FormatError, read_model
 from xlsx2txt.text import render_text
 
-# Errors reported without a traceback: broken input files make openpyxl and
-# zipfile raise a wide range of exceptions.
-INPUT_ERRORS = (FormatError, OSError, ValueError, KeyError, zipfile.BadZipFile)
+def _explain(error: Exception) -> str:
+    """A message for any error: broken input makes openpyxl, zipfile and the
+    XML parser raise a wide range of exceptions, some with little to say."""
+    if isinstance(error, (FormatError, ValueError, OSError, zipfile.BadZipFile)):
+        return str(error)
+    return f"{type(error).__name__}: {error}"
 
 
 def _fail(message: str) -> None:
@@ -52,10 +55,10 @@ def export(input_file, output_dir, mode, no_cached_values, force):
     target = Path(output_dir) if output_dir else source.with_suffix("")
     try:
         model = export_xlsx(source, target, force=force, cached_values=not no_cached_values)
-    except (FileExistsError, OSError) as exc:
+    except OSError as exc:
         _fail(str(exc))
-    except Exception as exc:  # openpyxl raises various errors for broken files
-        _fail(f"Cannot read {source}: {exc}")
+    except Exception as exc:
+        _fail(f"Cannot read {source}: {_explain(exc)}")
 
     manifest = model["manifest"]
     click.echo(
@@ -85,12 +88,14 @@ def import_cmd(input_dir, output_file, force):
         else:
             manifest = read_model(source)["manifest"]
             extension = manifest.get("source", {}).get("type", "xlsx")
+            if f".{extension}" not in EXCEL_SUFFIXES:
+                _fail(f"Unknown file type in {source / 'manifest.json'}: {extension!r} (give OUTPUT_FILE)")
             target = source.resolve().with_name(f"{source.resolve().name}.{extension}")
         if target.exists() and not force:
             _fail(f"File exists: {target} (use --force to overwrite)")
         import_dir(source, target)
-    except (FormatError, ValueError, OSError) as exc:
-        _fail(str(exc))
+    except Exception as exc:
+        _fail(_explain(exc))
     click.echo(f"Imported {source} -> {target}")
 
 
@@ -103,8 +108,8 @@ def verify(input_dir, against, no_roundtrip):
     """Verify text format integrity."""
     try:
         report = verify_dir(input_dir, against=against, roundtrip=not no_roundtrip)
-    except INPUT_ERRORS as exc:
-        _fail(str(exc))
+    except Exception as exc:
+        _fail(_explain(exc))
 
     checks = report["checksums"]
     for rel in checks["modified"]:
@@ -137,8 +142,8 @@ def diff(path1, path2, ignore_cached):
     """
     try:
         changes = diff_models(load_model(path1), load_model(path2), ignore_cached=ignore_cached)
-    except INPUT_ERRORS as exc:
-        _fail(str(exc))
+    except Exception as exc:
+        _fail(_explain(exc))
     for line in changes:
         click.echo(line)
     if changes:
@@ -157,10 +162,10 @@ def cat(input_path, no_styles, no_cached_values):
     inside .xlsx files (see README, "Git integration").
     """
     try:
-        model = load_model(input_path, cached_values=not no_cached_values)
-    except INPUT_ERRORS as exc:
-        _fail(str(exc))
-    click.echo(render_text(model, styles=not no_styles), nl=False)
+        text = render_text(load_model(input_path, cached_values=not no_cached_values), styles=not no_styles)
+    except Exception as exc:
+        _fail(_explain(exc))
+    click.echo(text, nl=False)
 
 
 @main.command()
@@ -168,36 +173,41 @@ def cat(input_path, no_styles, no_cached_values):
 def info(input_path):
     """Show information about file or directory."""
     try:
-        model = load_model(input_path)
-    except INPUT_ERRORS as exc:
-        _fail(str(exc))
+        lines = _describe(load_model(input_path))
+    except Exception as exc:
+        _fail(_explain(exc))
+    click.echo("\n".join(lines))
 
+
+def _describe(model: dict) -> list[str]:
+    lines = []
     manifest = model["manifest"]
     workbook = model["workbook"]
-    click.echo(f"Source:   {manifest['source']['name']} ({manifest['source']['type']})")
-    click.echo(f"Format:   {manifest['format']} v{manifest['formatVersion']} ({manifest['generator']})")
+    source = manifest.get("source", {})
+    lines.append(f"Source:   {source.get('name', '?')} ({source.get('type', '?')})")
+    lines.append(f"Format:   {manifest['format']} v{manifest.get('formatVersion', '?')} ({manifest.get('generator', '?')})")
     props = workbook.get("properties", {})
     labels = {"title": "Title", "creator": "Author", "lastModifiedBy": "Editor",
               "created": "Created", "modified": "Modified"}
     for key, label in labels.items():
         if props.get(key):
-            click.echo(f"{label + ':':<9} {props[key]}")
-    click.echo(f"Styles:   {len(model['styles'].get('cellStyles', []))}")
-    click.echo(f"Names:    {len(workbook.get('definedNames', []))}")
+            lines.append(f"{label + ':':<9} {props[key]}")
+    lines.append(f"Styles:   {len(model['styles'].get('cellStyles', []))}")
+    lines.append(f"Names:    {len(workbook.get('definedNames', []))}")
     vba = "no"
     if model.get("vba"):
         modules = len(model.get("vbaSources") or {})
         vba = f"yes ({modules} module(s) in vba/modules)" if modules else "yes"
-    click.echo(f"VBA:      {vba}")
+    lines.append(f"VBA:      {vba}")
     links = workbook.get("externalLinks", [])
     if links:
-        click.echo(f"Links:    {', '.join(link['target'] for link in links)}")
-    click.echo(f"Sheets:   {len(model['sheets'])}")
+        lines.append(f"Links:    {', '.join(link['target'] for link in links)}")
+    lines.append(f"Sheets:   {len(model['sheets'])}")
     for sheet in model["sheets"]:
         cells = sheet.get("cells", {})
         formulas = sum(1 for c in cells.values() if c.get("t") == "f")
         state = f" [{sheet['state']}]" if sheet.get("state") else ""
-        click.echo(
+        lines.append(
             f"  - {sheet['name']}{state}: range {sheet.get('usedRange')}, "
             f"{len(cells)} cell(s), {formulas} formula(s), "
             f"{len(sheet.get('mergedCells', []))} merged range(s), "
@@ -206,10 +216,11 @@ def info(input_path):
             f"{len(sheet.get('pivotTables', []))} pivot table(s)"
         )
     for chartsheet in workbook.get("chartsheets", []):
-        click.echo(f"  - {chartsheet['name']} (chart sheet): {len(chartsheet.get('charts', []))} chart(s)")
+        lines.append(f"  - {chartsheet['name']} (chart sheet): {len(chartsheet.get('charts', []))} chart(s)")
     for warning in manifest.get("warnings", []):
-        click.echo(f"Warning: {warning}")
+        lines.append(f"Warning: {warning}")
 
+    return lines
 
 if __name__ == "__main__":
     main()

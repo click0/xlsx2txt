@@ -29,4 +29,4 @@ jobs:
       - name: Fuzz
         env:
           XLSX2TXT_FUZZ_EXAMPLES: ${{ inputs.examples || '2000' }}
-        run: pytest -q tests/test_fuzz.py
+        run: pytest -q tests/test_fuzz.py tests/test_robustness.py

@@ -14,11 +14,11 @@ Japanese string) are left out unless the string has guides. They are written
 back into the cell's inline string.
 """
 
-import html
 import re
 from typing import Any
 from xml.etree import ElementTree
 
+from xlsx2txt.xmlfrag import escape_attribute, escape_text
 
 _PROPS = ("fontId", "type", "alignment")
 _SHEET_PHONETIC = re.compile(r"<(?:\w+:)?phoneticPr\b([^>]*?)/?>")
@@ -120,11 +120,11 @@ def fragment(guides: dict[str, Any], font_id: int | None) -> str:
     """The ``<rPh>`` and ``<phoneticPr>`` of a cell's inline string."""
     parts = []
     for run in guides.get("runs", []):
-        text = html.escape(run.get("text", ""), quote=False)
+        text = escape_text(run.get("text", ""))
         space = ' xml:space="preserve"' if text != text.strip() else ""
         parts.append(f'<rPh sb="{int(run.get("start", 0))}" eb="{int(run.get("end", 0))}"><t{space}>{text}</t></rPh>')
     props = {"fontId": font_id, "type": guides.get("type"), "alignment": guides.get("alignment")}
-    attrs = "".join(f' {key}="{html.escape(str(value))}"' for key, value in props.items() if value is not None)
+    attrs = "".join(f' {key}="{escape_attribute(value)}"' for key, value in props.items() if value is not None)
     if attrs:
         parts.append(f"<phoneticPr{attrs}/>")
     return "".join(parts)

@@ -81,6 +81,7 @@ from openpyxl.utils.cell import (
     absolute_coordinate, coordinate_to_tuple, get_column_letter, quote_sheetname, range_boundaries,
 )
 from openpyxl.utils.datetime import WINDOWS_EPOCH, to_excel
+from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.worksheet import _reader as _worksheet_reader
 from openpyxl.workbook.external_link.external import ExternalSheetDataSet
 from openpyxl.cell.cell import MergedCell
@@ -855,6 +856,27 @@ def _clean_merge_range(self, mcr):
         cells[coord] = merged
 
 
+def _rich_text_from_tree(cls, node):
+    """openpyxl's ``CellRichText.from_tree``, keeping the escape ``_x005F_``:
+    ``_x005F_x0041_`` is how a file stores the text "_x0041_", and openpyxl
+    dropped the escape without writing it back, so Excel showed "A"."""
+    text = Text.from_tree(node)
+    if text.t:
+        return (text.t,)
+    return cls([TextBlock(run.rPr, run.t or "") if run.rPr else run.t or "" for run in text.r])
+
+
+def _pivot_caches(self):
+    """openpyxl's ``WorkbookParser.pivot_caches``, read once: it read every
+    cache with its records again for each sheet of the workbook."""
+    if "_pivot_caches_read" not in self.__dict__:
+        self._pivot_caches_read = _openpyxl_pivot_caches(self)
+    return self._pivot_caches_read
+
+
+_openpyxl_pivot_caches = WorkbookParser.pivot_caches.fget
+
+
 def _merged_start_cell(self):
     """openpyxl's ``MergedCellRange._get_borders``, which also gave the top
     left cell of a merged range the right and bottom borders of the bottom
@@ -919,6 +941,8 @@ _worksheet_reader.WorksheetReader.bind_cells = _bind_cells
 ExternalSheetDataSet.__init__ = _external_sheet_data_set
 Worksheet._clean_merge_range = _clean_merge_range
 MergedCellRange._get_borders = _merged_start_cell
+CellRichText.from_tree = classmethod(_rich_text_from_tree)
+WorkbookParser.pivot_caches = property(_pivot_caches)
 MultiCellRange.__init__ = _multi_cell_range
 MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range

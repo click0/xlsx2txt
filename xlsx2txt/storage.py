@@ -29,7 +29,9 @@ Layout::
 
 import hashlib
 import json
+import re
 import shutil
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -111,17 +113,22 @@ def dumps(obj: Any) -> str:
 # ---------------------------------------------------------------------------
 
 def sheet_file_names(names: list[str]) -> list[str]:
-    """Build unique, filesystem-safe file names for sheets."""
+    """Build unique, filesystem-safe file names for sheets: names that differ
+    in letter case or in the Unicode form of an accent (one character, or a
+    letter and a combining mark) are the same file on Windows or macOS."""
+    def key(name: str) -> str:
+        return unicodedata.normalize("NFC", name.lower())
+
     used = {"_index"}
     result = []
     for name in names:
         base = safe_file_name(name)
         candidate = base
         counter = 2
-        while candidate.lower() in used:
+        while key(candidate) in used:
             candidate = f"{base}_{counter}"
             counter += 1
-        used.add(candidate.lower())
+        used.add(key(candidate))
         result.append(f"{candidate}.json")
     return result
 
@@ -130,17 +137,31 @@ def sheet_file_names(names: list[str]) -> list[str]:
 # Writing
 # ---------------------------------------------------------------------------
 
+def _is_export(out_dir: Path) -> bool:
+    """Whether a directory holds an xlsx2txt export: other programs have a
+    ``manifest.json`` (and a ``data`` folder) too. Looked up in the text, so
+    that a manifest with merge conflicts still counts."""
+    try:
+        text = (out_dir / MANIFEST).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return re.search(rf'"format"\s*:\s*"{FORMAT_NAME}"', text) is not None
+
+
 def _prepare_dir(out_dir: Path, force: bool) -> None:
+    """Make room for an export. Only the files of an earlier export are
+    removed: with ``force``, those of another program are left in place
+    (except the ones the export overwrites)."""
     if out_dir.exists():
         if not out_dir.is_dir():
             raise FileExistsError(f"Not a directory: {out_dir}")
-        is_export = (out_dir / MANIFEST).exists()
+        is_export = _is_export(out_dir)
         if any(out_dir.iterdir()) and not is_export and not force:
             raise FileExistsError(
                 f"Directory is not empty and is not an xlsx2txt export: {out_dir} "
                 "(use --force to write anyway)"
             )
-        for name in MANAGED:
+        for name in MANAGED if is_export else []:
             target = out_dir / name
             if target.is_dir():
                 shutil.rmtree(target)
@@ -244,6 +265,58 @@ def _load_json(path: Path) -> Any:
         raise FormatError(f"Invalid JSON in {path}: {exc}")
 
 
+# What the values of the JSON files are: the rest of xlsx2txt relies on it,
+# and files edited by hand or badly merged may hold something else.
+# "dict of dict" is a dict whose values are dicts, and so on.
+_SHEET_SHAPE = {
+    **dict.fromkeys(("charts", "conditionalFormatting", "dataValidations", "definedNames", "extensions", "images",
+                     "linkedElements", "pivotTables", "shapes", "threadedComments"), "list of dict"),
+    **dict.fromkeys(("mergedCells", "tables", "xmlElements"), "list of str"),
+    **dict.fromkeys(("cells", "dxfs"), "dict of dict"),
+    **dict.fromkeys(("dimensions", "formControls", "format", "headerFooterPictures", "oleObjects", "phoneticFont",
+                     "print", "properties", "protection", "view", "vmlShapes"), "dict"),
+    **dict.fromkeys(("name", "background", "printerSettings", "state", "type", "usedRange"), "str"),
+}
+_WORKBOOK_SHAPE = {
+    **dict.fromkeys(("chartsheets", "customProperties", "definedNames", "extensions", "externalLinks", "persons",
+                     "richData", "views"), "list of dict"),
+    **dict.fromkeys(("sheets", "xmlElements"), "list of str"),
+    **dict.fromkeys(("calculation", "extendedProperties", "properties", "protection", "settings", "sheetIds"), "dict"),
+    "parts": "dict of list",
+    "activeSheet": "int",
+}
+_MANIFEST_SHAPE = {"source": "dict of str", "formatVersion": "int", "warnings": "list of str"}
+_TYPES = {"dict": dict, "list": list, "str": str, "int": int}
+
+
+def _check(value: Any, expected: str, where: str) -> None:
+    kind, _, inner = expected.partition(" of ")
+    if not isinstance(value, _TYPES[kind]) or (kind == "int" and isinstance(value, bool)):
+        raise FormatError(f"{where}: expected {_NAMES[kind]}, found {json.dumps(value, ensure_ascii=False)[:60]}")
+    if inner:
+        for key, item in value.items() if kind == "dict" else enumerate(value):
+            if not isinstance(item, _TYPES[inner]):
+                _check(item, inner, f"{where}[{key}]" if kind == "list" else f"{where}.{key}")
+
+
+_NAMES = {"dict": "an object", "list": "a list", "str": "a text", "int": "a whole number"}
+
+
+def _check_shape(data: Any, shape: dict[str, str], where: str) -> None:
+    _check(data, "dict", where)
+    for key, expected in shape.items():
+        if key in data:
+            _check(data[key], expected, f"{where}: {key}")
+
+
+def _check_sheet(sheet: Any, where: str) -> None:
+    _check_shape(sheet, _SHEET_SHAPE, where)
+    dimensions = sheet.get("dimensions", {})
+    for kind in ("columns", "rows"):
+        if kind in dimensions:
+            _check(dimensions[kind], "dict of dict", f"{where}: dimensions.{kind}")
+
+
 def read_model(in_dir: str | Path) -> dict[str, Any]:
     """Read a directory written by :func:`write_model`."""
     in_dir = Path(in_dir)
@@ -251,6 +324,7 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
         raise FormatError(f"Not an xlsx2txt directory (no {MANIFEST}): {in_dir}")
 
     manifest = _load_json(in_dir / MANIFEST)
+    _check_shape(manifest, _MANIFEST_SHAPE, MANIFEST)
     if manifest.get("format") != FORMAT_NAME:
         raise FormatError(f"Unknown format: {manifest.get('format')!r}")
     if manifest.get("formatVersion", 0) > FORMAT_VERSION:
@@ -259,10 +333,16 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
         )
 
     workbook = _load_json(in_dir / WORKBOOK)
+    _check_shape(workbook, _WORKBOOK_SHAPE, WORKBOOK)
     index = _load_json(in_dir / SHEETS_INDEX)
+    _check(index, "list of dict", SHEETS_INDEX)
     sheets = []
-    for entry in index:
-        sheet = _load_json(in_dir / SHEETS_DIR / entry["file"])
+    for number, entry in enumerate(index):
+        for key in ("name", "file"):
+            _check(entry.get(key), "str", f"{SHEETS_INDEX}[{number}]: {key}")
+        file_name = f"{SHEETS_DIR}/{entry['file']}"
+        sheet = _load_json(in_dir / file_name)
+        _check_sheet(sheet, file_name)
         if sheet.get("name") != entry["name"]:
             raise FormatError(
                 f"Sheet name mismatch in {entry['file']}: {sheet.get('name')!r} != {entry['name']!r}"
@@ -272,14 +352,11 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
     styles = {}
     for part in STYLE_PARTS + ["cellStyles"]:
         styles[part] = _load_json(in_dir / STYLES_DIR / f"{part}.json")
-    if (in_dir / STYLES_DIR / "namedStyles.json").exists():
-        styles["namedStyles"] = _load_json(in_dir / STYLES_DIR / "namedStyles.json")
-    if (in_dir / STYLES_DIR / "tableStyles.json").exists():
-        styles["tableStyles"] = _load_json(in_dir / STYLES_DIR / "tableStyles.json")
-    if (in_dir / STYLES_DIR / "colors.json").exists():
-        styles["colors"] = _load_json(in_dir / STYLES_DIR / "colors.json")
-    if (in_dir / STYLES_DIR / "dxfs.json").exists():
-        styles["dxfs"] = _load_json(in_dir / STYLES_DIR / "dxfs.json")
+    for part in ("namedStyles", "tableStyles", "colors", "dxfs"):
+        if (in_dir / STYLES_DIR / f"{part}.json").exists():
+            styles[part] = _load_json(in_dir / STYLES_DIR / f"{part}.json")
+    for part, entries in styles.items():
+        _check(entries, "dict" if part in ("tableStyles", "colors") else "list of dict", f"{STYLES_DIR}/{part}.json")
 
     theme_path = in_dir / THEME
     # Bytes, not read_text(): keep the original line endings of the theme XML.

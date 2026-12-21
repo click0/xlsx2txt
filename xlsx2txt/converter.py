@@ -66,7 +66,10 @@ def verify_dir(input_dir: PathLike, against: PathLike | None = None,
     }
     report["errors"] = validate_model(model)
     if roundtrip and not report["errors"]:
-        report["roundtrip"] = roundtrip_diff(model)
+        try:
+            report["roundtrip"] = roundtrip_diff(model)
+        except ValueError as error:  # a value that cannot be written to a workbook
+            report["errors"].append(str(error))
     if against is not None:
         report["against"] = diff_models(model, export_model(against), ignore_cached=True)
     checks = report["checksums"]

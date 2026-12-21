@@ -4,15 +4,16 @@ import datetime
 import html
 import io
 import math
-import os
 import re
+import shutil
 import sys
-import traceback
+import tempfile
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from xml.sax.saxutils import escape
+from xml.etree.ElementTree import ParseError
+from xml.parsers import expat
 
 from openpyxl import Workbook
 from openpyxl.workbook.properties import WorkbookProperties
@@ -60,7 +61,7 @@ from xlsx2txt.styles import (
     renumber_dxfs,
     table_styles_from_json,
 )
-from xlsx2txt.xmlfrag import local_name
+from xlsx2txt.xmlfrag import carriage_returns_kept, escape_text, local_name
 
 EXTERNAL_LINK_PATH = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
 
@@ -198,6 +199,29 @@ def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
             applier.apply(dim, data["s"])
 
 
+class ModelError(ValueError):
+    """A value of the model that cannot be written to a workbook."""
+
+
+# What xlsx2txt, openpyxl and the XML parser raise for a value they cannot take.
+_BAD_VALUES = (ValueError, TypeError, KeyError, AttributeError, IndexError, ParseError, CellCoordinatesException)
+
+
+def _explain(error: BaseException) -> str:
+    if isinstance(error, KeyError):
+        return f"{error} is missing"
+    return f"invalid XML: {error}" if isinstance(error, ParseError) else str(error)
+
+
+@contextmanager
+def _located(where: str):
+    """Say in which part of the model a value is that cannot be written."""
+    try:
+        yield
+    except _BAD_VALUES as error:
+        raise ModelError(f"{where}{_explain(error)}") from error
+
+
 def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
                   media: dict[str, bytes], pivots: PivotBuilder) -> None:
     ws = wb.create_sheet(sheet["name"])
@@ -227,7 +251,10 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     _import_dimensions(ws, sheet.get("dimensions", {}), applier)
 
     for coord, record in sheet.get("cells", {}).items():
-        _write_cell(ws, coord, record, applier)
+        try:
+            _write_cell(ws, coord, record, applier)
+        except _BAD_VALUES as error:  # (not _located: a context manager per cell is slow)
+            raise ModelError(f"{coord}: {_explain(error)}") from error
 
     # After the cells: merging keeps the format of the cells of the range.
     _merge_cells(ws, sheet.get("mergedCells", []))
@@ -288,7 +315,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
 
     for image in sheet.get("images", []):
         if image["file"] not in media:
-            raise ValueError(f"Sheet '{sheet['name']}': missing image file media/{image['file']}")
+            raise ValueError(f"missing image file media/{image['file']}")
         picture = build_image(media[image["file"]], image["anchor"])
         if image.get("pic"):  # the picture as stored, written by openpyxl_fixes
             picture.pic_xml, picture.pic_rels = image["pic"], image.get("rels") or {}
@@ -296,7 +323,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
             for rel in picture.pic_rels.values():
                 if "file" in rel:
                     if rel["file"] not in media:
-                        raise ValueError(f"Sheet '{sheet['name']}': missing image file media/{rel['file']}")
+                        raise ValueError(f"missing image file media/{rel['file']}")
                     picture.pic_media[rel["file"]] = media[rel["file"]]
         ws.add_image(picture)
 
@@ -379,7 +406,8 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     pivots = PivotBuilder(model.get("pivots") or {})
 
     for sheet in model["sheets"]:
-        _import_sheet(wb, sheet, applier, model.get("media") or {}, pivots)
+        with _located(f"[{sheet['name']}] "):
+            _import_sheet(wb, sheet, applier, model.get("media") or {}, pivots)
 
     for data in sorted(workbook.get("chartsheets", []), key=lambda d: d["position"]):
         chartsheet = wb.create_chartsheet(data["name"], data["position"])
@@ -488,7 +516,7 @@ def _header_footer(sheet: dict[str, Any]) -> list[str]:
     if not data:
         return []
     flags = "".join(f' {name}="{int(data[name])}"' for name in _HEADER_FOOTER_FLAGS if name in data)
-    parts = "".join(f"<{name}>{escape(data[name])}</{name}>" for name in
+    parts = "".join(f"<{name}>{escape_text(data[name])}</{name}>" for name in
                     ("oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter")
                     if name in data)
     return [f'<headerFooter xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"{flags}>{parts}'
@@ -498,11 +526,6 @@ def _header_footer(sheet: dict[str, Any]) -> list[str]:
 # openpyxl looks up the content type of pictures in its own (strict)
 # mimetypes table, which lacks some formats.
 manifest.mimetypes.add_type("image/webp", ".webp", strict=True)
-
-
-def _raised_by_openpyxl(error: BaseException) -> bool:
-    frames = traceback.extract_tb(error.__traceback__)
-    return bool(frames) and f"{os.sep}openpyxl{os.sep}" in frames[-1].filename
 
 
 def _cell_phonetics(model: dict[str, Any], wb: Workbook) -> dict[str, dict[str, str]]:
@@ -558,17 +581,52 @@ def _exact_numbers():
 
 
 def import_model(model: dict[str, Any], output: str | Path) -> Path:
-    """Build a workbook from a model and save it to ``output``."""
+    """Build a workbook from a model and save it to ``output``.
+
+    A model with a value that cannot be written raises a ``ValueError``; an
+    existing ``output`` is replaced only once the workbook is complete.
+    """
     check_openpyxl()
     output = Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with _exact_numbers():
+    with tempfile.TemporaryDirectory() as tmp:
+        built = Path(tmp) / f"workbook{output.suffix}"
         try:
-            wb = build_workbook(model)
-        except (TypeError, CellCoordinatesException) as error:  # openpyxl's checks of a value the model gives
-            if not _raised_by_openpyxl(error):
-                raise
-            raise ValueError(f"The model has a value openpyxl cannot take: {error}") from error
+            with carriage_returns_kept():
+                _write_workbook(model, built)
+            _check_xml(built, model)
+        except ValueError:
+            raise
+        except _BAD_VALUES as error:
+            raise ModelError(f"The model has a value that cannot be written: {_explain(error)}") from error
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(built, output)
+    return output
+
+
+def _check_xml(path: Path, model: dict[str, Any]) -> None:
+    """Refuse XML fragments of the model that leave a part Excel cannot open
+    (edited by hand, or badly merged). Files kept as they are, and VML,
+    which Excel itself writes with HTML in it, are not checked."""
+    kept = {content if isinstance(content, bytes) else content.encode("utf-8")
+            for store in ("parts", "extensionParts", "diagrams", "chartParts", "richData", "vba")
+            for content in (model.get(store) or {}).values()}
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            if not name.endswith((".xml", ".rels")):
+                continue
+            content = archive.read(name)
+            if content in kept:
+                continue
+            parser = expat.ParserCreate(namespace_separator=" ")
+            try:
+                parser.Parse(content, True)
+            except expat.ExpatError as error:
+                raise ModelError(f"The XML kept in the model makes {name} invalid: {error}") from error
+
+
+def _write_workbook(model: dict[str, Any], output: Path) -> None:
+    with _exact_numbers():
+        wb = build_workbook(model)
         # The font of each sheet's phonetic guides (see _phonetic_elements).
         phonetic_fonts = {s["name"]: wb._fonts.add(font_from_json(s["phoneticFont"]))
                           for s in model["sheets"] if s.get("phoneticFont")}
@@ -652,4 +710,3 @@ def import_model(model: dict[str, Any], output: str | Path) -> Path:
         cell_phonetics=cell_phonetics,
         table_extensions=_table_extensions(model),
     )
-    return output

@@ -27,6 +27,7 @@ import warnings
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 import pytest
 
@@ -52,6 +53,7 @@ from openpyxl.worksheet.table import Table, TableStyleInfo  # noqa: E402
 from xlsx2txt import diff_models, export_model, export_xlsx, import_dir, load_model  # noqa: E402
 from xlsx2txt.converter import roundtrip_diff  # noqa: E402
 from xlsx2txt.importer import import_model  # noqa: E402
+from xlsx2txt.xmlfrag import carriage_returns_kept  # noqa: E402
 
 from .test_xml_paths import ALLOWED, _collect  # noqa: E402
 
@@ -62,7 +64,12 @@ FUZZ = settings(max_examples=EXAMPLES, deadline=None, derandomize="XLSX2TXT_FUZZ
 
 # Text a cell can hold: no surrogates, no characters XML 1.0 forbids.
 _ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
-TEXT = st.text(st.characters(blacklist_categories=("Cs",)), max_size=30).map(lambda s: _ILLEGAL.sub("", s))
+TEXT = st.one_of(
+    st.text(st.characters(blacklist_categories=("Cs",)), max_size=30),
+    # What XML and Excel treat specially: line ends, escapes, spaces around.
+    st.lists(st.sampled_from(["a", "\r", "\n", "\r\n", "\t", " ", "_x000D_", "_x005F_", "_x0041_", "&amp;", "<", "]]>",
+                              '"', "'", "\u00a0", "\u2028", "\U0001f600"]), max_size=8).map("".join),
+).map(lambda s: _ILLEGAL.sub("", s))
 NUMBER = st.one_of(
     st.integers(min_value=-(2 ** 53), max_value=2 ** 53),
     st.floats(allow_nan=False, allow_infinity=False, width=64).filter(lambda x: abs(x) < 1e300 and x != 0 or x == 0),
@@ -257,7 +264,8 @@ def test_random_workbooks_round_trip(tmp_path_factory, wb):
     tmp = tmp_path_factory.mktemp("fuzz")
     source = tmp / "source.xlsx"
     try:
-        wb.save(source)
+        with carriage_returns_kept():  # (openpyxl alone writes them as line feeds)
+            wb.save(source)
     except IllegalCharacterError:
         assume(False)
     model = export_model(source)
@@ -326,7 +334,7 @@ def _mutate(content: bytes, rnd: random.Random) -> bytes:
 
 # Errors xlsx2txt's own code may raise for a broken file; anything else
 # raised there (AttributeError, TypeError, IndexError...) is a bug.
-OWN_ERRORS = (ValueError, KeyError, ElementTree.ParseError, zipfile.BadZipFile, OSError)
+OWN_ERRORS = (ValueError, KeyError, ElementTree.ParseError, expat.ExpatError, zipfile.BadZipFile, OSError)
 _PACKAGE = str(Path(__file__).resolve().parent.parent / "xlsx2txt")
 
 
@@ -355,5 +363,7 @@ def test_broken_examples_export_or_fail_cleanly(tmp_path_factory, seed, example)
             return
         try:
             import_model(model, tmp / f"again{example.suffix}")
-        except ValueError:
-            pass
+        except ValueError as error:  # the CLI reports it, but it must not hide an error of xlsx2txt itself
+            cause = error.__cause__
+            if cause is not None and _raised_by_xlsx2txt(cause) and not isinstance(cause, OWN_ERRORS):
+                raise
