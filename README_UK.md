@@ -64,18 +64,16 @@
 
 ## Встановлення
 
-Потрібен Python 3.11 або новіший. Пакет поки не опублікований на PyPI.
-Встановлюйте з GitHub:
+Потрібен Python 3.11 або новіший.
 
 ```bash
-# останній реліз (підставте потрібну версію)
-pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.11/xlsx2txt-0.9.11-py3-none-any.whl
-
-# або поточна гілка main
-pip install git+https://github.com/click0/xlsx2txt.git
+pip install xlsx2txt
 
 # з витягуванням коду VBA
-pip install "xlsx2txt[vba] @ git+https://github.com/click0/xlsx2txt.git"
+pip install "xlsx2txt[vba]"
+
+# або поточна гілка main з GitHub
+pip install git+https://github.com/click0/xlsx2txt.git
 ```
 
 openpyxl читає й пише через lxml, коли той встановлений; xlsx2txt потрібен
