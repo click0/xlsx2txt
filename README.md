@@ -64,18 +64,16 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 
 ## Installation
 
-Requires Python 3.11 or newer. The package is not published on PyPI yet.
-Install it from GitHub:
+Requires Python 3.11 or newer.
 
 ```bash
-# latest release (replace the version with the one you need)
-pip install https://github.com/click0/xlsx2txt/releases/download/v0.9.11/xlsx2txt-0.9.11-py3-none-any.whl
-
-# or the current main branch
-pip install git+https://github.com/click0/xlsx2txt.git
+pip install xlsx2txt
 
 # with VBA source extraction
-pip install "xlsx2txt[vba] @ git+https://github.com/click0/xlsx2txt.git"
+pip install "xlsx2txt[vba]"
+
+# or the current main branch from GitHub
+pip install git+https://github.com/click0/xlsx2txt.git
 ```
 
 openpyxl reads and writes with lxml when it is installed; xlsx2txt needs the

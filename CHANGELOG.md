@@ -6,6 +6,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.12] - 2026-12-22
+
+### Changed
+- The package is prepared for PyPI: the README installs it with
+  `pip install xlsx2txt`, and its development status is Beta instead of
+  Pre-Alpha. The converter itself works as in 0.9.11.
+
 ## [0.9.11] - 2026-12-21
 
 ### Fixed
