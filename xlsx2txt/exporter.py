@@ -51,7 +51,7 @@ from xlsx2txt.package import (
 from xlsx2txt import phonetic
 from xlsx2txt.pivots import export_pivots
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name, set_layers
-from xlsx2txt.openpyxl_fixes import check_openpyxl, stylesheet_extensions
+from xlsx2txt.openpyxl_fixes import check_openpyxl, exact_numbers, stylesheet_extensions
 from xlsx2txt.styles import (
     StyleTable,
     color_to_json,
@@ -323,6 +323,8 @@ def _export_data_validations(ws) -> list[dict[str, Any]]:
     for dv in ws.data_validations.dataValidation:
         data = {"sqref": str(dv.sqref)}
         data.update(pick_attrs(dv, DATA_VALIDATION_ATTRS))
+        if getattr(dv, "item_list", None) is not None:
+            data["list"] = dv.item_list
         result.append(data)
     return result
 
@@ -464,6 +466,8 @@ def _export_sheet(ws, cached_values: bool, styles: StyleTable, header_footer: di
         printing["margins"] = margins
     options = pick_attrs(ws.print_options, PRINT_OPTION_ATTRS)
     options = {k: v for k, v in options.items() if v}
+    if options.get("gridLines") and ws.print_options.gridLinesSet is False:
+        options["gridLinesSet"] = False  # gridlines are not printed
     if options:
         printing["options"] = options
     if ws.sheet_properties.pageSetUpPr is not None and ws.sheet_properties.pageSetUpPr.fitToPage:
@@ -609,6 +613,11 @@ def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]], extr
         state = sheet.sheet_state if sheet.sheet_state != "visible" else states.get(sheet.title)
         if state:
             data["state"] = state
+        if sheet is wb.active:
+            data["active"] = True
+        names = _export_defined_names((getattr(sheet, "defined_names", None) or {}).values())
+        if names:
+            data["definedNames"] = names
         data["charts"] = _charts_to_json(sheet, chart_sources)
         found = extras.get(sheet.title, {})
         if found.get("xmlElements"):
@@ -672,6 +681,7 @@ def _extract_vba(path: Path) -> dict[str, bytes]:
 # Public API
 # ---------------------------------------------------------------------------
 
+@exact_numbers()
 def export_model(path: str | Path, cached_values: bool = True) -> dict[str, Any]:
     """Load an Excel file and convert it into the xlsx2txt model.
 

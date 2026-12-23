@@ -361,6 +361,12 @@ def styles() -> tuple[Workbook, dict]:
                             showErrorMessage=True)
     custom.add("F5")
     ws.add_data_validation(custom)
+    # A list with commas in its items, as Excel 2010+ stores it next to one
+    # for older versions (written by xlsx2txt.openpyxl_fixes).
+    sizes = DataValidation(type="list", formula1='"small,2,5 cm,large"')
+    sizes.item_list = 'small,"2,5 cm",large'
+    sizes.add("F9")
+    ws.add_data_validation(sizes)
 
     ws["G2"] = "Done"
     ws["G2"].font = Font(bold=True)
@@ -1071,7 +1077,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     company and a hyperlink base) and custom properties of every type,
     sheet and workbook protection, printing (area of whole columns, titles,
     headers/footers, page breaks, margins), views (zoom, gridlines, right-to-left), hidden and
-    very hidden sheets, a sheet-scoped name, an editable range with its own
+    very hidden sheets, a sheet-scoped name, a print area given by a formula,
+    the ranges of an advanced filter, an editable range with its own
     password and two scenarios for it, a custom view with its own printer settings, data consolidated
     from another workbook, a sheet background picture, a logo in the page
     header, "open as read-only" recommended, a web query (data
@@ -1164,6 +1171,10 @@ def workbook_features() -> tuple[Workbook, dict]:
     contacts.append(["Name", "Phone"])
     contacts.append(["Olena", "+380 44 000 0000"])
     contacts.defined_names["FirstContact"] = DefinedName("FirstContact", attr_text="Contacts!$A$2")
+    # A print area that grows with the list, and the ranges of an advanced filter.
+    for name, value in (("_xlnm.Print_Area", "OFFSET(Contacts!$A$1,0,0,COUNTA(Contacts!$A:$A),2)"),
+                        ("_xlnm.Criteria", "Contacts!$D$1:$D$2"), ("_xlnm.Extract", "Contacts!$F$1:$G$1")):
+        contacts.defined_names[name] = DefinedName(name, attr_text=value)
     archive = wb.create_sheet("Archive")
     archive["A1"] = "Hidden sheet"
     archive.sheet_state = "hidden"
@@ -1257,6 +1268,7 @@ PIVOT_RECORDS = f"""<pivotCacheRecords {PIVOT_MAIN} count="4">
   <r><x v="1"/><n v="4"/></r>
 </pivotCacheRecords>"""
 
+_X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
 PIVOT_TABLE = f"""<pivotTableDefinition {PIVOT_MAIN} name="Totals" cacheId="1" dataCaption="Values"
     applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0"
     applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1"
@@ -1266,6 +1278,8 @@ PIVOT_TABLE = f"""<pivotTableDefinition {PIVOT_MAIN} name="Totals" cacheId="1" d
   <pivotFields count="2">
     <pivotField axis="axisRow" showAll="0">
       <items count="3"><item x="0"/><item x="1"/><item t="default"/></items>
+      <extLst><ext uri="{{2946ED86-A175-432a-8AC1-64E0C546D7DE}}" xmlns:x14="{_X14_NS}"><x14:pivotField
+        fillDownLabels="1"/></ext></extLst>
     </pivotField>
     <pivotField dataField="1" showAll="0"/>
   </pivotFields>
@@ -1288,7 +1302,6 @@ PIVOT_COUNT = (PIVOT_TABLE.replace('name="Totals"', 'name="Counts"')
 # Excel stores it: the slicer (sheet extension -> xl/slicers/), its cache
 # (workbook extension -> xl/slicerCaches/, which names the pivot tables and
 # the cache's pivotCacheId) and its frame in the drawing.
-_X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
 _R_NS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 _X14_ROOT = (f'xmlns="{_X14_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
              'mc:Ignorable="x" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"')
@@ -1320,7 +1333,8 @@ def pivot_table() -> tuple[Workbook, dict]:
     the data, and counted by category on another sheet, both filtered by a
     slicer with a custom style; a third one with a cache of its own (other
     data). The row field's button is shown on its header cell, and the
-    first table has a green grand total row (a format of the table)."""
+    first table has a green grand total row (a format of the table) and
+    repeats its item labels."""
     wb = _new_workbook("Pivot table")
     ws = wb.active
     ws.title = "Data"

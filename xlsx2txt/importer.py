@@ -6,7 +6,6 @@ import io
 import math
 import re
 import shutil
-import sys
 import tempfile
 import zipfile
 from contextlib import contextmanager
@@ -44,7 +43,7 @@ from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.worksheet.table import Table
 from openpyxl.xml.functions import fromstring
 
-from xlsx2txt.openpyxl_fixes import check_openpyxl
+from xlsx2txt.openpyxl_fixes import check_openpyxl, exact_numbers
 from xlsx2txt.drawings import build_image, chart_from_json
 from xlsx2txt.extensions import cf_key
 from xlsx2txt.exporter import formatted_lines
@@ -309,7 +308,10 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     for data in sheet.get("dataValidations", []):
         data = dict(data)
         sqref = data.pop("sqref")
+        item_list = data.pop("list", None)
         dv = DataValidation(**data)
+        if item_list is not None:
+            dv.item_list = item_list  # written by openpyxl_fixes
         dv.sqref = sqref
         ws.add_data_validation(dv)
 
@@ -426,6 +428,9 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     for data in sorted(workbook.get("chartsheets", []), key=lambda d: d["position"]):
         chartsheet = wb.create_chartsheet(data["name"], data["position"])
         chartsheet.sheet_state = data.get("state", "visible")
+        for name in data.get("definedNames", []):
+            chartsheet.defined_names = getattr(chartsheet, "defined_names", None) or {}
+            chartsheet.defined_names[name["name"]] = _defined_name(name)
         for chart in data.get("charts", []):
             built = chart_from_json(chart)
             anchor = built.anchor
@@ -443,6 +448,9 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
         active = workbook.get("activeSheet", 0)
         active = active if 0 <= active < len(wb.worksheets) else 0
         wb.active = wb._sheets.index(wb.worksheets[active])
+    for data in workbook.get("chartsheets", []):
+        if data.get("active") is True and data.get("state", "visible") == "visible":
+            wb.active = wb._sheets.index(wb[data["name"]])
 
     if "creator" not in workbook.get("properties", {}):
         wb.properties.creator = None  # openpyxl's default is "openpyxl"
@@ -564,36 +572,6 @@ def _phonetic_elements(fragments: list[str], font_id: int | None) -> list[str]:
             if local_name(fragment) == "phoneticPr" else fragment for fragment in fragments]
 
 
-@contextmanager
-def _exact_numbers():
-    """openpyxl writes numbers with 16 significant digits ("%.16g"), so a
-    value Excel stored with 17 (0.020833333333333332) would change slightly,
-    and others got needless digits (9.567768 as 9.567767999999999); numbers
-    are written in the shortest text that gives them back while saving."""
-    from openpyxl.compat import strings
-
-    original = strings.safe_string
-
-    def safe_string(value):
-        text = original(value)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and text \
-                and not (isinstance(value, float) and (math.isnan(value) or math.isinf(value))):
-            shortest = repr(value)  # the shortest text giving the number back
-            if float(text) != value or len(shortest) < len(text):
-                text = shortest
-        return text
-
-    modules = [m for name, m in list(sys.modules.items())
-               if name.startswith("openpyxl") and getattr(m, "safe_string", None) is original]
-    for module in modules:
-        module.safe_string = safe_string
-    try:
-        yield
-    finally:
-        for module in modules:
-            module.safe_string = original
-
-
 def _formula_result(record: dict[str, Any], epoch) -> tuple[str | None, str] | None:
     """The type and text of the last result of a formula, as in a file."""
     if record.get("t") != "f" or record.get("v") is None:
@@ -688,7 +666,7 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
     if has_macros(model) and not macro_enabled and output.suffix:
         raise ValueError(f"The workbook has macros, and Excel does not open a {output.suffix} file with macros: "
                          "import it as .xlsm (or .xltm)")
-    with _exact_numbers():
+    with exact_numbers():
         wb = build_workbook(model)
         wb.template = output.suffix in (".xltx", ".xltm")
         properties = dict(model["workbook"].get("extendedProperties") or {})

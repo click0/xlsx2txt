@@ -6,6 +6,39 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Formulas filled down or across** (shared formulas) were exported wrong
+  when they had a reference like `B2:OFFSET(…)` or `A1:INDEX(…)`: its first
+  cell stayed that of the first formula. Names of a sheet or another
+  workbook lost it (`Sheet1!Rate` became `Rate`), names like `XYZ1` were
+  taken for cells, and a formula openpyxl cannot split into tokens made the
+  whole file unreadable. If your exports have such formulas, export them again.
+- **Print areas and titles given by a formula or a name**
+  (`OFFSET(Sheet1!$A$1,0,0,…)`) came back as nonsense (`$OFF:$OFF,$SET:$SET`),
+  those with `#REF!` vanished, and several areas were printed in another
+  order. Such ones are kept in `definedNames` of the sheet as they are.
+- With a chart sheet before a worksheet, the print area, print titles,
+  filter and local names of the worksheet went to another sheet, and the
+  file could not be exported again.
+- Pivot tables lost repeated item labels, values shown as a percentage of
+  the parent, a rank or a running total, and other Excel 2010+ options of
+  fields; those on OLAP cubes with member properties came back invalid.
+- A drop-down list with commas in its items (`small,"2,5 cm",large`) lost
+  all of its items: it is kept as `list`.
+- A sheet with custom views took the filter, page setup, margins and header
+  of the last view for its own.
+- The ranges of advanced filters (`_xlnm.Criteria`, `_xlnm.Extract`) were
+  lost; a name called just `Criteria` or `Extract` was renamed.
+- Printing without gridlines (`gridLinesSet="0"`) came back with them.
+- A workbook saved on a chart sheet opened on the first worksheet: the chart
+  sheet has `active` now. A chart sheet without a chart or with a name of its
+  own could not be read.
+- Numbers of pivot caches and filters lost their 17th digit.
+
+### Added
+- A warning about pivot caches without a pivot table (the data of cube
+  functions), which are not exported.
+
 ## [0.9.13] - 2026-12-23
 
 ### Fixed

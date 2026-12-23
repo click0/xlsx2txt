@@ -50,26 +50,36 @@ options (``<workbookPr>``): the others are written from
 ``wb.workbook_properties`` when the importer sets it. And it writes the
 protection of a sheet only when the sheet is protected: what a sheet that is
 not protected allows (``<sheetProtection deleteRows="0"/>``) is written too.
+
+Shared formulas, defined names of sheets, custom views, alternative content
+of data validations and extensions inside pivot tables are described where
+they are handled below.
 """
 
+import functools
 import html
 import inspect
+import math
 import re
 import sys
 import warnings
-from copy import copy
+from contextlib import contextmanager
+from copy import copy, deepcopy
 
-from openpyxl.descriptors.base import Descriptor, Integer, NoneSet
+from openpyxl.chartsheet import Chartsheet
+from openpyxl.descriptors.base import Descriptor, Integer, NoneSet, Typed
 from openpyxl.descriptors.sequence import NestedSequence, Sequence
 from openpyxl.descriptors.serialisable import KEYWORDS, Serialisable
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import RichText, Text
 from openpyxl.comments import Comment
+from openpyxl.compat import safe_string, strings
 from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
 from openpyxl.comments.shape_writer import ShapeWriter, vmlns as VML_NS
 from openpyxl.formatting.rule import FormatObject, Rule
 from openpyxl.packaging import manifest as _manifest
 from openpyxl.packaging.relationship import Relationship, get_rels_path
+from openpyxl.pivot import cache as _pivot_cache, table as _pivot_table
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
 from openpyxl.reader import excel as _excel_reader
 from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
@@ -79,11 +89,12 @@ from openpyxl.styles.named_styles import NamedStyle, _NamedCellStyle
 from openpyxl.styles.styleable import StyleableObject
 from openpyxl.styles.stylesheet import Stylesheet
 from openpyxl.utils.cell import (
-    absolute_coordinate, coordinate_to_tuple, get_column_letter, quote_sheetname, range_boundaries,
+    absolute_coordinate, column_index_from_string, coordinate_to_tuple, get_column_letter, quote_sheetname, range_boundaries,
 )
 from openpyxl.utils.datetime import WINDOWS_EPOCH, to_excel
 from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.worksheet import _reader as _worksheet_reader
+from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.workbook.external_link.external import ExternalSheetDataSet
 from openpyxl.cell.cell import MergedCell
 from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
@@ -92,15 +103,15 @@ from openpyxl.worksheet.merge import MergedCellRange
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.worksheet import _writer as _worksheet_writer
 from openpyxl.worksheet._writer import WorksheetWriter
-from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea
+from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea, PrintTitles
 from openpyxl.worksheet.protection import SheetProtection
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
 from openpyxl.styles.colors import ColorList
 from openpyxl.writer import excel as _excel_writer
 from openpyxl.writer.excel import ExcelWriter
-from openpyxl.xml.constants import DRAWING_NS, REL_NS, SHEET_DRAWING_NS
-from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.xml.constants import DRAWING_NS, REL_NS, SHEET_DRAWING_NS, SHEET_MAIN_NS
+from openpyxl.workbook.defined_name import DefinedName, DefinedNameDict, DefinedNameList
 from openpyxl.xml import functions as _xml_functions
 from openpyxl.xml.constants import XML_NS
 from openpyxl.xml.functions import Element, SubElement, tostring
@@ -214,7 +225,104 @@ def _print_range(cells: CellRange) -> str:
 
 
 def _print_area_text(self) -> str:
-    return ",".join(f"{quote_sheetname(self.title)}!{_print_range(cells)}" for cells in self.sorted())
+    return ",".join(f"{quote_sheetname(self.title)}!{_print_range(cells)}" for cells in _ordered_ranges(self))
+
+
+# ---------------------------------------------------------------------------
+# Defined names. openpyxl takes any cell-like text of a print area or print
+# titles for a range (OFFSET($A$1,0,0,10,3) became $OFF:$OFF,$SET:$SET...),
+# drops the names of advanced filters and fails on names of a chart sheet;
+# when it writes, it counts the worksheets only for localSheetId, so with a
+# chart sheet before them the names went to another sheet, and it takes any
+# attribute called "Criteria" or "Extract" for a built-in name.
+# ---------------------------------------------------------------------------
+
+_PLAIN_AREA = r"\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?"
+_PLAIN_COLS = r"\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}"
+_PLAIN_ROWS = r"\$?\d+:\$?\d+"
+_PLAIN_RANGE = re.compile(rf"(?:(?:'((?:[^']|'')*)'|([^\s'!,()\[\]]+))!)?({_PLAIN_AREA}|{_PLAIN_COLS}|{_PLAIN_ROWS})(?:,|$)")
+
+
+def _plain_ranges(value: str, title: str) -> list[str] | None:
+    """The ranges of a list of ranges of the sheet ``title``, None if
+    ``value`` is anything else (a formula, a name, #REF!, another sheet)."""
+    ranges = []
+    position = 0
+    while position < len(value):
+        match = _PLAIN_RANGE.match(value, position)
+        if match is None:
+            return None
+        quoted, plain, cells = match.groups()
+        sheet = quoted.replace("''", "'") if quoted is not None else plain
+        if sheet is not None and sheet.casefold() != title.casefold():
+            return None
+        ranges.append(cells)
+        position = match.end()
+    return ranges if ranges and not value.endswith(",") else None
+
+
+def _assign_names(self) -> None:
+    """openpyxl's ``WorkbookParser.assign_names``, keeping the built-in names
+    it does not understand as names of the sheet."""
+    for index, names in self.defined_names.by_sheet().items():
+        if index == "global":
+            self.wb.defined_names = names
+            continue
+        try:
+            sheet = self.wb._sheets[index]
+        except IndexError:
+            warnings.warn(f"Defined names for sheet index {index} cannot be located")
+            continue
+        for name, defined in names.items():
+            reserved = None if isinstance(sheet, Chartsheet) else defined.is_reserved
+            ranges = _plain_ranges(defined.value or "", sheet.title) if reserved in ("Print_Area", "Print_Titles") else None
+            if reserved == "_FilterDatabase":
+                continue  # written again for the sheet's filter
+            if reserved == "Print_Area" and ranges:
+                sheet._print_area = PrintArea.from_string(defined.value)
+            elif reserved == "Print_Titles" and ranges and _are_titles(ranges):
+                titles = PrintTitles.from_string(defined.value)
+                sheet._print_rows, sheet._print_cols = titles.rows, titles.cols
+            else:
+                if not hasattr(sheet, "defined_names"):
+                    sheet.defined_names = DefinedNameDict()
+                sheet.defined_names[name] = defined
+
+
+def _are_titles(ranges: list[str]) -> bool:
+    """Whole rows, whole columns or one of each."""
+    rows = [r for r in ranges if re.fullmatch(_PLAIN_ROWS, r)]
+    cols = [r for r in ranges if re.fullmatch(_PLAIN_COLS, r)]
+    return len(rows) <= 1 and len(cols) <= 1 and len(rows) + len(cols) == len(ranges)
+
+
+def _write_names(self) -> None:
+    """openpyxl's ``WorkbookWriter.write_names``, with the number of a sheet
+    among all sheets, chart sheets included, and names as they are."""
+    result = list(self.wb.defined_names.values())
+    for index, sheet in enumerate(self.wb._sheets):
+        own = getattr(sheet, "defined_names", None) or {}
+        for defined in own.values():
+            defined.localSheetId = index
+            result.append(defined)
+        if isinstance(sheet, Chartsheet):
+            continue
+        if sheet.auto_filter:
+            value = f"{quote_sheetname(sheet.title)}!{sheet.auto_filter}"
+            result.append(DefinedName(name="_xlnm._FilterDatabase", localSheetId=index, hidden=True, attr_text=value))
+        for name, value in (("_xlnm.Print_Titles", sheet.print_titles), ("_xlnm.Print_Area", sheet.print_area)):
+            if value and name not in own:
+                result.append(DefinedName(name=name, localSheetId=index, attr_text=value))
+    self.package.definedNames = DefinedNameList(definedName=result)
+
+
+def _defined_name_attributes(self):
+    """openpyxl's ``DefinedName.__iter__`` without its prefix for built-in
+    names, which have it already."""
+    for key in self.__attrs__:
+        value = getattr(self, key)
+        if key != "attr_text" and value is not None:
+            yield key, safe_string(value)
 
 
 # ECMA-376 Part 1, 18.8.7 (cellStyle): the names of the built-in styles
@@ -993,6 +1101,294 @@ def _defined_name_to_tree(self, *args, **kwargs):
 _openpyxl_defined_name_to_tree = DefinedName.to_tree
 
 
+class _PivotExtensions:
+    """The ``<extLst>`` inside a pivot table or its cache, which openpyxl
+    drops (a field with repeated item labels, values shown as a percentage of
+    their parent...): kept as it is."""
+
+    def __init__(self, node):
+        self._node = deepcopy(node)
+        self._node.tail = None
+        for element in self._node.iter():
+            if len(element) and not (element.text or "").strip():
+                element.text = None  # indentation (see xlsx2txt.pivots.pretty_xml)
+            if not (element.tail or "").strip():
+                element.tail = None
+            # openpyxl's elements have no namespace (it is the default one).
+            if element.tag.startswith(f"{{{SHEET_MAIN_NS}}}"):
+                element.tag = element.tag.rsplit("}", 1)[-1]
+
+    from_tree = classmethod(lambda cls, node: cls(node))
+
+    def to_tree(self, tagname=None, idx=None, namespace=None):
+        return deepcopy(self._node)
+
+
+def _keep_pivot_extensions() -> None:
+    for module in (_pivot_table, _pivot_cache):
+        for cls in vars(module).values():
+            # The extensions of the whole part are kept apart (see xlsx2txt.package).
+            if not inspect.isclass(cls) or cls.__module__ != module.__name__ or "extLst" not in vars(cls) \
+                    or cls in (_pivot_table.TableDefinition, _pivot_cache.CacheDefinition):
+                continue
+            _replace(cls, "extLst", Typed(expected_type=_PivotExtensions, allow_none=True))
+            cls.__elements__ = tuple(cls.__elements__) + ("extLst",)
+            cls.__init__ = _with_extensions(cls.__init__)
+
+
+def _with_extensions(init):
+    @functools.wraps(init)
+    def wrapper(self, *args, extLst=None, **kwargs):
+        init(self, *args, **kwargs)
+        self.extLst = extLst
+    return wrapper
+
+
+# A list of items typed in a data validation, some with a comma (1,"2,3",4):
+# Excel 2010+ stores it next to a list for older versions, where the items
+# with a comma fall apart.
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+X12AC_NS = "http://schemas.microsoft.com/office/spreadsheetml/2011/1/ac"
+
+
+def _data_validation_from_tree(cls, node):
+    """openpyxl's ``DataValidation.from_tree``, reading the alternative
+    content it skips: the list as Excel 2010+ stores it (``item_list``) and
+    the one for older versions as ``formula1``."""
+    item_list = None
+    for child in list(node):
+        if child.tag != f"{{{MC_NS}}}AlternateContent":
+            continue
+        found = child.find(f"{{{MC_NS}}}Choice/{{{X12AC_NS}}}list")
+        if found is not None:
+            item_list = found.text or ""
+        at = list(node).index(child)
+        node.remove(child)
+        fallback = child.find(f"{{{MC_NS}}}Fallback")
+        for offset, element in enumerate(list(fallback) if fallback is not None else []):
+            node.insert(at + offset, element)
+    result = _lenient_from_tree(cls, node)
+    if item_list is not None:
+        result.item_list = item_list
+    return result
+
+
+def _data_validation_to_tree(self, *args, **kwargs):
+    tree = _openpyxl_data_validation_to_tree(self, *args, **kwargs)
+    item_list = getattr(self, "item_list", None)
+    formula = next((child for child in tree if child.tag.rsplit("}", 1)[-1] == "formula1"), None)
+    if item_list is not None and formula is not None:
+        at = list(tree).index(formula)
+        tree.remove(formula)
+        content = Element(f"{{{MC_NS}}}AlternateContent")
+        # The prefix Requires names must be declared there: written as it is.
+        choice = SubElement(content, f"{{{MC_NS}}}Choice", {"xmlns:x12ac": X12AC_NS, "Requires": "x12ac"})
+        SubElement(choice, "x12ac:list").text = item_list
+        SubElement(content, f"{{{MC_NS}}}Fallback").append(formula)
+        tree.insert(at, content)
+    return tree
+
+
+_openpyxl_data_validation_to_tree = DataValidation.to_tree
+
+
+def _parse_sheet(self):
+    """openpyxl's ``WorkSheetParser.parse``, which also took the filter, page
+    setup, margins and header of a custom view (``<customSheetViews>``) for
+    those of the sheet."""
+    reader = _worksheet_reader
+    dispatcher = {
+        reader.COL_TAG: self.parse_column_dimensions, reader.PROT_TAG: self.parse_sheet_protection,
+        reader.EXT_TAG: self.parse_extensions, reader.CF_TAG: self.parse_formatting,
+        reader.LEGACY_TAG: self.parse_legacy, reader.ROW_BREAK_TAG: self.parse_row_breaks,
+        reader.COL_BREAK_TAG: self.parse_col_breaks, reader.CUSTOM_VIEWS_TAG: self.parse_custom_views,
+    }
+    properties = {
+        reader.PRINT_TAG: ("print_options", reader.PrintOptions), reader.MARGINS_TAG: ("page_margins", reader.PageMargins),
+        reader.PAGE_TAG: ("page_setup", reader.PrintPageSetup), reader.HEADER_TAG: ("HeaderFooter", reader.HeaderFooter),
+        reader.FILTER_TAG: ("auto_filter", reader.AutoFilter),
+        reader.VALIDATION_TAG: ("data_validations", reader.DataValidationList),
+        reader.PROPERTIES_TAG: ("sheet_properties", reader.WorksheetProperties),
+        reader.VIEWS_TAG: ("views", reader.SheetViewList), reader.FORMAT_TAG: ("sheet_format", reader.SheetFormatProperties),
+        reader.SCENARIOS_TAG: ("scenarios", reader.ScenarioList), reader.TABLE_TAG: ("tables", reader.TablePartList),
+        reader.HYPERLINK_TAG: ("hyperlinks", reader.HyperlinkList), reader.MERGE_TAG: ("merged_cells", reader.MergeCells),
+    }
+    before: dict[str, list] = {}  # the values a property had
+    for _, element in reader.iterparse(self.source):
+        tag = element.tag
+        if tag in dispatcher:
+            if tag == reader.CUSTOM_VIEWS_TAG:
+                for child in element.iter():  # the views are read by now: take back what they set
+                    if child.tag in properties:
+                        name = properties[child.tag][0]
+                        value = before[name].pop()
+                        if value is None:
+                            vars(self).pop(name, None)
+                        else:
+                            setattr(self, name, value)
+            dispatcher[tag](element)
+            element.clear()
+        elif tag in properties:
+            name, cls = properties[tag]
+            value = cls.from_tree(element)
+            before.setdefault(name, []).append(vars(self).get(name))
+            setattr(self, name, value)
+            element.clear()
+        elif tag == reader.ROW_TAG:
+            row = self.parse_row(element)
+            element.clear()
+            yield row
+
+
+# ---------------------------------------------------------------------------
+# Shared formulas: Excel stores a formula filled down or across once, and the
+# other cells refer to it. openpyxl's translation left the first cell of
+# A1:INDEX(...) and A1:OFFSET(...) as it was, dropped the sheet of a name
+# (Sheet1!Rate), took names like XYZ1 (beyond column XFD) for cells and
+# failed on formulas its tokenizer does not know.
+# ---------------------------------------------------------------------------
+
+_FORMULA_PIECE = re.compile(
+    r"""(?P<text>"(?:[^"]|"")*")"""
+    r"""|(?P<sheet>'(?:[^']|'')*'!|(?:[\w.\\?]+:)?[\w.\\?]+!)"""
+    r"""|(?P<rows>\$?[1-9]\d{0,6}:\$?[1-9]\d{0,6})(?![\w.$(\[!:])"""
+    r"""|(?P<cols>\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3})(?![\w.$(\[!:])"""
+    r"""|(?P<cell>(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d{0,6}))(?![\w.$(\[!])"""
+    r"""|(?P<other>[\w.\\?$]+|.)""", re.S)
+_LINE = re.compile(r"(\$?)(\w+)")
+
+
+def _table_reference_end(formula: str, start: int) -> int:
+    """The end of ``[...]`` (a table column, another workbook) at ``start``;
+    an apostrophe escapes a bracket."""
+    depth = 0
+    position = start
+    while position < len(formula):
+        char = formula[position]
+        if char == "'":
+            position += 1
+        elif char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if not depth:
+                return position + 1
+        position += 1
+    return len(formula)
+
+
+def translate_formula(formula: str, rows: int, cols: int) -> str:
+    """A formula moved by a number of rows and columns, as filled by Excel:
+    the relative references move (beyond an edge of the sheet they continue
+    at the other one, as in Excel), everything else stays."""
+    def moved(dollar: str, line: str) -> str:
+        if dollar:
+            return dollar + line
+        if line.isdigit():
+            return str((int(line) - 1 + rows) % MAX_ROW + 1)
+        return get_column_letter((column_index_from_string(line) - 1 + cols) % MAX_COLUMN + 1)
+
+    def exists(line: str) -> bool:
+        return int(line) <= MAX_ROW if line.isdigit() else column_index_from_string(line) <= MAX_COLUMN
+
+    result = []
+    position = 0
+    while position < len(formula):
+        if formula[position] == "[":
+            end = _table_reference_end(formula, position)
+            result.append(formula[position:end])
+            position = end
+            continue
+        match = _FORMULA_PIECE.match(formula, position)
+        kind = match.lastgroup
+        text = match.group(0)
+        if kind == "sheet" and ":" in text and text[0] != "'" and result and result[-1].endswith("!"):
+            text = text[:text.index(":") + 1]  # Sheet1!A1:Sheet1!B2, not the sheets A1 to Sheet1
+            match = _FORMULA_PIECE.match(text[:-1])
+            kind = match.lastgroup
+            position += 1
+            text = text[:-1]
+            tail = ":"
+        else:
+            tail = ""
+        if kind in ("rows", "cols"):
+            parts = [_LINE.fullmatch(part).groups() for part in text.split(":")]
+            if all(exists(line) for _, line in parts):
+                text = ":".join(moved(*part) for part in parts)
+        elif kind == "cell":
+            col_dollar, col, row_dollar, row = re.fullmatch(r"(\$?)([A-Za-z]+)(\$?)(\d+)", text).groups()
+            if exists(col) and exists(row):  # else a name
+                text = moved(col_dollar, col) + moved(row_dollar, row)
+        result.append(text + tail)
+        position += len(match.group(0))
+    return "".join(result)
+
+
+def _parse_formula(self, element):
+    """openpyxl's ``WorkSheetParser.parse_formula`` with
+    :func:`translate_formula`; a shared formula with a text of its own keeps
+    it, whatever its number was used for before."""
+    formula = element.find(_worksheet_reader.FORMULA_TAG)
+    if formula.get("t") != "shared":
+        return _openpyxl_parse_formula(self, element)
+    index = formula.get("si")
+    row, col = coordinate_to_tuple(element.get("r"))
+    if formula.text:
+        self.shared_formulae[index] = formula.text, row, col
+        return "=" + formula.text
+    if index not in self.shared_formulae:
+        return "="
+    text, first_row, first_col = self.shared_formulae[index]
+    return "=" + translate_formula(text, row - first_row, col - first_col)
+
+
+_openpyxl_parse_formula = _worksheet_reader.WorkSheetParser.parse_formula
+
+
+def _read_chartsheet(self, sheet, rel) -> None:
+    """openpyxl's ``ExcelReader.read_chartsheet``, reading a chart sheet
+    without a chart too."""
+    if get_rels_path(rel.target) in self.valid_files:
+        return _openpyxl_read_chartsheet(self, sheet, rel)
+    with self.archive.open(rel.target, "r") as src:
+        chartsheet = Chartsheet.from_tree(_xml_functions.fromstring(src.read()))
+    chartsheet._parent = self.wb
+    chartsheet.title = sheet.name
+    self.wb._add_sheet(chartsheet)
+
+
+_openpyxl_read_chartsheet = _excel_reader.ExcelReader.read_chartsheet
+
+
+@contextmanager
+def exact_numbers():
+    """openpyxl writes numbers with 16 significant digits ("%.16g"), so a
+    value Excel stored with 17 (0.020833333333333332) would change slightly,
+    and others got needless digits (9.567768 as 9.567767999999999); numbers
+    are written in the shortest text that gives them back while saving
+    (and in the XML an export keeps)."""
+    original = strings.safe_string
+
+    def safe_string(value):
+        text = original(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and text \
+                and not (isinstance(value, float) and (math.isnan(value) or math.isinf(value))):
+            shortest = repr(value)  # the shortest text giving the number back
+            if float(text) != value or len(shortest) < len(text):
+                text = shortest
+        return text
+
+    modules = [m for name, m in list(sys.modules.items())
+               if name.startswith("openpyxl") and getattr(m, "safe_string", None) is original]
+    for module in modules:
+        module.safe_string = safe_string
+    try:
+        yield
+    finally:
+        for module in modules:
+            module.safe_string = original
+
+
 def _rule_from_tree(cls, node):
     """openpyxl's ``Rule.from_tree``, reading an empty ``<formula/>`` (some
     programs write one) as such: it became the formula "None"."""
@@ -1123,6 +1519,16 @@ Rule.from_tree = classmethod(_rule_from_tree)
 _keep_spaces()
 _worksheet_writer.write_cell = _write_cell
 DefinedName.to_tree = _defined_name_to_tree
+DefinedName.__iter__ = _defined_name_attributes
+WorkbookParser.assign_names = _assign_names
+WorkbookWriter.write_names = _write_names
+_pivot_table.MemberProperty.tagname = "mp"  # openpyxl wrote <mps><mps/></mps>
+_keep_pivot_extensions()
+DataValidation.from_tree = classmethod(_data_validation_from_tree)
+DataValidation.to_tree = _data_validation_to_tree
+_worksheet_reader.WorkSheetParser.parse = _parse_sheet
+_worksheet_reader.WorkSheetParser.parse_formula = _parse_formula
+_excel_reader.ExcelReader.read_chartsheet = _read_chartsheet
 MultiCellRange.__init__ = _multi_cell_range
 MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range
