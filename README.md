@@ -190,7 +190,9 @@ text, `runs` as in rich text values; if `text` is edited so that it no longer
 matches the runs, the plain text is imported; `shape` is the comment's box as
 Excel stores it, a VML shape, left out when it is the box openpyxl writes). For formula cells `v` is the last
 value calculated by Excel (written back only when the export was not edited).
-In an empty cell `s` is 0 when it has the default format over that of its row or
+A cell written by hand needs no `t`: text, numbers, `true`/`false` and
+formulas (`{"f": "=B3*C3"}`) are told by the value. A value that is not of its
+type is an error. In an empty cell `s` is 0 when it has the default format over that of its row or
 column. In `dimensions`, `autoHeight` and `autoWidth` mark sizes that Excel set
 itself.
 

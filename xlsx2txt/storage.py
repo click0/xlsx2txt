@@ -270,9 +270,13 @@ def write_model(model: dict[str, Any], out_dir: str | Path, force: bool = False)
 # Reading
 # ---------------------------------------------------------------------------
 
+def _not_json(name: str) -> None:
+    raise json.JSONDecodeError(f"{name} is not a JSON value", name, 0)
+
+
 def _load_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"), parse_constant=_not_json)
     except FileNotFoundError:
         raise FormatError(f"Missing file: {path}")
     except json.JSONDecodeError as exc:
@@ -335,6 +339,16 @@ def _check_sheet(sheet: Any, where: str) -> None:
             _check(dimensions[kind], "dict of dict", f"{where}: dimensions.{kind}")
 
 
+def _complete(record: dict[str, Any]) -> None:
+    """Give a cell record written by hand the type its value has."""
+    from xlsx2txt.exporter import record_type
+    kind = record_type(record)
+    if kind == "f" and "f" not in record and "v" in record:  # {"v": "=A1"}
+        record["f"] = record.pop("v")
+    if kind is not None:
+        record["t"] = kind
+
+
 def read_model(in_dir: str | Path) -> dict[str, Any]:
     """Read a directory written by :func:`write_model`."""
     in_dir = Path(in_dir)
@@ -365,6 +379,9 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
             raise FormatError(
                 f"Sheet name mismatch in {entry['file']}: {sheet.get('name')!r} != {entry['name']!r}"
             )
+        for record in sheet.get("cells", {}).values():
+            if "t" not in record:  # written by hand
+                _complete(record)
         sheets.append(sheet)
 
     styles = {}

@@ -4,7 +4,6 @@ import json
 import re
 from typing import Any
 
-from openpyxl.cell.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, GradientFill, Protection, Side
 from openpyxl.styles.colors import Color
 from openpyxl.styles.differential import DifferentialStyle
@@ -412,6 +411,17 @@ class _Pool:
 CELL_FLAGS = ("quotePrefix", "pivotButton")
 
 
+# Built-in number formats of Excel in Chinese, Japanese, Korean and Thai (most
+# are dates): a file may refer to them by number only, as there is no code
+# they have everywhere.
+LOCAL_FORMATS = frozenset([*range(27, 37), *range(50, 82)])
+
+
+def _number_format(code: str | None) -> str:
+    """LibreOffice writes "GENERAL" as a format of its own."""
+    return "General" if not code or code.lower() == "general" else code
+
+
 class StyleTable:
     """Collects cell styles while exporting.
 
@@ -434,11 +444,14 @@ class StyleTable:
             "border": self._pools["borders"].add(border_to_json(obj.border)),
             "alignment": self._pools["alignments"].add(alignment_to_json(obj.alignment)),
             "protection": self._pools["protections"].add(protection_to_json(obj.protection)),
-            "numFmt": obj.number_format or "General",
+            "numFmt": _number_format(obj.number_format),
         }
         ext = getattr(getattr(obj, "_style", None), "extLst", None)
         if ext:  # the format's extensions, e.g. a checkbox in the cell
             parts["extLst"] = ext
+        number = getattr(getattr(obj, "_style", None), "numFmtId", 0)
+        if number in LOCAL_FORMATS and parts["numFmt"] == "General":
+            parts["numFmtId"] = number
         for flag in CELL_FLAGS:  # text typed after an apostrophe; a pivot table field's button
             if getattr(obj, flag, None):
                 parts[flag] = True
@@ -447,13 +460,9 @@ class StyleTable:
     def add(self, obj) -> int:
         """Register the style of a cell (or row/column dimension)."""
         style = self._parts(obj)
-        # Only cells refer to a named style (row/column styles do not).
-        name = None
-        if isinstance(obj, Cell):
-            try:
-                name = obj.style
-            except IndexError:  # xfId pointing past the named styles: Normal
-                name = None
+        named = obj.parent.parent._named_styles  # (rows and columns have no ``style``)
+        number = obj._style.xfId if obj._style is not None else 0
+        name = named[number].name if 0 <= number < len(named) else None
         if isinstance(name, str) and name not in ("Normal", self._default_name):
             style["style"] = name  # the named style (cell style) the cell is based on
         return self._styles.add(style)
@@ -558,14 +567,16 @@ class StyleApplier:
             return
         font, fill, border, alignment, protection, num_fmt = self.objects(index)
         name = self._styles["cellStyles"][index].get("style")
-        if name and isinstance(obj, Cell):
-            obj.style = name  # first the named style, then the cell's own formatting
+        if name:  # first the named style, then the cell's own formatting
+            obj._style = copy(obj.parent.parent._named_styles[name].as_tuple())
         obj.font = font
         obj.fill = fill
         obj.border = border
         obj.alignment = alignment
         obj.protection = protection
         obj.number_format = num_fmt
+        if self._styles["cellStyles"][index].get("numFmtId") in LOCAL_FORMATS:
+            obj._style.numFmtId = self._styles["cellStyles"][index]["numFmtId"]
         for flag in CELL_FLAGS:
             if self._styles["cellStyles"][index].get(flag):
                 setattr(obj, flag, True)

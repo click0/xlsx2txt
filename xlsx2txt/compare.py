@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from xlsx2txt import controls
+from xlsx2txt.exporter import record_type
 from xlsx2txt.shapes import DIAGRAM_KINDS
 from xlsx2txt.shapes import normalized as normalized_shapes
 from xlsx2txt.package import ribbon_relationships
@@ -44,6 +45,8 @@ def resolve_style(styles: dict[str, Any], index: int | None) -> dict[str, Any]:
         raise ValueError(f"Invalid style index {index!r} (data/styles/cellStyles.json has {len(cell_styles)})") from None
     result = _style_parts(styles, style, f"cellStyles[{index or 0}]")
     result["numFmt"] = style.get("numFmt", "General")
+    if style.get("numFmtId"):  # a built-in format of some languages
+        result["numFmtId"] = style["numFmtId"]
     if style.get("style"):
         result["namedStyle"] = style["style"]
     if style.get("extLst"):  # e.g. a checkbox in the cell
@@ -95,13 +98,18 @@ def _cell_view(record: dict[str, Any] | None, styles: dict[str, Any], ignore_cac
         record.pop("v", None)
         record.pop("vt", None)
     record["style"] = resolve_style(styles, index)
+    if "t" not in record and (kind := record_type(record)):  # written by hand without it
+        record["t"] = kind
+    if record.get("t") == "f" and record.get("fType") != "dataTable":
+        formula = record["f"] if "f" in record else record.pop("v", None)  # {"v": "=A1"}
+        if isinstance(formula, str):
+            record["f"] = formula if formula.startswith("=") else "=" + formula
     return record
 
 
 def _dims_view(dims: dict[str, Any], styles: dict[str, Any]) -> dict[str, Any]:
     result = {}
     default = resolve_style(styles, 0)
-    default.pop("namedStyle", None)  # (columns and rows have none)
     for kind in ("columns", "rows"):
         entries = {}
         for key, data in dims.get(kind, {}).items():
@@ -426,7 +434,12 @@ def validate_model(model: dict[str, Any]) -> list[str]:
     chartsheet_names = [c.get("name") for c in model.get("workbook", {}).get("chartsheets", [])]
     all_names = names + chartsheet_names
     if len({n.lower() for n in all_names if n}) != len(all_names):
-        errors.append("duplicate or empty sheet names")
+        errors.append("duplicate or empty sheet names (upper and lower case are the same)")
+    for name in all_names:
+        plain = re.sub(r"_x[0-9A-Fa-f]{4}_", " ", name or "")  # an escaped character
+        if name and (len(plain.encode("utf-16-le")) > 2 * 31 or re.search(r"[\\/*?:\[\]]|^'|'$", name)):
+            errors.append(f"[{name}] a sheet name has at most 31 characters, none of \\ / * ? : [ ], "
+                          "and no apostrophe at an end")
     listed = model.get("workbook", {}).get("sheets")
     if listed is not None and listed != names:
         errors.append("workbook.sheets does not match the sheet index")
@@ -547,9 +560,9 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             index = record.get("s", 0)
             if not isinstance(index, int) or not 0 <= index < max(len(cell_styles), 1):
                 errors.append(f"{where}: invalid style index {index!r}")
-            value_type = record.get("t")
+            value_type = record_type(record)
             if value_type is not None and (not isinstance(value_type, str) or value_type not in valid_types):
                 errors.append(f"{where}: unknown type {value_type!r}")
-            if value_type == "f" and "f" not in record and record.get("fType") != "dataTable":
+            if value_type == "f" and "f" not in record and "v" not in record and record.get("fType") != "dataTable":
                 errors.append(f"{where}: formula cell without formula")
     return errors

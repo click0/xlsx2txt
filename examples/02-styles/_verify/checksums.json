@@ -2,11 +2,11 @@
   "algorithm": "sha256",
   "files": {
     "data/parts/featurePropertyBag_a2b721db54958237.xml": "a2b721db549582370ea25eb34d585c0e01d42989b19ae640966eb89997a3bf22",
-    "data/sheets/Styles.json": "a4a70adf4499e9c5bd98a15514e1fb2f5111daf021c003ea43ba93c12346012b",
+    "data/sheets/Styles.json": "5ee7e2dba109e1486d42eae5a25cb62d3ba94cce911ffdaa8ef809bceb25164c",
     "data/sheets/_index.json": "de1a3834384ef5718c375034ad76ab9bfc9c64d27c6db24d939032bd871d78a9",
     "data/styles/alignments.json": "d7776c0afecf0da28f165f7b6003c9effdbaa82a8f68cf376881a66794a12c23",
     "data/styles/borders.json": "12cc7e9c16ef44f8ed64d94137b41eacf75e1385f64a7abcd38009d26a0fc3af",
-    "data/styles/cellStyles.json": "0a277e6e9424f4f03bb8feef2e8ad2ffaaa09aeaabf49ca42efbfb3a929c0b9d",
+    "data/styles/cellStyles.json": "d71363d5186bf6dcaa36313fd5702181742dfc40db381391bc47a993737b1461",
     "data/styles/colors.json": "d8440cc9fb7fe7f87bc2eeada46031c20a0112dec9624a7007241dd662603443",
     "data/styles/dxfs.json": "79a3cd6e11ce051e3cb0072aea6b49fe1322da3d53086c99448bad4d90ed51ea",
     "data/styles/fills.json": "7b9ae4a1aba088274b2cda235c3545c3f283b01d008475649fa5439e4fb3f0c1",

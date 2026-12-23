@@ -4,7 +4,7 @@
   "generator": "xlsx2txt 0.9.14",
   "source": {"name": "05-rich-text.xlsx", "type": "xlsx"},
   "sheetCount": 1,
-  "cellCount": 13,
+  "cellCount": 16,
   "hasVba": false,
   "warnings": []
 }
