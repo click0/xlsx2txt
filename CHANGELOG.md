@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.13] - 2026-12-23
+
 ### Fixed
 - Charts of a sheet changed places when their anchors were of different
   kinds (one moves and sizes with its cells, another only moves): each came
