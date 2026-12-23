@@ -85,6 +85,47 @@ def anchor_from_json(data: dict[str, Any]) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# The order of pictures and charts: the later ones cover the earlier ones.
+# openpyxl reads the anchors of a drawing by kind and writes them by kind,
+# charts before pictures.
+# ---------------------------------------------------------------------------
+
+_WRITTEN_KINDS = (TwoCellAnchor, OneCellAnchor, AbsoluteAnchor)  # the order openpyxl writes them in
+
+
+def read_drawing(xml: str | bytes) -> SpreadsheetDrawing:
+    """The drawing as openpyxl reads it, with the place of every anchor in
+    it (``anchor.place``). Raises TypeError if openpyxl cannot read it."""
+    tree = fromstring(xml)
+    kinds = [element.tag.rsplit("}", 1)[-1] for element in tree]
+    drawing = SpreadsheetDrawing.from_tree(tree)
+    for kind in _ANCHOR_KINDS:
+        places = (place for place, name in enumerate(kinds) if name == kind)
+        for anchor, place in zip(getattr(drawing, kind), places):
+            anchor.place = place
+    return drawing
+
+
+def set_layers(charts: list[tuple[dict, Any]], images: list[tuple[dict, Any]]) -> None:
+    """Give the charts and pictures of a sheet, ``(entry, anchor)``, their
+    ``layer``, the number of pictures and charts below them, when they are
+    not drawn in the order openpyxl writes them in."""
+    items = charts + images
+    if any(getattr(anchor, "place", None) is None for _, anchor in items):
+        return
+    order = sorted(range(len(items)), key=lambda i: items[i][1].place)
+    written = sorted(range(len(items)), key=lambda i: next(
+        rank for rank, kind in enumerate(_WRITTEN_KINDS) if isinstance(items[i][1], kind)))
+    if order == written:
+        return
+    for layer, index in enumerate(order):
+        entry = items[index][0]
+        rest = {key: entry.pop(key) for key in list(entry) if key not in ("file", "anchor")}
+        entry["layer"] = layer
+        entry.update(rest)
+
+
+# ---------------------------------------------------------------------------
 # Images
 # ---------------------------------------------------------------------------
 
@@ -251,7 +292,7 @@ def extract_images(path, media: dict[str, bytes] | None = None
                 if drawing_path not in names:
                     continue
                 try:
-                    drawing = SpreadsheetDrawing.from_tree(fromstring(archive.read(drawing_path)))
+                    drawing = read_drawing(archive.read(drawing_path))
                 except TypeError:
                     # openpyxl reads neither its pictures nor its charts: they
                     # are kept with the shapes (see xlsx2txt.shapes).
@@ -366,7 +407,7 @@ def _sheet_charts(archive: zipfile.ZipFile):
             if drawing_rel.target not in names:
                 continue
             try:
-                drawing = SpreadsheetDrawing.from_tree(fromstring(archive.read(drawing_rel.target)))
+                drawing = read_drawing(archive.read(drawing_rel.target))
             except TypeError:
                 continue
             deps_path = get_rels_path(drawing_rel.target)

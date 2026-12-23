@@ -667,13 +667,37 @@ def _add_chart_sources(parts, sheet_paths, drawings, charts: dict[str, list[dict
         if drawing_rels not in parts:
             continue
         targets = {rel.get("Id"): rel.get("Target") for rel in ElementTree.fromstring(parts[drawing_rels])}
-        chart_paths = [_resolve(drawing, targets[rel_id])
-                       for rel_id in _CHART_REF.findall(parts[drawing].decode("utf-8")) if rel_id in targets]
+        # openpyxl numbers the charts as they are listed, and writes them by the kind of their anchor.
+        rel_ids = sorted(_CHART_REF.findall(parts[drawing].decode("utf-8")), key=lambda rel_id: int(rel_id[3:]))
+        chart_paths = [_resolve(drawing, targets[rel_id]) for rel_id in rel_ids if rel_id in targets]
         for chart, part in zip(sheet_charts, chart_paths):
             if part not in parts or not chart.get("xml"):
                 continue
             parts[part] = chart["xml"].encode("utf-8")
             _write_chart_rels(parts, part, chart.get("rels") or {}, chart_parts, media, sheet_name)
+
+
+_GRAPHIC_REF = re.compile(r"<(?:\w+:)?(?:chart|blip)\b[^>]*?\br:(?:id|embed)=\"rId(\d+)\"")
+
+
+def _order_graphics(parts, drawings, layers: dict[str, list[int | None]]) -> None:
+    """Put the pictures and charts openpyxl wrote in the order of their
+    layers (``{sheet name: [layer, ...]}``, charts before pictures, as
+    openpyxl numbers them); those without a layer go on top."""
+    for sheet_name, sheet_layers in sorted(layers.items()):
+        if all(layer is None for layer in sheet_layers) or sheet_name not in drawings:
+            continue
+        part = drawings[sheet_name][0]
+        xml = parts[part].decode("utf-8")
+        _, anchors = drawing_children(xml)
+
+        def key(anchor: str) -> tuple[bool, int]:
+            number = int(_GRAPHIC_REF.search(anchor).group(1))
+            layer = sheet_layers[number - 1]
+            return layer is None, layer or 0
+
+        start, end = xml.index(anchors[0]), xml.rindex("</")
+        parts[part] = (xml[:start] + "".join(sorted(anchors, key=key)) + xml[end:]).encode("utf-8")
 
 
 def _write_chart_rels(parts, part: str, rels: dict[str, dict], chart_parts: dict[str, bytes],
@@ -1205,7 +1229,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   stylesheet_extensions: str | None = None,
                   extended_properties: dict[str, str] | None = None,
                   table_extensions: dict[str, str] | None = None,
-                  cell_phonetics: dict[str, dict[str, str]] | None = None) -> None:
+                  cell_phonetics: dict[str, dict[str, str]] | None = None,
+                  layers: dict[str, list[int | None]] | None = None) -> None:
     """Add what openpyxl does not write to a file it saved (in place).
 
     ``printer_settings``: ``{sheet name: bytes}``; ``shapes``: ``{sheet name:
@@ -1259,11 +1284,14 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     ``table_extensions``: ``{table name: <extLst>}`` of tables (their
     alternative text);
     ``cell_phonetics``: ``{sheet name: {cell: XML}}`` phonetic guides of cell
-    text (see :mod:`xlsx2txt.phonetic`).
+    text (see :mod:`xlsx2txt.phonetic`);
+    ``layers``: ``{sheet name: [layer, ...]}`` of the charts, then the
+    pictures of a sheet (see :func:`xlsx2txt.drawings.set_layers`).
     """
+    layers = {name: found for name, found in (layers or {}).items() if any(layer is not None for layer in found)}
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata, cell_phonetics,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
-                 ole_objects, outline_levels, pivot_extensions, linked_elements]
+                 ole_objects, outline_levels, pivot_extensions, linked_elements, layers]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
              sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions,
@@ -1288,6 +1316,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
             parts[sheet_paths[sheet_name]] = elements.replace(xml, fragments, elements.CHARTSHEET_ORDER).encode("utf-8")
     _add_printer_settings(parts, sheet_paths, printer_settings or {})
     _add_chart_sources(parts, sheet_paths, drawings, charts or {}, chart_parts or {}, media or {})
+    _order_graphics(parts, drawings, layers)  # before the shapes, which go between them
     _add_shapes(parts, sheet_paths, drawings, shapes or {}, media or {}, diagrams or {}, chart_parts or {})
     _add_extensions(parts, sheet_paths, sheet_extensions or {}, cf_ids or {}, extension_parts or {})
     _add_threads(parts, sheet_paths, sheet_threads or {}, persons or [])

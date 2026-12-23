@@ -746,6 +746,8 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
                                 if s.get("headerFooterPictures")},
         stylesheet_extensions=(model["styles"].get("tableStyles") or {}).get("extLst"),
         chartsheet_elements={s["name"]: s["xmlElements"] for s in chartsheets if s.get("xmlElements")},
+        layers={s["name"]: [g.get("layer") for g in s.get("charts", []) + s.get("images", [])]
+                for s in model["sheets"]},
         charts={s["name"]: s.get("charts", []) for s in model["sheets"] + model["workbook"].get("chartsheets", [])},
         chart_parts=model.get("chartParts") or {},
         form_controls={s["name"]: s["formControls"] for s in model["sheets"] if s.get("formControls")},
