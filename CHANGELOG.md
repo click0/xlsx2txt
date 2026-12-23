@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.15] - 2026-12-23
+
 ### Fixed
 - **Cells written or edited by hand**: a formula without its `=` lost its
   first letter (`B3*C3` became `=3*C3`), one without `"t": "f"` was dropped,
