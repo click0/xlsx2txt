@@ -42,7 +42,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Phonetic guides (furigana) of Japanese text | ✅ (`phonetic` of the cell: the runs of the reading, their font, type and alignment; `cat` shows the reading) |
 | Images, with their name and alternative text, hyperlink, cropping, outline; SVG icons | ✅ (stored in `data/media/`; `images` in the sheet file: `anchor`, and `pic`, the picture as Excel stores it, with `rels` for its hyperlink and its other pictures: the SVG of an icon, an HD photo) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |
-| Charts | ✅ (chart XML byte for byte + anchor; chart styles, colors, theme overrides, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
+| Charts, with their name and alternative text, hyperlink, macro | ✅ (chart XML byte for byte + anchor; `frame`, the chart's frame as Excel stores it, when it says more than the default one, with `frameRels` for its hyperlink; chart styles, colors, theme overrides, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
 | Chart sheets (with their page setup, printer settings, header/footer and its pictures, protection, zoom, tab color, the chart's size; hidden or not) | ✅ (`chartsheets` in `workbook.json`: the chart and the other elements as `xmlElements`) |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
 | SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |
@@ -202,6 +202,8 @@ number of pictures and charts drawn below it (absent when it is on top).
 Pictures and charts have a `layer` too when the sheet draws them in another
 order than openpyxl writes (by the type of `anchor`: twoCell, oneCell,
 absolute, and charts before pictures in each); those added without one go on top.
+`"printed": false` and `"locked": false` in an `anchor` are the options
+"Print object" and "Locked" switched off.
 
 `extensions` keeps the sheet's Excel 2010+ extensions (sparklines, extended
 conditional formatting such as negative data bars, drop-down lists from
@@ -263,10 +265,6 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 - A chart is stored as openpyxl understands it (and `export` warns about it)
   only when it refers to parts other than its style, colors, theme override,
   shapes, embedded data and pictures; then features openpyxl does not know are lost.
-- The frame of a chart is written by openpyxl: the chart's name in the
-  selection pane (charts become `Chart 1`, `Chart 2`…), its alternative text,
-  hyperlink and locks are lost, and so is "do not print" or "not locked" of a
-  chart or picture. Shapes keep all of them.
 - Formulas are not calculated. The last results are written back when the
   export was not edited, else left out; Excel calculates all formulas when
   the restored file is opened, and so does LibreOffice when there are none.

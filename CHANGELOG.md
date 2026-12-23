@@ -14,9 +14,13 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   charts first: a picture under a chart then covered it. Their order is kept
   as `layer`, written only when it is not the one openpyxl writes. Shapes
   between them are put back in the right place too.
+- Charts lost their name (every one came back as `Chart 1`, `Chart 2`…, so
+  macros did not find it), alternative text, hyperlink, macro and locks: the
+  frame of such a chart is kept as `frame`, in chart sheets too.
+- "Print object" and "Locked" switched off for a picture or chart came back
+  switched on: kept as `printed` and `locked` in the `anchor`.
 - README, limitations: the selected cell and the windows of a workbook are
-  kept; what is lost of a chart's frame (its name,
-  alternative text, hyperlink) was not mentioned.
+  kept, though it said they are not.
 
 ## [0.9.12] - 2026-12-22
 

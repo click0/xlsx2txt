@@ -510,3 +510,90 @@ def test_order_is_seen_by_diff_and_checked(tmp_path):
     path.write_text(path.read_text(encoding="utf-8").replace('"layer": 0', '"layer": "low"', 1), encoding="utf-8")
     with pytest.raises(FormatError, match="layer"):
         read_model(tmp_path / "out")
+
+
+# ---------------------------------------------------------------------------
+# Frames of charts: name, alternative text, hyperlink, macro, locks
+# ---------------------------------------------------------------------------
+
+def _framed(path, frames, client_data="<clientData/>"):
+    """A sheet with a chart per frame (name -> the start tag's attributes and
+    content of ``cNvPr``) and a picture, and a chart sheet with a named chart."""
+    wb = Workbook()
+    ws = wb.active
+    ws.append([1, 2, 3])
+
+    def chart():
+        result = BarChart()
+        result.add_data(Reference(ws, min_col=1, max_col=3, min_row=1))
+        return result
+    for number in range(len(frames)):
+        ws.add_chart(chart(), f"C{number * 20 + 1}")
+    ws.add_image(Image(BytesIO(_png("red"))), "A9")
+    wb.create_chartsheet("Alone").add_chart(chart())
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    for drawing, names in (("drawing1", frames), ("drawing2", ['name="Alone at last"/>'])):
+        part = f"xl/drawings/{drawing}.xml"
+        xml = parts[part].decode()
+        for number, frame in enumerate(names, 1):
+            xml = xml.replace(f'<cNvPr id="{number}" name="Chart {number}" />', f'<cNvPr id="{number}" {frame}', 1)
+        parts[part] = re.sub(r"<clientData />", client_data, xml).encode()
+    rels = "xl/drawings/_rels/drawing1.xml.rels"
+    parts[rels] = parts[rels].replace(b"</Relationships>", (
+        '<Relationship Id="rId70" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+        'Target="https://example.com/?a=1&amp;b=2" TargetMode="External"/></Relationships>').encode())
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+
+def test_chart_frames(tmp_path):
+    _framed(tmp_path / "a.xlsx", [
+        'name="Chart 1"/>',  # as openpyxl writes it
+        'name="Продажі &amp; &quot;co&quot;" descr="Sales by month" title="Sales">'
+        '<a:hlinkClick r:id="rId70" tooltip="More"/></cNvPr>',
+        'name="Chart 7"/>',  # Excel's own name, of another number
+    ])
+    model = export_xlsx(tmp_path / "a.xlsx", tmp_path / "out")
+    charts = model["sheets"][0]["charts"]
+    assert ["frame" in chart for chart in charts] == [False, True, True]
+    assert charts[1]["frameRels"] == {
+        "rId1": {"type": "hyperlink", "target": "https://example.com/?a=1&b=2", "external": True}}
+    assert "frameRels" not in charts[2]
+    assert "Alone at last" in model["workbook"]["chartsheets"][0]["charts"][0]["frame"]
+    import_dir(tmp_path / "out", tmp_path / "b.xlsx")
+    with zipfile.ZipFile(tmp_path / "b.xlsx") as archive:
+        drawing = archive.read("xl/drawings/drawing1.xml").decode()
+        rels = archive.read("xl/drawings/_rels/drawing1.xml.rels").decode()
+        assert 'name="Alone at last"' in archive.read("xl/drawings/drawing2.xml").decode()
+    assert re.findall(r'<(?:\w+:)?cNvPr id="(\d+)" name="([^"]*)"', drawing)[:3] == [
+        ("1", "Chart 1"), ("2", "Продажі &amp; &quot;co&quot;"), ("3", "Chart 7")]
+    assert 'descr="Sales by month" title="Sales"' in drawing
+    link = re.search(r'hlinkClick[^>]* r:id="([^"]*)"', drawing).group(1)
+    assert re.search(rf'Id="{link}"[^>]*Target="https://example.com/\?a=1&amp;b=2" TargetMode="External"', rels)
+    assert len(load_workbook(tmp_path / "b.xlsx").worksheets[0]._charts) == 3
+    assert diff_models(model, export_model(tmp_path / "b.xlsx"), ignore_cached=True) == []
+
+
+def test_not_printed_and_not_locked(tmp_path):
+    _framed(tmp_path / "a.xlsx", ['name="Chart 1"/>'], '<clientData fLocksWithSheet="0" fPrintsWithSheet="0"/>')
+    model = export_xlsx(tmp_path / "a.xlsx", tmp_path / "out")
+    sheet = model["sheets"][0]
+    for entry in sheet["charts"] + sheet["images"]:
+        assert entry["anchor"]["locked"] is False and entry["anchor"]["printed"] is False
+    import_dir(tmp_path / "out", tmp_path / "b.xlsx")
+    with zipfile.ZipFile(tmp_path / "b.xlsx") as archive:
+        drawing = archive.read("xl/drawings/drawing1.xml").decode()
+    assert re.findall(r"<clientData[^>]*>", drawing) == ['<clientData fLocksWithSheet="0" fPrintsWithSheet="0" />'] * 2
+    assert diff_models(model, export_model(tmp_path / "b.xlsx"), ignore_cached=True) == []
+
+
+def test_missing_picture_of_a_chart_frame(tmp_path):
+    _framed(tmp_path / "a.xlsx", ['name="Sales"/>'])
+    model = export_model(tmp_path / "a.xlsx")
+    model["sheets"][0]["charts"][0]["frameRels"] = {"rId1": {"type": "image", "file": "gone.png"}}
+    assert any("gone.png" in error for error in validate_model(model))
+    with pytest.raises(ValueError, match="gone.png"):
+        import_model(model, tmp_path / "b.xlsx")
