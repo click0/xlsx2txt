@@ -50,7 +50,7 @@ from xlsx2txt.package import (
 )
 from xlsx2txt import phonetic
 from xlsx2txt.pivots import export_pivots
-from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name
+from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name, set_layers
 from xlsx2txt.openpyxl_fixes import check_openpyxl, stylesheet_extensions
 from xlsx2txt.styles import (
     StyleTable,
@@ -994,6 +994,9 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["images"] = sheet_images
         if ws._charts:
             sheet["charts"] = _charts_to_json(ws, chart_sources)
+        set_layers([(chart, source["anchor"]) for chart, source in zip(sheet.get("charts", []),
+                                                                       chart_sources.get(ws.title, []))],
+                   [(image, found[2]) for image, found in zip(sheet_images, images.get(ws.title, []))])
         if shapes.get(ws.title):
             sheet["shapes"] = shapes[ws.title]
         if ws.title in pivots["sheets"]:

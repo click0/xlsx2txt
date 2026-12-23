@@ -325,6 +325,10 @@ def _check_shape(data: Any, shape: dict[str, str], where: str) -> None:
 
 def _check_sheet(sheet: Any, where: str) -> None:
     _check_shape(sheet, _SHEET_SHAPE, where)
+    for kind in ("charts", "images", "shapes"):
+        for number, entry in enumerate(sheet.get(kind, [])):
+            if "layer" in entry:
+                _check(entry["layer"], "int", f"{where}: {kind}[{number}].layer")
     dimensions = sheet.get("dimensions", {})
     for kind in ("columns", "rows"):
         if kind in dimensions:

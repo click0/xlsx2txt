@@ -1,5 +1,7 @@
 """Tests for images, charts, rich text and VBA sources."""
 
+import re
+import zipfile
 from io import BytesIO
 from pathlib import Path
 
@@ -9,14 +11,17 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.drawing.image import Image
-from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
+from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor, AnchorMarker, OneCellAnchor, TwoCellAnchor
+from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
 from PIL import Image as PILImage
 
-from xlsx2txt import diff_models, export_model, export_xlsx, import_dir, load_model
+from xlsx2txt import diff_models, export_model, export_xlsx, import_dir, import_model, load_model
 from xlsx2txt.compare import validate_model
 from xlsx2txt.converter import roundtrip_diff
 from xlsx2txt.drawings import anchor_from_json, anchor_to_json
 from xlsx2txt.importer import _vba_archive
+from xlsx2txt.storage import FormatError, read_model
+from xlsx2txt.xmlfrag import local_name, split_children
 
 
 def _png(color, size=(20, 10)):
@@ -407,3 +412,101 @@ def test_picture_with_svg(tmp_path):
         assert archive.read(target) == svg
     assert 'Extension="svg" ContentType="image/svg+xml"' in types
     assert export_model(tmp_path / "again.xlsx")["sheets"][0]["images"] == model["sheets"][0]["images"]
+
+
+# ---------------------------------------------------------------------------
+# The order of pictures and charts
+# ---------------------------------------------------------------------------
+
+def _layered(path, order):
+    """A picture, three charts of all kinds of anchors and a text box, drawn
+    in the given order of names."""
+    anchors = {
+        "one": OneCellAnchor(_from=AnchorMarker(col=1, row=1), ext=XDRPositiveSize2D(cx=3000000, cy=2000000)),
+        "two": TwoCellAnchor(_from=AnchorMarker(col=2, row=2), to=AnchorMarker(col=6, row=9)),
+        "abs": AbsoluteAnchor(pos=XDRPoint2D(x=9525, y=9525), ext=XDRPositiveSize2D(cx=3000000, cy=2000000)),
+    }
+    wb = Workbook()
+    ws = wb.active
+    ws.append([1, 2, 3])
+    for title, anchor in anchors.items():
+        chart = BarChart()
+        chart.title = title
+        chart.add_data(Reference(ws, min_col=1, max_col=3, min_row=1))
+        chart.anchor = anchor
+        ws.add_chart(chart)
+    buffer = BytesIO()
+    PILImage.new("RGB", (9, 9)).save(buffer, format="PNG")
+    ws.add_image(Image(buffer), "C3")
+    wb.save(path)
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    drawing = "xl/drawings/drawing1.xml"
+    root, children = split_children(parts[drawing].decode())
+    numbers = {"one": 1, "two": 2, "abs": 3, "picture": 4}
+    found = {name: next(c for c in children if f'r:id="rId{n}"' in c or f'r:embed="rId{n}"' in c)
+             for name, n in numbers.items()}
+    found["box"] = ('<twoCellAnchor><from><col>1</col><colOff>0</colOff><row>1</row><rowOff>0</rowOff></from>'
+                    '<to><col>3</col><colOff>0</colOff><row>3</row><rowOff>0</rowOff></to><sp><nvSpPr>'
+                    '<cNvPr id="50" name="Box"/><cNvSpPr/></nvSpPr><spPr/></sp><clientData/></twoCellAnchor>')
+    xml = parts[drawing].decode()
+    start = xml.index(children[0])
+    parts[drawing] = (xml[:start] + "".join(found[name] for name in order) + "</wsDr>").encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+
+def _drawn(path):
+    """What is drawn on the first sheet, from the bottom up: the title of a
+    chart with the kind of its anchor, or the picture or box."""
+    result = []
+    with zipfile.ZipFile(path) as archive:
+        rels = dict(re.findall(r'Target="([^"]*)" Id="([^"]*)"', archive.read(
+            "xl/drawings/_rels/drawing1.xml.rels").decode()))
+        targets = {rel_id: target for target, rel_id in rels.items()}
+        for anchor in split_children(archive.read("xl/drawings/drawing1.xml").decode())[1]:
+            chart = re.search(r'chart\b[^>]* r:id="([^"]*)"', anchor)
+            if chart:
+                title = re.search(r"<(?:a:)?t>(\w+)<", archive.read(targets[chart.group(1)].lstrip("/")).decode())
+                result.append((title.group(1), local_name(anchor)))
+            else:
+                result.append("picture" if "pic>" in anchor else "box")
+    return result
+
+
+@pytest.mark.parametrize("order", [
+    ["picture", "one", "box", "two", "abs"],
+    ["two", "one", "picture", "abs", "box"],  # as openpyxl writes them: by kind of anchor
+    ["abs", "picture", "two", "one", "box"],
+    ["box", "one", "two", "picture", "abs"],
+])
+def test_order_of_pictures_and_charts(tmp_path, order):
+    _layered(tmp_path / "a.xlsx", order)
+    before = _drawn(tmp_path / "a.xlsx")
+    assert [x if isinstance(x, str) else x[0] for x in before] == order
+    model = export_xlsx(tmp_path / "a.xlsx", tmp_path / "out")
+    sheet = model["sheets"][0]
+    assert ["layer" in g for g in sheet["charts"] + sheet["images"]] == [order[0] != "two"] * 4
+    import_dir(tmp_path / "out", tmp_path / "b.xlsx")
+    assert _drawn(tmp_path / "b.xlsx") == before
+    assert diff_models(model, export_model(tmp_path / "b.xlsx"), ignore_cached=True) == []
+
+
+def test_picture_without_layer_goes_on_top(tmp_path):
+    _layered(tmp_path / "a.xlsx", ["picture", "one", "box", "two", "abs"])
+    model = export_model(tmp_path / "a.xlsx")
+    del model["sheets"][0]["images"][0]["layer"]
+    import_model(model, tmp_path / "b.xlsx")
+    assert [x for x in _drawn(tmp_path / "b.xlsx") if x != "box"][-1] == "picture"
+
+
+def test_order_is_seen_by_diff_and_checked(tmp_path):
+    _layered(tmp_path / "a.xlsx", ["picture", "one", "two", "abs", "box"])
+    _layered(tmp_path / "b.xlsx", ["one", "picture", "two", "abs", "box"])
+    assert diff_models(export_model(tmp_path / "a.xlsx"), export_model(tmp_path / "b.xlsx"))
+    export_xlsx(tmp_path / "a.xlsx", tmp_path / "out")
+    path = tmp_path / "out" / "data" / "sheets" / "Sheet.json"
+    path.write_text(path.read_text(encoding="utf-8").replace('"layer": 0', '"layer": "low"', 1), encoding="utf-8")
+    with pytest.raises(FormatError, match="layer"):
+        read_model(tmp_path / "out")

@@ -6,6 +6,18 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- Charts of a sheet changed places when their anchors were of different
+  kinds (one moves and sizes with its cells, another only moves): each came
+  back where the other one was.
+- Pictures and charts lying over each other came back in another order,
+  charts first: a picture under a chart then covered it. Their order is kept
+  as `layer`, written only when it is not the one openpyxl writes. Shapes
+  between them are put back in the right place too.
+- README, limitations: the selected cell and the windows of a workbook are
+  kept; what is lost of a chart's frame (its name,
+  alternative text, hyperlink) was not mentioned.
+
 ## [0.9.12] - 2026-12-22
 
 ### Changed

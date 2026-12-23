@@ -34,7 +34,7 @@ from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chartsheet.properties import ChartsheetProperties
 from openpyxl.comments import Comment
 from openpyxl.drawing.image import Image
-from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor, AnchorMarker, OneCellAnchor
+from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor, AnchorMarker, OneCellAnchor, TwoCellAnchor
 from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
 from openpyxl.formatting.rule import (
     CellIsRule,
@@ -675,8 +675,8 @@ def images_and_charts() -> tuple[Workbook, dict]:
     tab color, zoom, page setup and footer, and a hidden one. The first
     chart has what Excel stores and openpyxl does not read: a colors part, its
     own theme colors (a theme override), the Excel 2010 style and an Excel
-    2016 extension. Sheet "In cells": pictures
-    placed in cells."""
+    2016 extension. Sheet "Report": a chart over another one, both over a
+    picture. Sheet "In cells": pictures placed in cells."""
     wb = _new_workbook("Images and charts")
     ws = wb.active
     ws.title = "Data"
@@ -798,6 +798,16 @@ def images_and_charts() -> tuple[Workbook, dict]:
     report = wb.create_sheet("Report")
     report["A1"] = "A chart on another sheet, built from the Data sheet"
     report.add_chart(doughnut, "A3")
+    # A small chart that moves and sizes with its cells lies over the first
+    # one, and both over a picture: the order is given by "layers" below.
+    small = BarChart()
+    small.title = "Visitors"
+    small.add_data(Reference(ws, min_col=4, min_row=1, max_row=last), titles_from_data=True)
+    small.set_categories(categories)
+    small.anchor = TwoCellAnchor(_from=AnchorMarker(col=6, row=10), to=AnchorMarker(col=11, row=20))
+    report.add_chart(small)
+    panel = Image(io.BytesIO(_png((221, 235, 247), (760, 340))))
+    report.add_image(panel, "A2")
 
     from xlsx2txt.drawings import chart_to_json
 
@@ -813,6 +823,7 @@ def images_and_charts() -> tuple[Workbook, dict]:
     return wb, {
         "charts": {"Data": [{"xml": xml, "rels": {"rId1": {"type": "chartColorStyle", "file": "colors.xml"},
                                                   "rId2": {"type": "themeOverride", "file": "theme.xml"}}}]},
+        "layers": {"Report": [1, 2, 0]},  # doughnut, small, panel
         "chart_parts": {"colors.xml": CHART_COLORS.encode(), "theme.xml": _chart_theme().encode()},
         "metadata": CELL_PICTURES_METADATA,
         "cell_metadata": {"In cells": {"B2": {"vm": 1}, "B3": {"vm": 2}}},

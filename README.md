@@ -199,6 +199,9 @@ preview for diffs, `xml` is the shape as Excel stores it and is what import
 uses — edit the text inside `xml`. `rels` holds what the shape links to (a
 hyperlink target, or a picture fill stored in `data/media/`), `layer` the
 number of pictures and charts drawn below it (absent when it is on top).
+Pictures and charts have a `layer` too when the sheet draws them in another
+order than openpyxl writes (by the type of `anchor`: twoCell, oneCell,
+absolute, and charts before pictures in each); those added without one go on top.
 
 `extensions` keeps the sheet's Excel 2010+ extensions (sparklines, extended
 conditional formatting such as negative data bars, drop-down lists from
@@ -255,13 +258,15 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 - The calculation chain is not kept; Excel recreates it when the file is
   opened.
 - Not kept on purpose, because Excel rewrites them on every save and they
-  would only add noise to diffs: the selected cell, window size and position,
-  the Excel build (`fileVersion`), the file's local path and revision ids.
+  would only add noise to diffs: the Excel build (`fileVersion`), the file's
+  local path and revision ids.
 - A chart is stored as openpyxl understands it (and `export` warns about it)
   only when it refers to parts other than its style, colors, theme override,
   shapes, embedded data and pictures; then features openpyxl does not know are lost.
-- The drawing order of shapes relative to pictures and charts is kept; pictures
-  and charts among themselves are restored charts first.
+- The frame of a chart is written by openpyxl: the chart's name in the
+  selection pane (charts become `Chart 1`, `Chart 2`…), its alternative text,
+  hyperlink and locks are lost, and so is "do not print" or "not locked" of a
+  chart or picture. Shapes keep all of them.
 - Formulas are not calculated. The last results are written back when the
   export was not edited, else left out; Excel calculates all formulas when
   the restored file is opened, and so does LibreOffice when there are none.
