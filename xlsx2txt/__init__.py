@@ -1,6 +1,6 @@
 """xlsx2txt - Bidirectional Excel converter for Git version control."""
 
-__version__ = "0.9.13"
+__version__ = "0.9.14"
 __author__ = "Vladyslav V. Prodan"
 
 # openpyxl must read and write with ElementTree, not lxml (see openpyxl_backend).

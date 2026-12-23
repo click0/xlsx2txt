@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.14] - 2026-12-23
+
 ### Fixed
 - **Formulas filled down or across** (shared formulas) were exported wrong
   when they had a reference like `B2:OFFSET(…)` or `A1:INDEX(…)`: its first
