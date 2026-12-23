@@ -14,6 +14,7 @@ import re
 import struct
 import sys
 import zipfile
+from copy import copy
 from pathlib import Path
 
 import xlsx2txt  # noqa: F401  (first: it loads openpyxl without lxml and applies its fixes)
@@ -75,6 +76,7 @@ from openpyxl.styles import (
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.numbers import NumberFormat
 from openpyxl.styles.table import TableStyle, TableStyleElement, TableStyleList
+from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.workbook.protection import WorkbookProtection
@@ -310,6 +312,8 @@ def styles() -> tuple[Workbook, dict]:
     wb.add_named_style(highlight)
     ws["F6"] = "Named style"
     ws["F6"].style = "Highlight"
+    # A column with the style: new cells in it get it (openpyxl has no .style for columns).
+    ws.column_dimensions["K"]._style = copy(highlight.as_tuple())
     # A built-in style changed (Home > Cell Styles > Modify): Heading 1 in green.
     heading = NamedStyle(name="Heading 1", builtinId=16, font=Font(bold=True, size=15, color="FF00B050"),
                          border=Border(bottom=Side(style="thick", color="FF00B050")))
@@ -866,8 +870,13 @@ def rich_text() -> tuple[Workbook, dict]:
     """Cells with several differently formatted runs of text: bold, italic,
     underline, strike, colors, fonts and sizes, super- and subscript, line
     breaks, several scripts; rich text in merged cells and next to formulas;
-    Japanese text with its reading (furigana)."""
+    Japanese text with its reading (furigana), a date in the format Excel in
+    Japanese has under a number only, a value left under a merged cell. All
+    cells are centered vertically by the default format, as Excel in Chinese,
+    Japanese and Korean does."""
     wb = _new_workbook("Rich text")
+    wb._alignments = IndexedList([Alignment(vertical="center")])
+    wb._named_styles["Normal"].alignment = Alignment(vertical="center")
     ws = wb.active
     ws.title = "Notes"
     ws["A1"] = CellRichText([
@@ -908,6 +917,8 @@ def rich_text() -> tuple[Workbook, dict]:
         "日本語 ", TextBlock(InlineFont(b=True), "太字"), " · Ελληνικά ",
         TextBlock(InlineFont(i=True), "πλάγια"), " · ✅",
     ])
+    ws["C11"] = 42  # under the merged cell: Excel keeps such values, and formulas see them
+    ws["B17"] = "=C11*2"
     ws.merge_cells("A10:C11")
     ws["A10"] = CellRichText([
         TextBlock(InlineFont(b=True, sz=13, color="FF1F4E79"), "Merged: "),
@@ -921,6 +932,9 @@ def rich_text() -> tuple[Workbook, dict]:
     # added to the saved file). PHONETIC() returns the reading.
     ws["A15"] = "東京都"
     ws["B15"] = "=PHONETIC(A15)"
+    ws["C15"] = 46022
+    ws["C15"].number_format = "0"
+    ws["C15"]._style.numFmtId = 31  # 2025年12月31日
     furigana = wb._fonts.add(Font(name="Yu Gothic", sz=6, family=3, charset=128))
     ws.column_dimensions["A"].width = 40
     ws.column_dimensions["B"].width = 12

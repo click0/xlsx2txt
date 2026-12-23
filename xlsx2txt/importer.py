@@ -3,6 +3,7 @@
 import datetime
 import html
 import io
+import json
 import math
 import re
 import shutil
@@ -38,27 +39,34 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.merge import MergedCellRange
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor
-from openpyxl.utils.exceptions import CellCoordinatesException
+from openpyxl.utils.exceptions import CellCoordinatesException, IllegalCharacterError
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.worksheet.table import Table
 from openpyxl.xml.functions import fromstring
 
-from xlsx2txt.openpyxl_fixes import check_openpyxl, exact_numbers
+from xlsx2txt.openpyxl_fixes import MAX_COLUMN, MAX_ROW, check_openpyxl, exact_numbers, plain_ranges
 from xlsx2txt.drawings import build_image, chart_from_json
 from xlsx2txt.extensions import cf_key
-from xlsx2txt.exporter import formatted_lines
+from xlsx2txt.exporter import formatted_lines, record_type
 from xlsx2txt.package import MACRO_SHEETS, patch_package, ribbon_relationships
 from xlsx2txt import phonetic
 from xlsx2txt.pivots import PivotBuilder
 from xlsx2txt.styles import (
     StyleApplier,
+    alignment_from_json,
+    alignment_to_json,
     rich_text_from_json,
     border_from_json,
+    border_to_json,
     color_from_json,
     colors_from_json,
     dxf_from_json,
     fill_from_json,
+    fill_to_json,
     font_from_json,
+    font_to_json,
+    protection_from_json,
+    protection_to_json,
     renumber_dxfs,
     table_styles_from_json,
 )
@@ -76,10 +84,29 @@ _ROOT_RELS = (
 )
 
 
-def decode_value(value: Any, value_type: str) -> Any:
-    """Inverse of :func:`xlsx2txt.exporter.encode_value`."""
+def decode_value(value: Any, value_type: str | None) -> Any:
+    """Inverse of :func:`xlsx2txt.exporter.encode_value`. A value that is not
+    of its type (written by hand) raises a ``ValueError``: it would become
+    text without a word."""
     if value is None:
         return None
+    if value_type == "n":
+        if isinstance(value, str):
+            try:
+                value = float(value) if re.search(r"[.eE]", value) else int(value)
+            except ValueError:
+                raise ValueError(f"{value!r} is not a number (t is \"n\"; text has t \"s\")") from None
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{value!r} is not a number (t is \"n\")")
+        return value
+    if value_type == "b":
+        if isinstance(value, bool) or value in (0, 1):
+            return bool(value)
+        raise ValueError(f"{value!r} is not true or false (t is \"b\")")
+    if value_type in ("s", "e"):
+        if isinstance(value, (list, dict)):
+            raise ValueError(f"the value is not text (t is {json.dumps(value_type)}; formatted text has t \"rs\")")
+        return value if isinstance(value, str) else json.dumps(value)
     if value_type == "d":
         if "T" in value:
             return datetime.datetime.fromisoformat(value)
@@ -90,7 +117,7 @@ def decode_value(value: Any, value_type: str) -> Any:
         return rich_text_from_json(value)
     if value_type == "td":
         return datetime.timedelta(seconds=value)
-    return value
+    raise ValueError(f"unknown type {value_type!r}")
 
 
 def _set_attrs(obj: Any, data: dict[str, Any]) -> None:
@@ -108,6 +135,16 @@ def _apply_default_style(wb: Workbook, styles: dict[str, Any]) -> None:
     fills[0] = fill_from_json(styles["fills"][default["fill"]])
     wb._fills = IndexedList(fills)
     wb._borders = IndexedList([border_from_json(styles["borders"][default["border"]])])
+    wb._alignments = IndexedList([alignment_from_json(styles["alignments"][default["alignment"]])])
+    wb._protections = IndexedList([protection_from_json(styles["protections"][default["protection"]])])
+    # openpyxl's "Normal" has a look of its own, unless the model says otherwise.
+    for named in wb._named_styles:
+        for key, table, value, to_json in (
+                ("fontId", wb._fonts, named.font, font_to_json), ("fillId", wb._fills, named.fill, fill_to_json),
+                ("borderId", wb._borders, named.border, border_to_json),
+                ("alignmentId", wb._alignments, named.alignment, alignment_to_json),
+                ("protectionId", wb._protections, named.protection, protection_to_json)):
+            setattr(named._style, key, 0 if to_json(value) == to_json(table[0]) else table.add(value))
 
 
 def _merge_cells(ws, refs: list[str]) -> None:
@@ -137,7 +174,10 @@ def _overlapping(ranges: list) -> bool:
 
 def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -> None:
     column_letter, row = coordinate_from_string(coord)
-    cell = ws.cell(row=row, column=column_index_from_string(column_letter))
+    column = column_index_from_string(column_letter)
+    if row > MAX_ROW or column > MAX_COLUMN:
+        raise ValueError("Excel has no such cell: the last one is XFD1048576")
+    cell = ws.cell(row=row, column=column)
 
     if "s" in record:
         applier.apply(cell, record["s"])
@@ -148,21 +188,33 @@ def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -
     if "link" in record:
         cell.hyperlink = Hyperlink(ref=coord, **record["link"])
 
-    value_type = record.get("t")
+    value_type = record_type(record)
     if value_type == "f":
         f_type = record.get("fType")
-        if f_type == "array":
-            cell.value = ArrayFormula(ref=record["fRef"], text=record["f"])
-        elif f_type == "dataTable":
+        if f_type == "dataTable":
             cell.value = DataTableFormula(**record["fAttrs"])
         else:
-            cell.value = record["f"]
-            cell.data_type = "f"  # an empty formula ("=") would become text
+            formula = record["f"] if "f" in record or "v" not in record else record["v"]
+            if not isinstance(formula, str):
+                raise ValueError(f"the formula is not text: {formula!r}")
+            if not formula.startswith("="):  # openpyxl takes the first character for it
+                formula = "=" + formula
+            if f_type == "array":
+                cell.value = ArrayFormula(ref=record["fRef"], text=formula)
+            else:
+                cell.value = formula
+                cell.data_type = "f"  # an empty formula ("=") would become text
     else:
-        cell.value = decode_value(record.get("v"), value_type)
-        # Keep literal strings that look like formulas or errors as strings.
-        if value_type == "s" and cell.data_type != "s":
-            cell.data_type = "s"
+        value = decode_value(record.get("v"), value_type)
+        try:
+            cell.value = value
+        except IllegalCharacterError:
+            raise ValueError("the text has a control character, which Excel cannot hold") from None
+        # Keep literal strings that look like formulas or errors as strings,
+        # and errors openpyxl does not know (#SPILL!, #CALC!) as errors.
+        if value is not None and value_type in ("s", "e"):
+            cell.data_type = value_type
+            cell._value = value  # openpyxl cuts text at 32767 characters
 
     if "comment" in record:
         comment = record["comment"]
@@ -176,6 +228,8 @@ def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -
 
 def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
     for letter, data in dims.get("columns", {}).items():
+        if column_index_from_string(letter) > MAX_COLUMN:
+            raise ValueError(f"dimensions.columns: Excel has no column {letter}, the last one is XFD")
         dim = ws.column_dimensions[letter]
         dim.width = data.get("width", 0)  # (0 is not written: a column without a width)
         if data.get("autoWidth"):
@@ -191,6 +245,8 @@ def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
             applier.apply(dim, data["s"])
 
     for number, data in dims.get("rows", {}).items():
+        if not str(number).isdecimal() or not 1 <= int(number) <= MAX_ROW:
+            raise ValueError(f"dimensions.rows: Excel has no row {number!r}, they are 1 to {MAX_ROW}")
         dim = ws.row_dimensions[int(number)]
         if "height" in data:
             dim.height = data["height"]
@@ -284,7 +340,11 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
 
     printing = sheet.get("print", {})
     if "area" in printing:
-        ws.print_area = printing["area"]
+        if plain_ranges(printing["area"], None):
+            ws.print_area = printing["area"]
+        else:  # a formula written by hand: exports have it in definedNames
+            ws.defined_names["_xlnm.Print_Area"] = DefinedName("_xlnm.Print_Area",
+                                                               attr_text=printing["area"].removeprefix("="))
     if "titleRows" in printing:
         ws.print_title_rows = printing["titleRows"]
     if "titleCols" in printing:
@@ -309,6 +369,8 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
         data = dict(data)
         sqref = data.pop("sqref")
         item_list = data.pop("list", None)
+        if item_list is not None and not data.get("formula1"):  # written by hand: for older versions of Excel
+            data["formula1"] = '"' + item_list.replace('"', "") + '"'
         dv = DataValidation(**data)
         if item_list is not None:
             dv.item_list = item_list  # written by openpyxl_fixes
@@ -358,7 +420,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
 
 def _defined_name(data: dict[str, Any]) -> DefinedName:
     extra = {k: v for k, v in data.items() if k not in ("name", "value") and k in DefinedName.__attrs__}
-    return DefinedName(name=data["name"], attr_text=data["value"], **extra)
+    return DefinedName(name=data["name"], attr_text=str(data["value"]).removeprefix("="), **extra)
 
 
 _CONTENT_TYPES = (
@@ -460,7 +522,8 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
         setattr(wb.properties, name, value)
 
     _set_attrs(wb.calculation, workbook.get("calculation", {}))
-    settings = workbook.get("settings") or {}
+    settings = dict(workbook.get("settings") or {})
+    settings.pop("dateCompatibility", None)  # of Strict workbooks only (exports before 0.9.15 have it)
     wb.code_name = settings.get("codeName")
     wb.workbook_properties = WorkbookProperties(**settings)  # written by openpyxl_fixes
     if workbook.get("views"):

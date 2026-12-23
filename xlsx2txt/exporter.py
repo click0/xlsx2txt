@@ -8,13 +8,14 @@ import posixpath
 import re
 import tempfile
 import zipfile
+from copy import copy
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable
 from xml.etree import ElementTree
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.cell.cell import Cell as OpenpyxlCell, MergedCell
+from openpyxl.cell.cell import ERROR_CODES, Cell as OpenpyxlCell, MergedCell
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.packaging.core import DocumentProperties
 from openpyxl.workbook.properties import WorkbookProperties
@@ -176,6 +177,28 @@ def encode_value(value: Any) -> dict[str, Any]:
     return {"v": str(value), "t": "s"}
 
 
+def record_type(record: dict[str, Any]) -> str | None:
+    """The type of a cell record: ``t``, or for one written by hand without
+    it, what Excel would take the value for."""
+    if record.get("t") is not None:
+        return record["t"]
+    if "f" in record or "fType" in record:
+        return "f"
+    value = record.get("v")
+    if isinstance(value, bool):
+        return "b"
+    if isinstance(value, (int, float)):
+        return "n"
+    if isinstance(value, list):
+        return "rs"
+    if isinstance(value, str):
+        return "f" if value.startswith("=") and len(value) > 1 else "e" if value in ERROR_CODES else "s"
+    return None
+
+
+MAX_TEXT = 32767  # characters in a cell
+
+
 def _on_the_grid(row: int, col: int) -> bool:
     """A cell Excel can hold (a broken file may say A0 or row 16777214)."""
     return 1 <= row <= 1048576 and 1 <= col <= 16384
@@ -272,6 +295,8 @@ def _export_dimensions(ws, styles: StyleTable) -> dict[str, Any]:
     formatted_columns = any("s" in data for data in columns.values())
     rows = {}
     for number, dim in sorted(ws.row_dimensions.items()):
+        if not _on_the_grid(number, 1):
+            continue
         data = {}
         if dim.height is not None:
             data["height"] = dim.height
@@ -559,7 +584,8 @@ def _export_workbook_settings(path) -> dict[str, Any]:
         return {}
     present = {name.rsplit("}", 1)[-1] for name in element.attrib}
     return pick_attrs(WorkbookProperties.from_tree(element),
-                      [name for name in WorkbookProperties.__attrs__ if name in present and name != "date1904"])
+                      [name for name in WorkbookProperties.__attrs__ if name in present
+                       and name not in ("date1904", "dateCompatibility")])  # the latter is of Strict workbooks only
 
 
 def _active_sheet(wb) -> int:
@@ -956,7 +982,11 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     styles.add_named(wb._named_styles)  # first: it tells the default style's (localized) name
     default_cell = OpenpyxlCell(wb.worksheets[0]) if wb.worksheets else None
     if default_cell is not None:
+        if wb._cell_styles:
+            default_cell._style = copy(wb._cell_styles[0])
+            default_cell._style.numFmtId = 0  # cells with another one name their format
         styles.add(default_cell)
+    fonts = getattr(wb, "fonts_as_read", wb._fonts)  # phonetic guides refer to them by number
 
     chart_sources, chart_parts, chart_media, chart_kept, chart_warnings = extract_charts(path)
     picture_media: dict[str, bytes] = {}  # what pictures link (see drawings.picture_xml)
@@ -970,6 +1000,11 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         if outside:
             warnings.append(f"Sheet '{ws.title}': {len(outside)} cell(s) outside the sheet (e.g. row "
                             f"{outside[0][0]}, column {outside[0][1]}) are left out, as Excel does")
+        long = [cell.coordinate for cell in ws._cells.values()
+                if isinstance(cell.value, str) and len(cell.value) > MAX_TEXT and cell.data_type == "s"]
+        if long:
+            warnings.append(f"Sheet '{ws.title}': the text of {', '.join(long[:3])}{'...' if len(long) > 3 else ''} is "
+                            f"longer than Excel allows ({MAX_TEXT} characters); it is kept")
     # A sheet whose part is missing or cannot be read is skipped by openpyxl.
     read = set(wb.sheetnames)
     warnings.extend(f"Sheet '{name}' is listed in the workbook but its part is missing or cannot be read: "
@@ -1044,8 +1079,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             # part, by number, which changes on import: kept by content.
             for index, fragment in enumerate(sheet["xmlElements"]):
                 found = _PHONETIC_FONT.search(fragment) if local_name(fragment) == "phoneticPr" else None
-                if found and int(found.group(1)) < len(wb._fonts):
-                    sheet["phoneticFont"] = font_to_json(wb._fonts[int(found.group(1))])
+                if found and int(found.group(1)) < len(fonts):
+                    sheet["phoneticFont"] = font_to_json(fonts[int(found.group(1))])
                     sheet["xmlElements"][index] = fragment[:found.start()] + fragment[found.end():]
         if extras.get("linkedElements"):
             sheet["linkedElements"] = extras["linkedElements"]
@@ -1090,8 +1125,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     def by_content(guides: dict[str, Any]) -> dict[str, Any]:
         guides = dict(guides)
         font_id = guides.pop("fontId", None)
-        if font_id is not None and font_id < len(wb._fonts):
-            guides["font"] = font_to_json(wb._fonts[font_id])
+        if font_id is not None and font_id < len(fonts):
+            guides["font"] = font_to_json(fonts[font_id])
         return guides
 
     for sheet in sheets:

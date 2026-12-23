@@ -132,6 +132,18 @@ def test_names_come_back(tmp_path, names):
     assert _names(restored) == sorted(names, key=str)
 
 
+def test_sheets_that_are_not_read_are_counted(tmp_path):
+    """localSheetId and activeTab are places among all the sheets listed."""
+    source = _named(tmp_path, [("_xlnm.Print_Area", 3, "'S3'!$A$1:$B$2"), ("Local", 3, "S3!$A$1"),
+                               ("_xlnm.Print_Area", 0, "'My data'!$A$1:$A$9")])
+    _edit(source, {"xl/workbook.xml": lambda xml: re.sub(r'activeTab="\d+"', 'activeTab="3"', re.sub(
+        r'(<sheet [^>]*name="Ch"[^>]*>)', r'<sheet name="Module1" sheetId="77" state="visible" r:id=""/>\1', xml))})
+    model = export_model(source)
+    assert [s.get("print", {}).get("area") for s in model["sheets"]] == ["'My data'!$A$1:$A$9", "'S3'!$A$1:$B$2"]
+    assert [d["name"] for d in model["sheets"][1]["definedNames"]] == ["Local"]
+    assert model["workbook"]["activeSheet"] == 1
+
+
 def test_plain_print_settings_stay_in_print(tmp_path):
     model = export_model(_named(tmp_path, [("_xlnm.Print_Area", 2, "S3!$A$1:$B$2"),
                                            ("_xlnm.Print_Titles", 2, "S3!$1:$2")]))

@@ -6,6 +6,32 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Cells written or edited by hand**: a formula without its `=` lost its
+  first letter (`B3*C3` became `=3*C3`), one without `"t": "f"` was dropped,
+  `"t": "b"` with 1 and errors like `#SPILL!` became other types, a value
+  that is no number became text, and cells, rows and columns beyond the last
+  ones made a file Excel cannot open. Now `t` may be left out, and what
+  cannot be written is an error naming the cell.
+- **Values and formulas under merged cells** were lost. Excel keeps them
+  (after pasting a merged format, for example), and other formulas use them.
+- The alignment of the default cell format was lost: Excel in Chinese,
+  Japanese and Korean centers all cells vertically this way, and new or
+  empty cells were no longer centered.
+- In files where some formats of styles have no name (LibreOffice), cells got
+  another named style or none; columns and rows always lost theirs.
+- Dates in number formats Excel in Chinese, Japanese, Korean and Thai has
+  under a number only came back as plain numbers: kept as `numFmtId`.
+- In workbooks with sheets that cannot be read (modules of Excel 95), print
+  areas and local names went to other sheets or were lost.
+- Restored files had XML the format does not allow: a color scale or data bar
+  with a formula in the wrong order, the members chosen in OLAP pivot tables
+  (all but the last level were lost too), an attribute of Strict workbooks.
+- `import` and `verify` report sheet names Excel does not take (over 31
+  characters...).
+- Text over 32,767 characters (other programs allow it) was cut without a
+  word: it is kept, and `export` warns that Excel does not take it.
+
 ## [0.9.14] - 2026-12-23
 
 ### Fixed

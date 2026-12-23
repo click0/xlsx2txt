@@ -67,7 +67,7 @@ from contextlib import contextmanager
 from copy import copy, deepcopy
 
 from openpyxl.chartsheet import Chartsheet
-from openpyxl.descriptors.base import Descriptor, Integer, NoneSet, Typed
+from openpyxl.descriptors.base import Descriptor, Integer, NoneSet, String, Typed
 from openpyxl.descriptors.sequence import NestedSequence, Sequence
 from openpyxl.descriptors.serialisable import KEYWORDS, Serialisable
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -82,10 +82,12 @@ from openpyxl.packaging.relationship import Relationship, get_rels_path
 from openpyxl.pivot import cache as _pivot_cache, table as _pivot_table
 from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
 from openpyxl.reader import excel as _excel_reader
+from openpyxl.styles.alignment import Alignment
 from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles.fills import Fill, PatternFill
 from openpyxl.styles.named_styles import NamedStyle, _NamedCellStyle
+from openpyxl.styles.protection import Protection
 from openpyxl.styles.styleable import StyleableObject
 from openpyxl.styles.stylesheet import Stylesheet
 from openpyxl.utils.cell import (
@@ -243,8 +245,8 @@ _PLAIN_ROWS = r"\$?\d+:\$?\d+"
 _PLAIN_RANGE = re.compile(rf"(?:(?:'((?:[^']|'')*)'|([^\s'!,()\[\]]+))!)?({_PLAIN_AREA}|{_PLAIN_COLS}|{_PLAIN_ROWS})(?:,|$)")
 
 
-def _plain_ranges(value: str, title: str) -> list[str] | None:
-    """The ranges of a list of ranges of the sheet ``title``, None if
+def plain_ranges(value: str, title: str | None) -> list[str] | None:
+    """The ranges of a list of ranges of the sheet ``title`` (None: of any), None if
     ``value`` is anything else (a formula, a name, #REF!, another sheet)."""
     ranges = []
     position = 0
@@ -254,7 +256,7 @@ def _plain_ranges(value: str, title: str) -> list[str] | None:
             return None
         quoted, plain, cells = match.groups()
         sheet = quoted.replace("''", "'") if quoted is not None else plain
-        if sheet is not None and sheet.casefold() != title.casefold():
+        if None not in (sheet, title) and sheet.casefold() != title.casefold():
             return None
         ranges.append(cells)
         position = match.end()
@@ -264,18 +266,26 @@ def _plain_ranges(value: str, title: str) -> list[str] | None:
 def _assign_names(self) -> None:
     """openpyxl's ``WorkbookParser.assign_names``, keeping the built-in names
     it does not understand as names of the sheet."""
+    active = self.wb._active_sheet_index
+    if len(self.sheets) != len(self.wb._sheets) and 0 <= active < len(self.sheets):  # some were not read
+        names = self.wb.sheetnames
+        name = self.sheets[active].name
+        self.wb._active_sheet_index = names.index(name) if name in names else 0
     for index, names in self.defined_names.by_sheet().items():
         if index == "global":
             self.wb.defined_names = names
             continue
+        # The number counts the sheets that were not read too (modules of
+        # Excel 95, sheets whose part is missing): openpyxl took the next ones.
+        name = self.sheets[index].name if 0 <= index < len(self.sheets) else None
         try:
-            sheet = self.wb._sheets[index]
-        except IndexError:
+            sheet = self.wb[name]
+        except KeyError:
             warnings.warn(f"Defined names for sheet index {index} cannot be located")
             continue
         for name, defined in names.items():
             reserved = None if isinstance(sheet, Chartsheet) else defined.is_reserved
-            ranges = _plain_ranges(defined.value or "", sheet.title) if reserved in ("Print_Area", "Print_Titles") else None
+            ranges = plain_ranges(defined.value or "", sheet.title) if reserved in ("Print_Area", "Print_Titles") else None
             if reserved == "_FilterDatabase":
                 continue  # written again for the sheet's filter
             if reserved == "Print_Area" and ranges:
@@ -348,6 +358,7 @@ def _expand_named_style(self, style_ref):
     built-in style was changed (``customBuiltin``)."""
     named = _openpyxl_expand_named_style(self, style_ref)
     named.customBuiltin = style_ref.customBuiltin
+    named.format_number = style_ref.xfId
     xf = self.cellStyleXfs[style_ref.xfId]
     applied = {"font": xf.applyFont, "fill": xf.applyFill, "border": xf.applyBorder, "numFmt": xf.applyNumberFormat,
                **getattr(xf, "applied_as_read", {})}
@@ -608,8 +619,78 @@ def stylesheet_extensions(xml: str) -> str | None:
 _apply_stylesheet = _excel_reader.apply_stylesheet
 
 
+# The parts of a cell format: the list of the workbook, the number in a format.
+_FORMAT_PARTS = {"_fonts": "fontId", "_fills": "fillId", "_borders": "borderId", "_alignments": "alignmentId",
+                 "_protections": "protectionId"}
+
+
+def _number_formats_as_openpyxl(wb) -> None:
+    """Number the parts of the cell formats read as openpyxl expects them.
+
+    A cell refers to a named style by its place among the formats of styles
+    (``cellStyleXfs``), openpyxl by the one in its list of named styles:
+    where some formats have no name (LibreOffice writes such), cells got the
+    name of another style. And a cell without a format has the first cell
+    format, for openpyxl the first font, fill, border and no alignment: the
+    parts of the first format change places with those."""
+    formats = [copy(style) for style in wb._cell_styles]
+    if not formats:
+        return
+    places = {getattr(named, "format_number", None): place for place, named in enumerate(wb._named_styles)}
+    normal = next((place for place, named in enumerate(wb._named_styles) if named.builtinId == 0 or named.name == "Normal"),
+                  len(wb._named_styles))  # (a number past the end: no named style)
+    for style in formats:
+        style.xfId = places.get(style.xfId, normal)
+    wb.fonts_as_read = list(wb._fonts)  # phonetic guides refer to them by number
+    for name, key in _FORMAT_PARTS.items():
+        first = getattr(formats[0], key)
+        parts = list(getattr(wb, name))
+        if not 0 < first < len(parts):
+            continue
+        parts[0], parts[first] = parts[first], parts[0]
+        setattr(wb, name, IndexedList(parts))
+        for style in formats:
+            number = getattr(style, key)
+            setattr(style, key, first if number == 0 else 0 if number == first else number)
+    wb._cell_styles = _CellFormats(formats)
+    for named in wb._named_styles:
+        named.bind(wb)
+
+
+def _write_default_format(wb, tree) -> None:
+    """Write the alignment and protection of the first cell format, which
+    cells without a format have (Excel in Chinese, Japanese and Korean
+    centers them): openpyxl writes none for the number 0. A fill of that
+    format gets a number of its own: for Excel the first one is no fill,
+    whatever it says."""
+    parts = {child.tag.rsplit("}", 1)[-1]: child for child in tree}
+    fills = parts.get("fills")
+    if fills is not None and len(fills) and wb._fills[0] != PatternFill():
+        fills.append(fills[0])
+        fills[0] = PatternFill().to_tree("fill")
+        fills.set("count", str(len(fills)))
+        for kind in ("cellStyleXfs", "cellXfs"):
+            for xf in parts.get(kind, ()):
+                if xf.get("fillId", "0") == "0":
+                    xf.set("fillId", str(len(fills) - 1))
+    for name, key, tag, nothing in (("_protections", "protectionId", "protection", Protection()),
+                                    ("_alignments", "alignmentId", "alignment", Alignment())):
+        default = getattr(wb, name)[0]
+        if default == nothing:
+            continue
+        styles = [named._style for named in wb._named_styles]
+        for style, xf in [*zip(styles, parts.get("cellStyleXfs", ())), *zip(wb._cell_styles, parts.get("cellXfs", ()))]:
+            if getattr(style, key) == 0 and not any(child.tag.rsplit("}", 1)[-1] == tag for child in xf):
+                after = tag == "protection" and len(xf) and xf[0].tag.rsplit("}", 1)[-1] == "alignment"
+                xf.insert(1 if after else 0, default.to_tree(tag))
+        for style, xf in zip(wb._cell_styles, parts.get("cellXfs", ())):
+            if getattr(style, key) == 0 and style.xfId < len(styles) and getattr(styles[style.xfId], key):
+                xf.set(STYLE_PARTS_APPLIED[tag], "1")
+
+
 def _apply_stylesheet_with_extensions(archive, wb):
     result = _apply_stylesheet(archive, wb)
+    _number_formats_as_openpyxl(wb)
     try:
         xml = archive.read("xl/styles.xml").decode("utf-8")  # the part openpyxl reads
     except KeyError:
@@ -808,6 +889,7 @@ def _write_stylesheet(wb):
     """openpyxl's ``write_stylesheet``, also writing the colors used last in
     the color pickers (``wb.recent_colors``, set by the importer)."""
     tree = _openpyxl_write_stylesheet(wb)
+    _write_default_format(wb, tree)
     _mark_applied(wb, tree)
     recent = getattr(wb, "recent_colors", None)
     if recent:
@@ -1003,7 +1085,9 @@ def _clean_merge_range(self, mcr):
     top left cell and all of them its protection. Excel keeps the format of
     each cell of a merged range itself, and a range over a whole column made
     a million cells and took minutes to read; now only the cells there are
-    become MergedCells, keeping their format."""
+    become MergedCells, keeping their format. A cell with a value stays as it
+    is: Excel keeps values under a merged cell (after pasting the format of
+    one, for example), and formulas use them."""
     cells = self._cells
     (min_col, min_row, max_col, max_row) = mcr.bounds
     if mcr.size["rows"] * mcr.size["columns"] > len(cells):
@@ -1012,7 +1096,7 @@ def _clean_merge_range(self, mcr):
         coords = [c for c in mcr.cells if c in cells]
     for coord in coords:
         cell = cells[coord]
-        if coord == (min_row, min_col) or isinstance(cell, MergedCell):
+        if coord == (min_row, min_col) or isinstance(cell, MergedCell) or cell.value is not None:
             continue
         merged = MergedCell(self, row=coord[0], column=coord[1])
         merged._style = copy(cell._style)
@@ -1134,6 +1218,36 @@ def _keep_pivot_extensions() -> None:
             _replace(cls, "extLst", Typed(expected_type=_PivotExtensions, allow_none=True))
             cls.__elements__ = tuple(cls.__elements__) + ("extLst",)
             cls.__init__ = _with_extensions(cls.__init__)
+
+
+class _HierarchyMember(Serialisable):
+    """A member chosen in a filter of an OLAP pivot table."""
+
+    tagname = "member"
+    name = String(allow_none=True)
+
+    def __init__(self, name=None):
+        self.name = name
+
+
+def _with_members(init):
+    """A hierarchy has a list of chosen members per level: openpyxl kept the
+    last one, and wrote it without the members."""
+    @functools.wraps(init)
+    def wrapper(self, *args, members=None, **kwargs):
+        init(self, *args, members=members or (), **kwargs)
+    return wrapper
+
+
+def _pivot_table_to_tree(self):
+    """openpyxl's ``TableDefinition.to_tree`` without the relationship of
+    the cache: the format has no such attribute there."""
+    tree = _openpyxl_pivot_table_to_tree(self)
+    tree.attrib.pop(f"{{{REL_NS}}}id", None)
+    return tree
+
+
+_openpyxl_pivot_table_to_tree = _pivot_table.TableDefinition.to_tree
 
 
 def _with_extensions(init):
@@ -1522,7 +1636,13 @@ DefinedName.to_tree = _defined_name_to_tree
 DefinedName.__iter__ = _defined_name_attributes
 WorkbookParser.assign_names = _assign_names
 WorkbookWriter.write_names = _write_names
+_pivot_table.TableDefinition.to_tree = _pivot_table_to_tree
 _pivot_table.MemberProperty.tagname = "mp"  # openpyxl wrote <mps><mps/></mps>
+_replace(_pivot_table.MemberList, "member", Sequence(expected_type=_HierarchyMember))
+_pivot_table.MemberList.__attrs__ = ("count", "level")
+_replace(_pivot_table.PivotHierarchy, "members", Sequence(expected_type=_pivot_table.MemberList))
+_pivot_table.PivotHierarchy.__init__ = _with_members(_pivot_table.PivotHierarchy.__init__)
+Rule.__elements__ = ("formula", "colorScale", "dataBar", "iconSet")  # as the schema has them
 _keep_pivot_extensions()
 DataValidation.from_tree = classmethod(_data_validation_from_tree)
 DataValidation.to_tree = _data_validation_to_tree
