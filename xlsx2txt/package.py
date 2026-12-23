@@ -1616,7 +1616,18 @@ PIVOT_CACHE_REL = f"{REL_NS}/pivotCacheDefinition"
 def _ext_list(xml: str) -> str | None:
     root, children = split_children(xml)
     found = next((c for c in children if local_name(c) == "extLst"), None)
-    return self_contained(found, root) if found else None
+    if not found:
+        return None
+    if "Requires=" not in found and "Ignorable=" not in found:
+        # Prefixes the extensions declare themselves are not taken from the
+        # root, which may have them for something else (extensions of fields).
+        alone = self_contained(found, re.sub(r"\sxmlns:[\w.-]+=(\"[^\"]*\"|'[^']*')", "", root))
+        try:
+            ElementTree.fromstring(alone)
+            return alone
+        except ElementTree.ParseError:
+            pass
+    return self_contained(found, root)
 
 
 def pivot_extensions(path) -> dict[str, list[dict[str, str]]]:
@@ -1651,7 +1662,7 @@ def pivot_extensions(path) -> dict[str, list[dict[str, str]]]:
 def _add_pivot_extensions(parts, sheet_paths, pivot_exts: dict[str, list[dict[str, str]]]) -> None:
     def append(part: str, fragment: str) -> None:
         xml = parts[part].decode("utf-8")
-        if re.search(r"<(?:\w+:)?extLst\b", xml):
+        if _ext_list(xml):
             return  # already added (a cache shared by several tables)
         end = xml.rindex("</")
         parts[part] = (xml[:end] + fragment + xml[end:]).encode("utf-8")
@@ -1922,6 +1933,17 @@ def _drawing_add_ins(archive: zipfile.ZipFile, names: list[str]) -> set[str]:
     return result
 
 
+def _unused_pivot_caches(archive: zipfile.ZipFile, names: list[str]) -> set[str]:
+    """Pivot caches of the workbook no pivot table refers to: openpyxl drops them."""
+    if "xl/_rels/workbook.xml.rels" not in names:
+        return set()
+    caches = {rel.target for rel in get_dependents(archive, "xl/_rels/workbook.xml.rels").find(PIVOT_CACHE_REL)}
+    for name in names if caches else []:
+        if name.startswith("xl/pivotTables/_rels/") and name.endswith(".rels"):
+            caches -= {rel.target for rel in get_dependents(archive, name)}
+    return caches & set(names)
+
+
 def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = frozenset()) -> list[str]:
     """Describe everything in the file that the export does not keep.
 
@@ -1982,6 +2004,10 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             workbook_xml = archive.read("xl/workbook.xml").decode("utf-8", errors="replace")
             for name in elements.read(workbook_xml, elements.WORKBOOK_KEPT)[1]:
                 warnings.append(f"Workbook: <{name}> refers to other parts and is not exported")
+
+        if _unused_pivot_caches(archive, names):
+            warnings.append(f"{len(_unused_pivot_caches(archive, names))} pivot cache(s) without a pivot table "
+                            "(the data of cube functions) are not exported")
 
         drawings = _sheet_drawings(archive, set(names))
         for sheet_name, sheet_path in _sheet_paths(archive).items():

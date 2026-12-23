@@ -205,6 +205,12 @@ absolute, and charts before pictures in each); those added without one go on top
 `"printed": false` and `"locked": false` in an `anchor` are the options
 "Print object" and "Locked" switched off.
 
+A print area or print titles given by a formula or a name (not by ranges, which
+are in `print`) are in the sheet's `definedNames` under Excel's own names
+(`_xlnm.Print_Area`), as are the ranges of advanced filters. A drop-down list
+with commas in its items has them in `list`, and in `formula1` the list for
+older versions of Excel.
+
 `extensions` keeps the sheet's Excel 2010+ extensions (sparklines, extended
 conditional formatting such as negative data bars, drop-down lists from
 other sheets) as XML; a conditional formatting rule linked to one has
@@ -268,6 +274,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 - Formulas are not calculated. The last results are written back when the
   export was not edited, else left out; Excel calculates all formulas when
   the restored file is opened, and so does LibreOffice when there are none.
+- Pivot caches without a pivot table (the data of cube functions) are not
+  exported; `export` warns about them.
 - Strict Open XML workbooks are restored as standard (transitional) ones.
 - Some files openpyxl alone cannot open are read anyway: pivot tables with
   grouped items or consolidated page fields, empty fills and conditional
