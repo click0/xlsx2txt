@@ -533,6 +533,9 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                 folder, store = ("media", media) if rel.get("type") == "image" else ("charts", chart_parts)
                 if rel.get("file") not in store:
                     errors.append(f"[{sheet.get('name')}] chart {number}: file not found: data/{folder}/{rel.get('file')}")
+            for rel in (chart.get("frameRels") or {}).values():
+                if "file" in rel and rel["file"] not in media:
+                    errors.append(f"[{sheet.get('name')}] chart {number}: file not found: data/media/{rel['file']}")
         for image in sheet.get("images", []):
             if image.get("file") not in media:
                 errors.append(f"[{sheet.get('name')}] image file not found: data/media/{image.get('file')}")

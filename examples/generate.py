@@ -34,7 +34,13 @@ from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chartsheet.properties import ChartsheetProperties
 from openpyxl.comments import Comment
 from openpyxl.drawing.image import Image
-from openpyxl.drawing.spreadsheet_drawing import AbsoluteAnchor, AnchorMarker, OneCellAnchor, TwoCellAnchor
+from openpyxl.drawing.spreadsheet_drawing import (
+    AbsoluteAnchor,
+    AnchorClientData,
+    AnchorMarker,
+    OneCellAnchor,
+    TwoCellAnchor,
+)
 from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
 from openpyxl.formatting.rule import (
     CellIsRule,
@@ -637,6 +643,19 @@ CELL_PICTURES = [
 ]
 
 
+CHART_FRAME = (
+    '<xdr:graphicFrame xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" macro=""><xdr:nvGraphicFramePr>'
+    '<xdr:cNvPr id="" name="Revenue and costs" descr="Revenue grows faster than costs from January to June">'
+    '<a:hlinkClick r:id="rId1" tooltip="Project page"/></xdr:cNvPr><xdr:cNvGraphicFramePr>'
+    '<a:graphicFrameLocks noChangeAspect="1"/></xdr:cNvGraphicFramePr></xdr:nvGraphicFramePr><xdr:xfrm>'
+    '<a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData '
+    'uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart '
+    'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id=""/></a:graphicData></a:graphic>'
+    '</xdr:graphicFrame>'
+)
+
 PICTURE_XML = (
     '<xdr:pic xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
@@ -675,8 +694,8 @@ def images_and_charts() -> tuple[Workbook, dict]:
     tab color, zoom, page setup and footer, and a hidden one. The first
     chart has what Excel stores and openpyxl does not read: a colors part, its
     own theme colors (a theme override), the Excel 2010 style and an Excel
-    2016 extension. Sheet "Report": a chart over another one, both over a
-    picture. Sheet "In cells": pictures placed in cells."""
+    2016 extension; it has a name, alternative text and a hyperlink. Sheet
+    "Report": a chart (not printed) over another one, both over a picture. Sheet "In cells": pictures placed in cells."""
     wb = _new_workbook("Images and charts")
     ws = wb.active
     ws.title = "Data"
@@ -805,6 +824,7 @@ def images_and_charts() -> tuple[Workbook, dict]:
     small.add_data(Reference(ws, min_col=4, min_row=1, max_row=last), titles_from_data=True)
     small.set_categories(categories)
     small.anchor = TwoCellAnchor(_from=AnchorMarker(col=6, row=10), to=AnchorMarker(col=11, row=20))
+    small.anchor.clientData = AnchorClientData(fLocksWithSheet=False, fPrintsWithSheet=False)  # not printed
     report.add_chart(small)
     panel = Image(io.BytesIO(_png((221, 235, 247), (760, 340))))
     report.add_image(panel, "A2")
@@ -822,7 +842,10 @@ def images_and_charts() -> tuple[Workbook, dict]:
     xml = xml.replace("</chartSpace>", CHART_EXT_2016 + "</chartSpace>", 1)
     return wb, {
         "charts": {"Data": [{"xml": xml, "rels": {"rId1": {"type": "chartColorStyle", "file": "colors.xml"},
-                                                  "rId2": {"type": "themeOverride", "file": "theme.xml"}}}]},
+                                                  "rId2": {"type": "themeOverride", "file": "theme.xml"}},
+                             "frame": CHART_FRAME,
+                             "frameRels": {"rId1": {"type": "hyperlink", "external": True,
+                                                    "target": "https://github.com/click0/xlsx2txt"}}}]},
         "layers": {"Report": [1, 2, 0]},  # doughnut, small, panel
         "chart_parts": {"colors.xml": CHART_COLORS.encode(), "theme.xml": _chart_theme().encode()},
         "metadata": CELL_PICTURES_METADATA,

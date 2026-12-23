@@ -430,8 +430,8 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
             built = chart_from_json(chart)
             anchor = built.anchor
             chartsheet.add_chart(built)  # gives the chart an empty anchor
-            if isinstance(anchor, AbsoluteAnchor) and anchor.ext is not None and anchor.ext.cx:
-                built.anchor = anchor  # the size stored for the chart
+            if isinstance(anchor, AbsoluteAnchor) and anchor.ext is not None:
+                built.anchor = anchor  # the size stored for the chart, whether it is printed
 
     for data in workbook.get("customProperties", []):
         wb.custom_doc_props.append(_custom_property(data))

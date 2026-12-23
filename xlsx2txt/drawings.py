@@ -11,6 +11,7 @@ from openpyxl.chart.chartspace import ChartSpace
 from openpyxl.chart.reader import read_chart
 from openpyxl.drawing.spreadsheet_drawing import (
     AbsoluteAnchor,
+    AnchorClientData,
     AnchorMarker,
     OneCellAnchor,
     SpreadsheetDrawing,
@@ -45,10 +46,22 @@ def _marker_from_json(data: dict[str, Any]) -> AnchorMarker:
                         colOff=col_off, rowOff=row_off)
 
 
+# Properties of a drawing object: "Locked" and "Print object", both on by default.
+_CLIENT_DATA = {"locked": "fLocksWithSheet", "printed": "fPrintsWithSheet"}
+
+
 def anchor_to_json(anchor: Any) -> dict[str, Any]:
     """Describe where a drawing object sits; sizes are in EMU."""
     if isinstance(anchor, str):
         return {"type": "oneCell", "from": {"cell": anchor}}
+    result = _place_to_json(anchor)
+    for key, name in _CLIENT_DATA.items():
+        if getattr(anchor.clientData, name, None) is False:
+            result[key] = False
+    return result
+
+
+def _place_to_json(anchor: Any) -> dict[str, Any]:
     if isinstance(anchor, TwoCellAnchor):
         result = {"type": "twoCell", "from": _marker_to_json(anchor._from), "to": _marker_to_json(anchor.to)}
         if anchor.editAs:
@@ -69,6 +82,13 @@ def anchor_to_json(anchor: Any) -> dict[str, Any]:
 
 
 def anchor_from_json(data: dict[str, Any]) -> Any:
+    anchor = _place_from_json(data)
+    anchor.clientData = AnchorClientData(**{name: False for key, name in _CLIENT_DATA.items()
+                                            if data.get(key) is False})
+    return anchor
+
+
+def _place_from_json(data: dict[str, Any]) -> Any:
     kind = data.get("type")
     if kind == "twoCell":
         return TwoCellAnchor(_from=_marker_from_json(data["from"]), to=_marker_from_json(data["to"]),
@@ -352,8 +372,9 @@ def chart_to_json(chart, source: dict[str, Any] | None = None) -> dict[str, Any]
     """``source``: the chart as stored in the file (see extract_charts());
     without it the chart is written as openpyxl understands it."""
     anchor = (source or {}).get("anchor") or chart.anchor
+    frame = {key: source[key] for key in ("frame", "frameRels") if key in source} if source else {}
     if source and "xml" in source:
-        result = {"anchor": anchor_to_json(anchor), "xml": source["xml"]}
+        result = {"anchor": anchor_to_json(anchor), **frame, "xml": source["xml"]}
         if source["rels"]:
             result["rels"] = source["rels"]
         return result
@@ -362,8 +383,76 @@ def chart_to_json(chart, source: dict[str, Any] | None = None) -> dict[str, Any]
         chart.roundedCorners = source["roundedCorners"]
     return {
         "anchor": anchor_to_json(anchor),
+        **frame,
         "xml": tostring(chart._write()).decode("utf-8"),
     }
+
+
+_CHART_ID = re.compile(r"(<(?:[\w.-]+:)?chart\b[^>]*?\br:id=\")([^\"]*)(\")")
+
+
+def _raw_chart_frame(children: list[str], root: str, place: int, rel_id: str) -> str | None:
+    """The ``<graphicFrame>`` of the chart in the anchor number ``place`` of a
+    drawing, as stored."""
+    start, inner = split_children(children[place])
+    frame = next((c for c in inner if local_name(c) == "graphicFrame"), None)
+    found = _CHART_ID.search(frame) if frame else None
+    if not found or found.group(2) != rel_id:
+        return None
+    return _declare_all(self_contained(self_contained(frame, start), root))
+
+
+def _default_frame(fragment: str, number: int) -> bool:
+    """Whether a chart's frame says what the one openpyxl writes for the
+    chart number ``number`` does. Its ``<xfrm>`` means nothing: the anchor
+    says where the chart is."""
+    from xml.etree import ElementTree
+    try:
+        stored = ElementTree.fromstring(fragment)
+    except ElementTree.ParseError:
+        return False
+    if stored.get("macro") == "":
+        del stored.attrib["macro"]
+    frame = ElementTree.fromstring(tostring(SpreadsheetDrawing()._chart_frame(number).to_tree()))
+
+    def local(name: str) -> str:
+        return name.rsplit("}", 1)[-1]
+
+    def walk(node):
+        attrib = sorted((local(key), value) for key, value in node.attrib.items()
+                        if local(key) != "id" and (local(key), value) != ("hidden", "0"))
+        children = [walk(child) for child in node if local(child.tag) != "xfrm"
+                    and not (local(child.tag) == "graphicFrameLocks" and not child.attrib and not len(child))]
+        return local(node.tag), attrib, (node.text or "").strip(), children
+    return walk(stored) == walk(frame)
+
+
+def frame_xml(frame: str, number: int, rels: dict, read, media: dict[str, bytes]) -> dict[str, Any]:
+    """``{"frame", "frameRels"}`` of a chart: its frame as stored (name,
+    alternative text, hyperlink, macro, locks) without the ids the writer
+    gives, or ``{}`` when it is as openpyxl writes it for the chart number
+    ``number`` of the sheet, or links what cannot be kept."""
+    from xlsx2txt.shapes import picture_rels, rewrite_rel_ids
+    if _default_frame(frame, number):
+        return {}
+    frame = _CNVPR_ID.sub(lambda m: f"{m.group(1)}{m.group(3)}", frame, count=1)
+    frame = _CHART_ID.sub(lambda m: f"{m.group(1)}{m.group(3)}", frame, count=1)
+    links = picture_rels(frame, rels, read, media)
+    if links is None:
+        return {}
+    if not links:
+        return {"frame": frame}
+    mapping = {old: f"rId{n}" for n, old in enumerate(links, 1)}
+    return {"frame": rewrite_rel_ids(frame, mapping), "frameRels": {mapping[old]: link for old, link in links.items()}}
+
+
+def write_frame(frame: str, shape_id: int, chart: str, mapping: dict[str, str]) -> str:
+    """The frame of a chart as written: its shape id, the relationship of
+    the ``chart`` and the ids of its other relationships (``mapping``)."""
+    from xlsx2txt.shapes import rewrite_rel_ids
+    frame = rewrite_rel_ids(frame, mapping)
+    frame = _CNVPR_ID.sub(lambda m: f"{m.group(1)}{shape_id}{m.group(3)}", frame, count=1)
+    return _CHART_ID.sub(lambda m: f"{m.group(1)}{chart}{m.group(3)}", frame, count=1)
 
 
 def chart_from_json(data: dict[str, Any]):
@@ -396,8 +485,9 @@ def chart_part_name(kind: str, content: bytes, extension: str) -> str:
 
 
 def _sheet_charts(archive: zipfile.ZipFile):
-    """Yield ``(sheet name, chart part, ChartSpace, anchor)`` for every chart,
-    in the order openpyxl reads them."""
+    """Yield ``(sheet name, chart part, ChartSpace, anchor, frame, rels)`` for
+    every chart, in the order openpyxl reads them; ``frame``: its frame as
+    stored, or None; ``rels``: the relationships of the drawing by id."""
     names = set(archive.namelist())
     for sheet_name, sheet_path, _ in workbook_sheets(archive):
         rels_path = get_rels_path(sheet_path)
@@ -410,6 +500,10 @@ def _sheet_charts(archive: zipfile.ZipFile):
                 drawing = read_drawing(archive.read(drawing_rel.target))
             except TypeError:
                 continue
+            try:
+                root, children = split_children(archive.read(drawing_rel.target).decode("utf-8"))
+            except (UnicodeDecodeError, AttributeError):
+                root, children = "", []
             deps_path = get_rels_path(drawing_rel.target)
             deps = get_dependents(archive, deps_path) if deps_path in names else []
             for chart_rel in drawing._chart_rels:
@@ -418,7 +512,12 @@ def _sheet_charts(archive: zipfile.ZipFile):
                     read_chart(space)
                 except TypeError:
                     continue  # openpyxl skips such charts too (they are kept with the shapes)
-                yield sheet_name, deps.get(chart_rel.id).target, space, chart_rel.anchor
+                place = getattr(chart_rel.anchor, "place", None)
+                frame = None
+                if place is not None and place < len(children):
+                    frame = _raw_chart_frame(children, root, place, chart_rel.id)
+                yield (sheet_name, deps.get(chart_rel.id).target, space, chart_rel.anchor, frame,
+                       {rel.Id: rel for rel in deps})
 
 
 def chart_readable(content: bytes) -> bool:
@@ -481,7 +580,7 @@ def extract_charts(path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, byt
     warnings: list[str] = []
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-        for sheet_name, part, space, anchor in _sheet_charts(archive):
+        for sheet_name, part, space, anchor, frame, rels in _sheet_charts(archive):
             charts = result.setdefault(sheet_name, [])
             source, reason = chart_source(archive, names, part, parts, media)
             if source is None:
@@ -495,6 +594,8 @@ def extract_charts(path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, byt
             # As stored: openpyxl gives the chart of a chart sheet an empty anchor.
             source["anchor"] = anchor
             charts.append(source)
+            if frame:
+                source.update(frame_xml(frame, len(charts), rels, archive.read, media))
     return result, parts, media, kept, warnings
 
 

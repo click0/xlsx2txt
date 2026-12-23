@@ -26,7 +26,7 @@ import openpyxl
 from openpyxl.packaging.relationship import get_dependents, get_rels_path
 
 from xlsx2txt import comments, controls, elements, extensions, phonetic, threads
-from xlsx2txt.drawings import CHART_RELS, chart_source, drawing_readable, media_name
+from xlsx2txt.drawings import CHART_RELS, chart_source, drawing_readable, media_name, write_frame
 from xlsx2txt.openpyxl_fixes import PLACEHOLDER_URI, restore_extensions
 from xlsx2txt.names import workbook_sheets
 from xlsx2txt.xmlfrag import escape_attribute, escape_text, insert_child, local_name, self_contained, split_children
@@ -669,8 +669,10 @@ def _add_chart_sources(parts, sheet_paths, drawings, charts: dict[str, list[dict
         targets = {rel.get("Id"): rel.get("Target") for rel in ElementTree.fromstring(parts[drawing_rels])}
         # openpyxl numbers the charts as they are listed, and writes them by the kind of their anchor.
         rel_ids = sorted(_CHART_REF.findall(parts[drawing].decode("utf-8")), key=lambda rel_id: int(rel_id[3:]))
-        chart_paths = [_resolve(drawing, targets[rel_id]) for rel_id in rel_ids if rel_id in targets]
-        for chart, part in zip(sheet_charts, chart_paths):
+        for chart, rel_id in zip(sheet_charts, [rel_id for rel_id in rel_ids if rel_id in targets]):
+            if chart.get("frame"):
+                _write_chart_frame(parts, drawing, chart, rel_id, media, sheet_name)
+            part = _resolve(drawing, targets[rel_id])
             if part not in parts or not chart.get("xml"):
                 continue
             parts[part] = chart["xml"].encode("utf-8")
@@ -698,6 +700,34 @@ def _order_graphics(parts, drawings, layers: dict[str, list[int | None]]) -> Non
 
         start, end = xml.index(anchors[0]), xml.rindex("</")
         parts[part] = (xml[:start] + "".join(sorted(anchors, key=key)) + xml[end:]).encode("utf-8")
+
+
+def _write_chart_frame(parts, drawing: str, chart: dict, rel_id: str, media: dict[str, bytes],
+                       sheet_name: str) -> None:
+    """Put the frame of a chart as exported (its name, alternative text,
+    hyperlink...) in place of the one openpyxl wrote."""
+    rels_path = get_rels_path(drawing)
+    rels_xml = parts[rels_path].decode("utf-8")
+    mapping = {}
+    for old_id, rel in (chart.get("frameRels") or {}).items():
+        if "file" in rel:
+            if rel["file"] not in media:
+                raise ValueError(f"Sheet '{sheet_name}': missing image file media/{rel['file']} of a chart")
+            extension = posixpath.splitext(rel["file"])[1].lstrip(".") or "png"
+            part = _free_part(parts, "xl/media/image{}." + extension)
+            parts[part] = media[rel["file"]]
+            _ensure_default(parts, extension)
+            target = posixpath.relpath(part, posixpath.dirname(drawing))
+        else:
+            target = rel["target"]
+        rels_xml, mapping[old_id] = _add_relationship(rels_xml, full_type(rel["type"]), target,
+                                                      bool(rel.get("external")))
+    parts[rels_path] = rels_xml.encode("utf-8")
+    xml = parts[drawing].decode("utf-8")
+    anchor = next(a for a in drawing_children(xml)[1] if rel_id in _CHART_REF.findall(a))
+    written = next(c for c in drawing_children(anchor)[1] if local_name(c) == "graphicFrame")
+    frame = write_frame(chart["frame"], int(rel_id[3:]), rel_id, mapping)
+    parts[drawing] = xml.replace(anchor, anchor.replace(written, frame, 1), 1).encode("utf-8")
 
 
 def _write_chart_rels(parts, part: str, rels: dict[str, dict], chart_parts: dict[str, bytes],
