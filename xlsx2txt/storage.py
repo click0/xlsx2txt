@@ -288,7 +288,7 @@ def _load_json(path: Path) -> Any:
 # "dict of dict" is a dict whose values are dicts, and so on.
 _SHEET_SHAPE = {
     **dict.fromkeys(("charts", "conditionalFormatting", "dataValidations", "definedNames", "extensions", "images",
-                     "linkedElements", "pivotTables", "shapes", "threadedComments"), "list of dict"),
+                     "linkedElements", "otherViews", "pivotTables", "shapes", "threadedComments"), "list of dict"),
     **dict.fromkeys(("mergedCells", "tables", "xmlElements"), "list of str"),
     **dict.fromkeys(("cells", "dxfs"), "dict of dict"),
     **dict.fromkeys(("dimensions", "formControls", "format", "headerFooterPictures", "oleObjects", "phoneticFont",
@@ -299,7 +299,7 @@ _WORKBOOK_SHAPE = {
     **dict.fromkeys(("chartsheets", "customProperties", "definedNames", "extensions", "externalLinks", "persons",
                      "pivotCaches", "richData", "views"), "list of dict"),
     **dict.fromkeys(("sheets", "xmlElements"), "list of str"),
-    **dict.fromkeys(("calculation", "extendedProperties", "properties", "protection", "settings", "sheetIds"), "dict"),
+    **dict.fromkeys(("calculation", "extendedProperties", "properties", "protection", "settings", "sheetIds", "themeRels"), "dict"),
     "parts": "dict of list",
     "activeSheet": "int",
 }

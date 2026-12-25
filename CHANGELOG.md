@@ -6,6 +6,29 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Links to other workbooks could change their address.** Excel 365 keeps
+  two addresses of a linked workbook (on OneDrive or SharePoint, for
+  example), and the first one in the file was exported, so formulas of the
+  restored workbook read another file. If your exports have external links,
+  export them again.
+- **Workbooks with links to DDE servers** could not be read, and links to OLE
+  objects were lost. All links are now kept as Excel stores them.
+- The pictures of a theme were lost while the theme still referred to them,
+  and a theme stored under another name than `theme1.xml` (ClosedXML writes
+  `theme.xml`) was lost, and the colors of the workbook with it.
+- The digital signature of macros was written without what links it to them.
+- Views of sheets in the second and further windows of a workbook (zoom,
+  frozen panes, selection) were lost: they are `otherViews` of the sheet.
+- Charts and pictures of a sheet were lost when its relationships are named
+  in another letter case (`Sheet1.xml`, `_rels/sheet1.xml.rels`).
+- Custom document properties of types Excel does not offer (`vt:i8`,
+  `vt:decimal`…, written by other programs) were lost, and properties linked
+  to a cell lost their text.
+- Comments without an author got the author "None". Comments with
+  `<commentPr>` and gradients with two colors at one position made the
+  workbook unreadable.
+
 ## [0.9.16] - 2026-12-25
 
 ### Fixed

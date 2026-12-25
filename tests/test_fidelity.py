@@ -144,7 +144,7 @@ def test_example_fidelity(path, tmp_path):
     import_model(export_model(path), restored)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # openpyxl's notes about extensions it drops itself
-        original, copy = load_workbook(path, rich_text=True), load_workbook(restored, rich_text=True)
+        original, copy = load_workbook(path, rich_text=True, keep_links=False), load_workbook(restored, rich_text=True, keep_links=False)
 
     assert _workbook(copy) == _workbook(original)
     for ws in original.worksheets:
@@ -161,7 +161,7 @@ def test_example_tables_are_valid(path):
     cells, so the examples must get them right."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        wb = load_workbook(path)
+        wb = load_workbook(path, keep_links=False)
     for ws in wb.worksheets:
         for table in ws.tables.values():
             if not table.headerRowCount:

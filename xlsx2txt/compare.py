@@ -470,6 +470,9 @@ def validate_model(model: dict[str, Any]) -> list[str]:
     media = model.get("media") or {}
     pivots = model.get("pivots") or {}
     chart_parts = model.get("chartParts") or {}
+    for rel in (model.get("workbook", {}).get("themeRels") or {}).values():
+        if "file" in rel and rel["file"] not in media:
+            errors.append(f"picture of the theme not found: data/media/{rel['file']}")
     for entry in model.get("workbook", {}).get("pivotCaches") or []:
         if f"{entry.get('cache')}.xml" not in pivots:
             errors.append(f"pivot file not found: data/pivots/{entry.get('cache')}.xml (workbook.pivotCaches)")

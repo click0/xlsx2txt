@@ -3,8 +3,16 @@
   "tabColor": "FFC00000",
   "properties": {"codeName": "shReport", "autoPageBreaks": false},
   "view": {"zoomScale": 90, "showGridLines": false, "selection": [{"activeCell": "B3", "sqref": "B3"}]},
+  "otherViews": [
+    {
+      "zoomScale": 150,
+      "workbookViewId": 1,
+      "freezePanes": "A2",
+      "selection": [{"pane": "bottomLeft", "activeCell": "A20", "sqref": "A20"}]
+    }
+  ],
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
-  "usedRange": "A1:B44",
+  "usedRange": "A1:C44",
   "dimensions": {"columns": {"A": {"width": 60.0}}, "rows": {}},
   "mergedCells": [],
   "print": {
@@ -45,6 +53,7 @@
   "cells": {
     "A1": {"v": "Budget from another file", "t": "s"},
     "B1": {"t": "f", "f": "=[1]Budget!B2"},
+    "C1": {"t": "f", "f": "=[2]!EUR"},
     "A2": {"v": "Protected sheet, print settings: landscape, fit to width", "t": "s"},
     "A3": {"v": "Cell B3 can be edited with its own password (range 'Input')", "t": "s"},
     "B3": {"v": 0, "t": "n"},

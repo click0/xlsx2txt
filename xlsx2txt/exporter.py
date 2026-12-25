@@ -18,6 +18,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ERROR_CODES, Cell as OpenpyxlCell, MergedCell
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.packaging.core import DocumentProperties
+from openpyxl.packaging.relationship import get_rels_path
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.worksheet.protection import SheetProtection
@@ -32,9 +33,11 @@ from xlsx2txt.package import (
     macro_enabled,
     sheet_kinds,
     read_core_properties,
+    read_custom_properties,
     read_extended_properties,
     read_phonetics,
     read_table_extensions,
+    read_theme,
     extract_kept_parts,
     read_pivots,
     sheet_ids,
@@ -50,6 +53,7 @@ from xlsx2txt.package import (
     unsupported_warnings,
 )
 from xlsx2txt import phonetic
+from xlsx2txt.links import read_external_links
 from xlsx2txt.pivots import export_pivots
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name, set_layers
 from xlsx2txt.openpyxl_fixes import check_openpyxl, exact_numbers, stylesheet_extensions, without_pivots
@@ -460,6 +464,9 @@ def _export_sheet(ws, cached_values: bool, styles: StyleTable, header_footer: di
     view = _export_sheet_view(ws.sheet_view)
     if view:
         sheet["view"] = view
+    others = [_export_sheet_view(other) for other in ws.views.sheetView[1:]]
+    if others:  # in the other windows of the workbook (View > New Window)
+        sheet["otherViews"] = others
 
     sheet_format = pick_attrs(ws.sheet_format, SHEET_FORMAT_ATTRS)
     # An outline level of 0 is the default (openpyxl does not write it back).
@@ -618,15 +625,19 @@ def _export_book_views(wb) -> list[dict[str, Any]]:
     return views if any(views) else []
 
 
-def _export_custom_properties(wb) -> list[dict[str, Any]]:
+def _export_custom_properties(wb, path) -> list[dict[str, Any]]:
     """User-defined document properties (File > Info > Properties > Custom)."""
-    result = []
+    known = {}
     for prop in wb.custom_doc_props.props:
         value = prop.value
         if isinstance(value, datetime.datetime):
             value = value.isoformat()
-        result.append({"name": prop.name, "type": type(prop).__name__, "value": value})
-    return result
+        known[prop.name] = {"name": prop.name, "type": type(prop).__name__, "value": value}
+    result = []
+    for name, xml in read_custom_properties(path):
+        entry = known.pop(name, None) or {"name": name}  # (no type: one openpyxl does not know)
+        result.append({**entry, "xml": xml} if xml else entry)
+    return [entry for entry in result if len(entry) > 1] + list(known.values())
 
 
 def _charts_to_json(sheet, sources: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -685,27 +696,13 @@ def _unused_dxfs(wb, sheets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [dxf_to_json(dxf) or {} for index, dxf in enumerate(wb._differential_styles.styles) if index not in used]
 
 
-def _export_external_links(wb) -> list[dict[str, Any]]:
-    """Links to other workbooks, in order: formulas refer to them as [1], [2]..."""
-    result = []
-    for link in getattr(wb, "_external_links", []):
-        rel = link.file_link
-        data: dict[str, Any] = {"target": rel.Target}
-        if rel.TargetMode:
-            data["targetMode"] = rel.TargetMode
-        data["type"] = rel.Type
-        data["xml"] = tostring(link.to_tree()).decode("utf-8")
-        result.append(data)
-    return result
-
-
 def _extract_vba(path: Path) -> dict[str, bytes]:
     """Read VBA related parts (xl/vbaProject.bin etc.) directly from the archive."""
     parts = {}
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         for name in names:
-            if name.startswith("xl/vba") or name.startswith("customUI"):
+            if name.startswith(("xl/vba", "xl/_rels/vba", "customUI")):
                 parts[name] = archive.read(name)
         # Ribbon customizations are referenced from the package relationships.
         if any(name.startswith("customUI") for name in parts) and "_rels/.rels" in names:
@@ -919,8 +916,13 @@ def _part_names(archive: zipfile.ZipFile) -> dict[str, str]:
     ``xl/sharedstrings.xml`` in another letter case than the content types
     and relationships give (part names are not case sensitive)."""
     names = archive.namelist()
+    # The relationships of xl/worksheets/Sheet1.xml in _rels/sheet1.xml.rels.
+    parts = {name.lower(): name for name in names}
+    sources = {name: re.sub(r"_rels/([^/]+)\.rels$", r"\1", name) for name in names if name.endswith(".rels")}
+    misspelled = {name: get_rels_path(parts[source.lower()]).lstrip("/") for name, source in sources.items()
+                  if source and source not in names and source.lower() in parts}
     if all("\\" not in name for name in names) and "[Content_Types].xml" in names:
-        return {}
+        return misspelled
     spellings = {"[content_types].xml": "[Content_Types].xml"}
     types = next((name for name in names if name.replace("\\", "/").lower() == "[content_types].xml"), None)
     referenced = [archive.read(types)] if types else []
@@ -963,7 +965,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         _warnings.simplefilter("always")
         try:
             with without_pivots():
-                wb = load_workbook(BytesIO(content), data_only=False, keep_links=True, rich_text=True)
+                wb = load_workbook(BytesIO(content), data_only=False, keep_links=False, rich_text=True)
         except ValueError as error:
             # "could not read worksheets from None. (...) Please see the exception for more details."
             step = re.match(r"Unable to read workbook: could not (.+?) from ", str(error))
@@ -987,6 +989,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     openpyxl_warnings = list(dict.fromkeys(
         f"openpyxl: {w.message}" for w in caught
         if "extension is not supported and will be removed" not in str(w.message)
+        and not str(w.message).startswith("Unknown type for ")  # custom properties, kept as XML
         # Headers and footers are read from the file by xlsx2txt.
         and "Cannot parse header or footer" not in str(w.message)
         # Drawings openpyxl cannot read: xlsx2txt keeps their shapes and
@@ -1198,13 +1201,13 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     extended = read_extended_properties(path)  # company, manager...: openpyxl does not read them
     if extended:
         workbook["extendedProperties"] = extended
-    custom = _export_custom_properties(wb)
+    custom = _export_custom_properties(wb, path)
     if custom:
         workbook["customProperties"] = custom
     chartsheets = _export_chartsheets(wb, chart_sources, sheet_extras, media, printer, printer_files, path)
     if chartsheets:
         workbook["chartsheets"] = chartsheets
-    external_links = _export_external_links(wb)
+    external_links = read_external_links(path)
     if external_links:
         workbook["externalLinks"] = external_links
     protection = pick_attrs(wb.security, WORKBOOK_PROTECTION_ATTRS) if wb.security else {}
@@ -1220,9 +1223,10 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     if views:
         workbook["views"] = views
 
-    theme = wb.loaded_theme
-    if isinstance(theme, bytes):
-        theme = theme.decode("utf-8")
+    theme, theme_rels, theme_media = read_theme(path)
+    if theme_rels:
+        workbook["themeRels"] = theme_rels
+        media.update(theme_media)
 
     vba = _extract_vba(path) if is_macro else {}
     vba_sources: dict[str, str] = {}

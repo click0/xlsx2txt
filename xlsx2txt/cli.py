@@ -13,6 +13,7 @@ import click
 from xlsx2txt import __version__
 from xlsx2txt.converter import EXCEL_SUFFIXES, export_xlsx, import_dir, load_model, verify_dir
 from xlsx2txt.compare import diff_models
+from xlsx2txt.links import describe as describe_link
 from xlsx2txt.storage import FormatError, read_model
 from xlsx2txt.text import render_text
 
@@ -204,7 +205,7 @@ def _describe(model: dict) -> list[str]:
     lines.append(f"VBA:      {vba}")
     links = workbook.get("externalLinks", [])
     if links:
-        lines.append(f"Links:    {', '.join(link['target'] for link in links)}")
+        lines.append(f"Links:    {', '.join(describe_link(link) for link in links)}")
     lines.append(f"Sheets:   {len(model['sheets'])}")
     for sheet in model["sheets"]:
         cells = sheet.get("cells", {})

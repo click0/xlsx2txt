@@ -72,13 +72,14 @@ from openpyxl.comments.shape_writer import ShapeWriter, vmlns as VML_NS
 from openpyxl.formatting.formatting import ConditionalFormatting
 from openpyxl.formatting.rule import FormatObject, Rule
 from openpyxl.packaging import manifest as _manifest
-from openpyxl.packaging.relationship import Relationship, get_rels_path
+from openpyxl.packaging.relationship import Relationship, RelationshipList, get_rels_path
 from openpyxl.packaging.workbook import PivotCache
 from openpyxl.reader import excel as _excel_reader
 from openpyxl.styles.alignment import Alignment
 from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
 from openpyxl.styles.differential import DifferentialStyle
-from openpyxl.styles.fills import Fill, PatternFill
+from openpyxl.styles import fills as _fills
+from openpyxl.styles.fills import Fill, PatternFill, Stop
 from openpyxl.styles.named_styles import NamedStyle, _NamedCellStyle
 from openpyxl.styles.protection import Protection
 from openpyxl.styles.styleable import StyleableObject
@@ -90,7 +91,6 @@ from openpyxl.utils.datetime import WINDOWS_EPOCH, from_ISO8601, to_excel
 from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.worksheet import _reader as _worksheet_reader
 from openpyxl.worksheet.datavalidation import DataValidation
-from openpyxl.workbook.external_link.external import ExternalSheetDataSet
 from openpyxl.cell.cell import MergedCell
 from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 from openpyxl.worksheet.dimensions import ColumnDimension, RowDimension
@@ -731,6 +731,18 @@ def _write_workbook_properties(self) -> None:
 _write_properties = WorkbookWriter.write_properties
 
 
+def _comment_sheet_from_tree(cls, node):
+    """openpyxl's ``CommentSheet.from_tree``: an author without a name became
+    "None", and the properties of a comment's box (``<commentPr>``, the same
+    as in its VML shape, which xlsx2txt keeps) made the workbook unreadable."""
+    for author in node.iter(f"{{{SHEET_MAIN_NS}}}author"):
+        author.text = author.text or ""
+    for comment in node.iter(f"{{{SHEET_MAIN_NS}}}comment"):
+        for properties in comment.findall(f"{{{SHEET_MAIN_NS}}}commentPr"):
+            comment.remove(properties)
+    return _lenient_from_tree(cls, node)
+
+
 def _comments(self):
     """Comments with their formatted runs (``comment.rich``): openpyxl keeps
     only the text."""
@@ -1087,12 +1099,6 @@ _openpyxl_bind_cells = _worksheet_reader.WorksheetReader.bind_cells
 _openpyxl_parse_cell = _worksheet_reader.WorkSheetParser.parse_cell
 
 
-def _external_sheet_data_set(self, sheetData=None):
-    """An empty ``<sheetDataSet/>`` (no cached values of the linked
-    workbook) made openpyxl fail: it wants a sequence."""
-    self.sheetData = sheetData if sheetData is not None else []
-
-
 def _clean_merge_range(self, mcr):
     """openpyxl's ``Worksheet._clean_merge_range``, which merging cells calls:
     it replaced every cell of the range but the top left one with an
@@ -1434,6 +1440,21 @@ def _write_pivots(self) -> None:
         self.package.pivotCaches.append(entry)
 
 
+def _write_external_links(self) -> None:
+    """openpyxl's ``ExcelWriter._write_external_links``, writing the links
+    kept as stored (:mod:`xlsx2txt.links`) as they are."""
+    for number, link in enumerate(self.workbook._external_links, start=1):
+        link._id = number
+        if hasattr(link, "write"):
+            link.write(self._archive, self.manifest)
+            continue
+        self._archive.writestr(link.path[1:], tostring(link.to_tree()))
+        rels = RelationshipList()
+        rels.append(link.file_link)
+        self._archive.writestr(get_rels_path(link.path[1:]), tostring(rels.to_tree()))
+        self.manifest.append(link)
+
+
 _openpyxl_write_worksheets = ExcelWriter._write_worksheets
 _openpyxl_write_pivots = WorkbookWriter.write_pivots
 
@@ -1531,6 +1552,17 @@ _openpyxl_bind_rows = _worksheet_reader.WorksheetReader.bind_row_dimensions
 _openpyxl_bind_cols = _worksheet_reader.WorksheetReader.bind_col_dimensions
 
 
+def _assign_position(values):
+    """openpyxl's ``_assign_position``, taking two stops of a gradient at one
+    position (a sharp edge): it could not read the workbook."""
+    values = list(values)
+    return values if all(isinstance(value, Stop) for value in values) and values \
+        else _openpyxl_assign_position(values)
+
+
+_openpyxl_assign_position = _fills._assign_position
+
+
 def _bind_formatting(self):
     """openpyxl's ``WorksheetReader.bind_formatting``, which failed on a rule
     whose differential format is not in the workbook."""
@@ -1619,7 +1651,6 @@ Serialisable.from_tree = classmethod(_lenient_from_tree)
 _worksheet_reader.from_excel = _exact_from_excel
 _worksheet_reader.WorkSheetParser.parse_cell = _parse_cell
 _worksheet_reader.WorksheetReader.bind_cells = _bind_cells
-ExternalSheetDataSet.__init__ = _external_sheet_data_set
 Worksheet._clean_merge_range = _clean_merge_range
 MergedCellRange._get_borders = _merged_start_cell
 CellRichText.from_tree = classmethod(_rich_text_from_tree)
@@ -1634,6 +1665,7 @@ RowDimension.__fields__ += ("ph",)  # whether phonetic guides are shown
 ColumnDimension.__fields__ += ("phonetic",)
 _replace(FunctionGroup, "name", String(allow_none=True))  # optional in the format; kept by xlsx2txt.elements
 RgbColor.__init__.__defaults__ = ("00000000",)  # the color is optional too
+_fills._assign_position = _assign_position
 RowDimension.customHeight = property(_custom_height)
 RowDimension.customFormat = property(_custom_format)
 ColumnDimension.customWidth = property(_custom_width)
@@ -1646,6 +1678,7 @@ WorkbookParser.assign_names = _assign_names
 WorkbookWriter.write_names = _write_names
 WorkbookWriter.write_pivots = _write_pivots
 ExcelWriter._write_worksheets = _write_worksheets
+ExcelWriter._write_external_links = _write_external_links
 DataValidation.from_tree = classmethod(_data_validation_from_tree)
 DataValidation.to_tree = _data_validation_to_tree
 _worksheet_reader.WorkSheetParser.parse = _parse_sheet
@@ -1668,6 +1701,7 @@ StyleableObject.__init__ = _styleable
 StyleableObject.has_style = property(_has_style)
 WorkbookWriter.write_properties = _write_workbook_properties
 CommentSheet.comments = property(_comments)
+CommentSheet.from_tree = classmethod(_comment_sheet_from_tree)
 CommentRecord.from_cell = classmethod(_comment_record)
 ShapeWriter.write = _write_comment_shapes
 ExcelWriter._write_drawing = _write_drawing

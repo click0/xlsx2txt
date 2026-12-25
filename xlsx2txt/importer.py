@@ -18,7 +18,7 @@ from xml.parsers import expat
 from openpyxl import Workbook
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.workbook.views import BookView
-from openpyxl.worksheet.views import Pane, Selection
+from openpyxl.worksheet.views import Pane, Selection, SheetView
 from openpyxl.packaging import manifest
 from openpyxl.cell.cell import MergedCell
 from openpyxl.comments import Comment
@@ -28,9 +28,7 @@ from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
 from openpyxl.cell.cell import ERROR_CODES
 from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900, to_excel
 from openpyxl.utils.indexed_list import IndexedList
-from openpyxl.packaging.relationship import Relationship
 from openpyxl.workbook.defined_name import DefinedName
-from openpyxl.workbook.external_link.external import ExternalLink
 from openpyxl.workbook.protection import WorkbookProtection
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import AutoFilter
@@ -51,6 +49,7 @@ from xlsx2txt.extensions import cf_key
 from xlsx2txt.exporter import formatted_lines, record_type
 from xlsx2txt.package import MACRO_SHEETS, patch_package, ribbon_relationships
 from xlsx2txt import phonetic
+from xlsx2txt.links import StoredLink
 from xlsx2txt.pivots import PivotBuilder
 from xlsx2txt.styles import (
     StyleApplier,
@@ -73,7 +72,6 @@ from xlsx2txt.styles import (
 )
 from xlsx2txt.xmlfrag import carriage_returns_kept, escape_text, local_name, space_attribute
 
-EXTERNAL_LINK_PATH = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
 
 # Attributes of <outlinePr> in a sheet's "properties".
 OUTLINE_ATTRS = ("summaryBelow", "summaryRight", "applyStyles", "showOutlineSymbols")
@@ -268,6 +266,21 @@ def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
             applier.apply(dim, data["s"])
 
 
+def _import_view(ws, data: dict[str, Any]) -> None:
+    """Set ``ws.sheet_view``."""
+    view = dict(data)
+    freeze = view.pop("freezePanes", None)
+    pane = view.pop("pane", False)
+    selection = view.pop("selection", None)
+    _set_attrs(ws.sheet_view, view)
+    if freeze:
+        ws.freeze_panes = freeze
+    if pane is not False:  # a split window, or panes scrolled away from the frozen cells
+        ws.sheet_view.pane = Pane(**pane) if pane else None
+    if selection is not None:
+        ws.sheet_view.selection = [Selection(**{"activeCell": None, "sqref": None, **data}) for data in selection]
+
+
 class ModelError(ValueError):
     """A value of the model that cannot be written to a workbook."""
 
@@ -304,17 +317,14 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     ws.sheet_properties.pageSetUpPr.autoPageBreaks = properties.pop("autoPageBreaks", None)
     _set_attrs(ws.sheet_properties, properties)
 
-    view = dict(sheet.get("view", {}))
-    freeze = view.pop("freezePanes", None)
-    pane = view.pop("pane", False)
-    selection = view.pop("selection", None)
-    _set_attrs(ws.sheet_view, view)
-    if freeze:
-        ws.freeze_panes = freeze
-    if pane is not False:  # a split window, or panes scrolled away from the frozen cells
-        ws.sheet_view.pane = Pane(**pane) if pane else None
-    if selection is not None:
-        ws.sheet_view.selection = [Selection(**{"activeCell": None, "sqref": None, **data}) for data in selection]
+    views = []
+    for data in sheet.get("otherViews", []):
+        ws.views.sheetView = [SheetView()]  # ws.sheet_view is the first one
+        _import_view(ws, data)
+        views += ws.views.sheetView
+    ws.views.sheetView = [SheetView()]
+    _import_view(ws, sheet.get("view", {}))
+    ws.views.sheetView += views
 
     _set_attrs(ws.sheet_format, sheet.get("format", {}))
     _import_dimensions(ws, sheet.get("dimensions", {}), applier)
@@ -444,6 +454,8 @@ _CONTENT_TYPES = (
 def _custom_property(data: dict[str, Any]):
     from openpyxl.packaging import custom
 
+    if "xml" in data and "type" not in data:  # written by package.patch_package
+        return custom.StringProperty(name=data["name"], value="")
     cls = getattr(custom, data.get("type", ""), None)
     if cls is None or not data.get("type", "").endswith("Property"):
         raise ValueError(f"Unknown custom property type: {data.get('type')!r}")
@@ -451,17 +463,6 @@ def _custom_property(data: dict[str, Any]):
     if cls is custom.DateTimeProperty:
         value = datetime.datetime.fromisoformat(value)
     return cls(name=data["name"], value=value)
-
-
-def _external_link(data: dict[str, Any]) -> ExternalLink:
-    link = ExternalLink.from_tree(fromstring(data["xml"]))
-    link.file_link = Relationship(
-        Id="rId1",
-        Type=data.get("type", EXTERNAL_LINK_PATH),
-        Target=data["target"],
-        TargetMode=data.get("targetMode", "External"),
-    )
-    return link
 
 
 def _vba_archive(parts: dict[str, bytes]) -> zipfile.ZipFile:
@@ -515,8 +516,9 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     for data in workbook.get("customProperties", []):
         wb.custom_doc_props.append(_custom_property(data))
 
-    for data in workbook.get("externalLinks", []):
-        wb._external_links.append(_external_link(data))
+    for number, data in enumerate(workbook.get("externalLinks", []), start=1):
+        with _located(f"external link [{number}]: "):
+            wb._external_links.append(StoredLink(data))
 
     if wb.worksheets:
         active = workbook.get("activeSheet", 0)
@@ -809,6 +811,9 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
         embeddings=model.get("embeddings") or {},
         rich_data=model["workbook"].get("richData") or [],
         no_theme=not model.get("theme"),
+        theme_rels=model["workbook"].get("themeRels") if model.get("theme") else None,
+        vba=model.get("vba") or {},
+        custom_properties=[entry.get("xml") for entry in model["workbook"].get("customProperties", [])],
         table_ids=_table_ids(model),
         diagrams=model.get("diagrams") or {},
         extension_parts=model.get("extensionParts") or {},

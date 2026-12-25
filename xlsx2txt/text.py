@@ -11,6 +11,7 @@ from typing import Any
 from xlsx2txt import controls
 from xlsx2txt.compare import resolve_style
 from xlsx2txt.drawings import chart_title
+from xlsx2txt.links import describe as describe_link
 from xlsx2txt.pivots import describe as describe_pivot
 from xlsx2txt.richdata import cell_pictures
 from xlsx2txt.shapes import DIAGRAM_KINDS, shape_cell
@@ -126,7 +127,7 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
     for name in names:
         lines.append(f"name {name['name']} = {name['value']}")
     for index, link in enumerate(workbook.get("externalLinks", []), 1):
-        lines.append(f"external link [{index}] -> {link['target']}")
+        lines.append(f"external link [{index}] -> {describe_link(link)}")
     for fragment in workbook.get("xmlElements", []):
         lines.append(f"workbook element <{local_name(fragment)}>")
     for style in (model["styles"].get("tableStyles") or {}).get("styles", []):
