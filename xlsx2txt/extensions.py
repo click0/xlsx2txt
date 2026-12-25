@@ -161,13 +161,18 @@ _REF = re.compile(r"\br=\"([A-Z]+[0-9]+)\"")
 # cm: cell metadata (dynamic arrays); vm: value metadata (pictures in cells,
 # rich data types).
 _METADATA_ATTR = re.compile(r"\b(cm|vm)=\"(\d+)\"")
+# ph: the phonetic guides (furigana) of the cell are shown.
+_SHOWN_PHONETIC = re.compile(r"\bph=\"(?:1|true)\"")
 
 
 def read_cell_metadata(sheet_xml: str) -> dict[str, dict[str, int]]:
-    """``{cell: {"cm": n, "vm": n}}`` for cells that refer to metadata."""
+    """``{cell: {"cm": n, "vm": n, "ph": 1}}`` for cells that refer to
+    metadata or show their phonetic guides."""
     result = {}
     for attrs in _CELL_TAG.findall(sheet_xml):
         found = {name: int(value) for name, value in _METADATA_ATTR.findall(attrs)}
+        if _SHOWN_PHONETIC.search(attrs):
+            found["ph"] = 1
         ref = _REF.search(attrs)
         if found and ref:
             result[ref.group(1)] = found
@@ -179,6 +184,8 @@ def write_cell_metadata(sheet_xml: str, cells: dict[str, dict[str, int]]) -> str
         ref = _REF.search(match.group(1))
         values = cells.get(ref.group(1)) if ref else None
         present = {name for name, _ in _METADATA_ATTR.findall(match.group(1))}
+        if _SHOWN_PHONETIC.search(match.group(1)):
+            present.add("ph")
         added = "".join(f' {name}="{value}"' for name, value in sorted((values or {}).items())
                         if name not in present)
         if not added:

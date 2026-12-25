@@ -10,6 +10,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
 
 from xlsx2txt import diff_models, export_model, import_model
+from xlsx2txt.compare import validate_model
 from xlsx2txt.openpyxl_fixes import translate_formula
 
 
@@ -255,17 +256,30 @@ def test_extensions_inside_pivot_tables(tmp_path):
     assert '<mps count="1"><mp field="1" /></mps>' in xml
 
 
-def test_pivot_cache_without_a_table_is_reported(tmp_path):
+def test_pivot_cache_without_a_table(tmp_path):
+    """The data of cube functions: it was not exported."""
     from tests.test_robustness import EXAMPLES_DIR
-    source = tmp_path / "pivot.xlsx"
+    source, restored = tmp_path / "pivot.xlsx", tmp_path / "restored.xlsx"
     source.write_bytes((EXAMPLES_DIR / "07-pivot-table.xlsx").read_bytes())
-    assert not any("pivot cache" in w for w in export_model(source)["manifest"]["warnings"])
+    assert "pivotCaches" not in export_model(source)["workbook"]
     with zipfile.ZipFile(source) as archive:
         sheets = [n for n in archive.namelist() if n.startswith("xl/worksheets/_rels/")]
         rels = next(n for n in archive.namelist() if n.startswith("xl/pivotTables/_rels/")
-                    and "pivotCacheDefinition3" in archive.read(n).decode())
+                    and "pivotCacheDefinition2" in archive.read(n).decode())
         table = rels.replace("_rels/", "").replace(".rels", "").rsplit("/", 1)[-1]
         sheet = next(n for n in sheets if table in archive.read(n).decode())
     _edit(source, {sheet: lambda xml: re.sub(rf"<Relationship [^>]*{table}[^>]*/>", "", xml),
                    rels: lambda xml: re.sub(r"<Relationship [^>]*/>", "", xml)})
-    assert any("1 pivot cache(s) without a pivot table" in w for w in export_model(source)["manifest"]["warnings"])
+    model = export_model(source)
+    assert model["workbook"]["pivotCaches"] == [{"cacheId": 2, "cache": "pivotCache2"}]
+    assert not any("pivot cache" in w for w in model["manifest"]["warnings"])
+    import_model(model, restored)
+    assert diff_models(model, export_model(restored)) == []
+    records = "xl/pivotCache/pivotCacheRecords2.xml"
+    assert _part(restored, records) == _part(source, records)
+    assert '<pivotCache cacheId="2"' in _part(restored, "xl/workbook.xml")
+    del model["pivots"]["pivotCache2.xml"]
+    assert "pivot file not found: data/pivots/pivotCache2.xml (workbook.pivotCaches)" in validate_model(model)
+
+    _edit(source, {"xl/workbook.xml": lambda xml: re.sub(r'<pivotCache cacheId="2"[^>]*/>', "", xml)})
+    assert any(w.startswith("1 pivot cache(s) that neither") for w in export_model(source)["manifest"]["warnings"])

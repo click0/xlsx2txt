@@ -140,7 +140,8 @@ def fill_from_json(data: dict[str, Any]):
     return PatternFill(**kwargs)
 
 
-_BORDER_SIDES = ["left", "right", "top", "bottom", "diagonal", "vertical", "horizontal"]
+# "start" and "end": left and right by the direction of the sheet.
+_BORDER_SIDES = ["left", "right", "top", "bottom", "diagonal", "vertical", "horizontal", "start", "end"]
 
 
 def border_to_json(border: Border) -> dict[str, Any]:
@@ -489,6 +490,8 @@ class StyleTable:
                 entry["hidden"] = True
             if getattr(named, "customBuiltin", None):  # a built-in style that was changed
                 entry["customBuiltin"] = True
+            if getattr(named, "iLevel", None) is not None:  # RowLevel_1, ColLevel_2...
+                entry["iLevel"] = named.iLevel
             if getattr(named, "excludes", None):  # "Style includes" unticked
                 entry["excludes"] = named.excludes
             entry.update(self._parts(named))
@@ -539,6 +542,7 @@ class StyleApplier:
                 default.name = entry["name"]
                 default.builtinId = entry.get("builtinId")
                 default.customBuiltin = entry.get("customBuiltin")
+                default.iLevel = entry.get("iLevel")
                 default.excludes = entry.get("excludes")
                 existing = set(wb.named_styles)
                 continue
@@ -551,6 +555,7 @@ class StyleApplier:
                 hidden=entry.get("hidden", False),
             )
             named.customBuiltin = entry.get("customBuiltin")  # written by openpyxl_fixes, as is
+            named.iLevel = entry.get("iLevel")
             named.excludes = entry.get("excludes")
             # wb.add_named_style() compares the name with all those before it: a
             # workbook with 22,000 styles took half a minute.

@@ -292,12 +292,12 @@ _SHEET_SHAPE = {
     **dict.fromkeys(("mergedCells", "tables", "xmlElements"), "list of str"),
     **dict.fromkeys(("cells", "dxfs"), "dict of dict"),
     **dict.fromkeys(("dimensions", "formControls", "format", "headerFooterPictures", "oleObjects", "phoneticFont",
-                     "print", "properties", "protection", "view", "vmlShapes"), "dict"),
+                     "print", "properties", "protection", "view", "vmlShapes", "dataValidationSettings"), "dict"),
     **dict.fromkeys(("name", "background", "printerSettings", "state", "type", "usedRange"), "str"),
 }
 _WORKBOOK_SHAPE = {
     **dict.fromkeys(("chartsheets", "customProperties", "definedNames", "extensions", "externalLinks", "persons",
-                     "richData", "views"), "list of dict"),
+                     "pivotCaches", "richData", "views"), "list of dict"),
     **dict.fromkeys(("sheets", "xmlElements"), "list of str"),
     **dict.fromkeys(("calculation", "extendedProperties", "properties", "protection", "settings", "sheetIds"), "dict"),
     "parts": "dict of list",

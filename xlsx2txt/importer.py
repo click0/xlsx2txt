@@ -22,6 +22,7 @@ from openpyxl.worksheet.views import Pane, Selection
 from openpyxl.packaging import manifest
 from openpyxl.cell.cell import MergedCell
 from openpyxl.comments import Comment
+from openpyxl.formatting.formatting import ConditionalFormatting
 from openpyxl.formatting.rule import ColorScale, DataBar, IconSet, Rule
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
 from openpyxl.cell.cell import ERROR_CODES
@@ -226,6 +227,10 @@ def _write_cell(ws, coord: str, record: dict[str, Any], applier: StyleApplier) -
         cell.comment.shape = comment.get("shape")  # the box, written by openpyxl_fixes
 
 
+# What a cell of the model says that openpyxl does not write: ``{key: attribute}``.
+_CELL_MARKS = {"cm": "cm", "vm": "vm", "showPhonetic": "ph"}
+
+
 def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
     for letter, data in dims.get("columns", {}).items():
         if column_index_from_string(letter) > MAX_COLUMN:
@@ -238,6 +243,7 @@ def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
         dim.outline_level = data.get("outlineLevel", 0)
         dim.collapsed = data.get("collapsed", False)
         dim.bestFit = data.get("bestFit", False)
+        dim.phonetic = data.get("showPhonetic", False)
         if "min" in data:
             dim.min = data["min"]
             dim.max = data["max"]
@@ -254,6 +260,7 @@ def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
                 dim.auto_height = dim.height
         dim.thickTop, dim.thickBot = data.get("thickTop"), data.get("thickBot")
         dim.default_format = data.get("s") == 0
+        dim.ph = data.get("showPhonetic", False)
         dim.hidden = data.get("hidden", False)
         dim.outline_level = data.get("outlineLevel", 0)
         dim.collapsed = data.get("collapsed", False)
@@ -377,6 +384,9 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
         dv.sqref = sqref
         ws.add_data_validation(dv)
 
+    if sheet.get("dataValidationSettings"):
+        _set_attrs(ws.data_validations, sheet["dataValidationSettings"])
+
     for block in sheet.get("conditionalFormatting", []):
         for data in block["rules"]:
             data = dict(data)
@@ -389,7 +399,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
                 wb._differential_styles.add(dxf)
             data.pop("extId", None)  # linked after saving, see import_model()
             rule = Rule(dxf=dxf, **data, **kwargs)
-            ws.conditional_formatting.add(block["range"], rule)
+            ws.conditional_formatting.add(ConditionalFormatting(block["range"], pivot=block.get("pivot")), rule)
 
     for image in sheet.get("images", []):
         if image["file"] not in media:
@@ -486,6 +496,8 @@ def build_workbook(model: dict[str, Any]) -> Workbook:
     for sheet in model["sheets"]:
         with _located(f"[{sheet['name']}] "):
             _import_sheet(wb, sheet, applier, model.get("media") or {}, pivots)
+
+    wb.loose_pivot_caches = [pivots.loose_cache(entry) for entry in workbook.get("pivotCaches", [])]
 
     for data in sorted(workbook.get("chartsheets", []), key=lambda d: d["position"]):
         chartsheet = wb.create_chartsheet(data["name"], data["position"])
@@ -769,8 +781,8 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
         sheet_elements={s["name"]: _phonetic_elements(s.get("xmlElements", []), phonetic_fonts.get(s["name"]))
                         + _header_footer(s) for s in model["sheets"]},
         cell_metadata={
-            s["name"]: {coord: {k: r[k] for k in ("cm", "vm") if k in r}
-                        for coord, r in s.get("cells", {}).items() if "cm" in r or "vm" in r}
+            s["name"]: {coord: {name: int(r[key]) for key, name in _CELL_MARKS.items() if r.get(key)}
+                        for coord, r in s.get("cells", {}).items() if any(r.get(key) for key in _CELL_MARKS)}
             for s in model["sheets"]
         },
         metadata=model.get("metadata"),
@@ -798,15 +810,12 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
         rich_data=model["workbook"].get("richData") or [],
         no_theme=not model.get("theme"),
         table_ids=_table_ids(model),
-        pivot_caches=bool(model.get("pivots")),
         diagrams=model.get("diagrams") or {},
         extension_parts=model.get("extensionParts") or {},
         sheet_ids=model["workbook"].get("sheetIds") or {},
         kept_parts=model["workbook"].get("parts") or {},
         linked_elements={s["name"]: s["linkedElements"] for s in model["sheets"] if s.get("linkedElements")},
         part_files=model.get("parts") or {},
-        pivot_extensions={s["name"]: [{k: e[v] for k, v in (("table", "extLst"), ("cache", "cacheExtLst")) if v in e}
-                                      for e in s.get("pivotTables", [])] for s in model["sheets"]},
         outline_levels={s["name"]: {k: v for k, v in s.get("format", {}).items()
                                     if k in ("outlineLevelRow", "outlineLevelCol")} for s in model["sheets"]},
         empty_strings=any(record.get("v") == "" for s in model["sheets"] for record in s.get("cells", {}).values()),

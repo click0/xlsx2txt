@@ -36,7 +36,7 @@ from xlsx2txt.package import (
     read_phonetics,
     read_table_extensions,
     extract_kept_parts,
-    pivot_extensions,
+    read_pivots,
     sheet_ids,
     sheet_states,
     listed_sheets,
@@ -52,7 +52,7 @@ from xlsx2txt.package import (
 from xlsx2txt import phonetic
 from xlsx2txt.pivots import export_pivots
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name, set_layers
-from xlsx2txt.openpyxl_fixes import check_openpyxl, exact_numbers, stylesheet_extensions
+from xlsx2txt.openpyxl_fixes import check_openpyxl, exact_numbers, stylesheet_extensions, without_pivots
 from xlsx2txt.styles import (
     StyleTable,
     color_to_json,
@@ -281,6 +281,8 @@ def _export_dimensions(ws, styles: StyleTable) -> dict[str, Any]:
             data["collapsed"] = True
         if dim.bestFit:
             data["bestFit"] = True
+        if getattr(dim, "phonetic", False):
+            data["showPhonetic"] = True
         if dim.has_style:
             index = styles.add(dim)
             if index:
@@ -311,6 +313,8 @@ def _export_dimensions(ws, styles: StyleTable) -> dict[str, Any]:
         for name in ("thickTop", "thickBot"):
             if getattr(dim, name):
                 data[name] = True
+        if getattr(dim, "ph", False):
+            data["showPhonetic"] = True
         if dim.has_style:
             index = styles.add(dim)
             if index:
@@ -339,7 +343,10 @@ def _export_conditional_formatting(ws) -> list[dict[str, Any]]:
             if dxf:
                 data["dxf"] = dxf
             rules.append(data)
-        result.append({"range": str(cf.sqref), "rules": rules})
+        block = {"range": str(cf.sqref), "rules": rules}
+        if cf.pivot:  # rules of a pivot table
+            block["pivot"] = True
+        result.append(block)
     return result
 
 
@@ -516,6 +523,9 @@ def _export_sheet(ws, cached_values: bool, styles: StyleTable, header_footer: di
     validations = _export_data_validations(ws)
     if validations:
         sheet["dataValidations"] = validations
+        settings = pick_attrs(ws.data_validations, ["disablePrompts", "xWindow", "yWindow"])
+        if settings:
+            sheet["dataValidationSettings"] = settings
 
     conditional = _export_conditional_formatting(ws)
     if conditional:
@@ -951,7 +961,17 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     # into the manifest instead, next to xlsx2txt's own warnings.
     with _warnings.catch_warnings(record=True) as caught:
         _warnings.simplefilter("always")
-        wb = load_workbook(BytesIO(content), data_only=False, keep_links=True, rich_text=True)
+        try:
+            with without_pivots():
+                wb = load_workbook(BytesIO(content), data_only=False, keep_links=True, rich_text=True)
+        except ValueError as error:
+            # "could not read worksheets from None. (...) Please see the exception for more details."
+            step = re.match(r"Unable to read workbook: could not (.+?) from ", str(error))
+            if not step:
+                raise
+            cause = error.__cause__ or error.__context__
+            raise ValueError(f"the workbook cannot be read (openpyxl could not {step.group(1)}): "
+                             f"{cause or 'invalid XML'}") from error
     core = read_core_properties(path)
     if core is not None:  # openpyxl reads only docProps/core.xml
         try:
@@ -1021,8 +1041,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     media.update(chart_media)
     media.update(rich_media)
     embeddings: dict[str, bytes] = {}
-    pivots = export_pivots(wb.worksheets)
-    pivot_exts = pivot_extensions(path)
+    pivots = export_pivots(*read_pivots(path))
 
     sheets = []
     kinds = sheet_kinds(path)
@@ -1046,11 +1065,6 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             sheet["shapes"] = shapes[ws.title]
         if ws.title in pivots["sheets"]:
             sheet["pivotTables"] = pivots["sheets"][ws.title]
-            for entry, exts in zip(sheet["pivotTables"], pivot_exts.get(ws.title, [])):
-                if exts.get("table"):
-                    entry["extLst"] = exts["table"]
-                if exts.get("cache"):
-                    entry["cacheExtLst"] = exts["cache"]
             # The formats of the pivot tables (<format dxfId>), renumbered on import like the tables'.
             dxfs = dict(sheet.get("dxfs") or {})
             for entry in sheet["pivotTables"]:
@@ -1079,8 +1093,9 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             # part, by number, which changes on import: kept by content.
             for index, fragment in enumerate(sheet["xmlElements"]):
                 found = _PHONETIC_FONT.search(fragment) if local_name(fragment) == "phoneticPr" else None
-                if found and int(found.group(1)) < len(fonts):
-                    sheet["phoneticFont"] = font_to_json(fonts[int(found.group(1))])
+                if found and fonts:
+                    number = int(found.group(1))
+                    sheet["phoneticFont"] = font_to_json(fonts[number if number < len(fonts) else 0])
                     sheet["xmlElements"][index] = fragment[:found.start()] + fragment[found.end():]
         if extras.get("linkedElements"):
             sheet["linkedElements"] = extras["linkedElements"]
@@ -1105,11 +1120,13 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         if extras.get("headerFooterPictures"):
             sheet["headerFooterPictures"], hf_media = extras["headerFooterPictures"]
             media.update(hf_media)
-        if metadata:
-            for coord, values in (extras.get("cellMetadata") or {}).items():
-                if coord in sheet["cells"]:
-                    # Value metadata (vm) is kept with the metadata part.
-                    sheet["cells"][coord].update((k, v) for k, v in values.items() if k == "cm" or metadata)
+        for coord, values in (extras.get("cellMetadata") or {}).items():
+            if coord not in sheet["cells"]:
+                continue
+            if metadata:
+                sheet["cells"][coord].update((k, v) for k, v in values.items() if k in ("cm", "vm"))
+            if values.get("ph"):
+                sheet["cells"][coord]["showPhonetic"] = True
         # Keep cells last: they are the largest part of the file.
         if ws.title in printer:
             name = printer_settings_name(printer[ws.title])
@@ -1125,8 +1142,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     def by_content(guides: dict[str, Any]) -> dict[str, Any]:
         guides = dict(guides)
         font_id = guides.pop("fontId", None)
-        if font_id is not None and font_id < len(fonts):
-            guides["font"] = font_to_json(fonts[font_id])
+        if font_id is not None and fonts:  # (the default font for a number the workbook does not have)
+            guides["font"] = font_to_json(fonts[font_id if font_id < len(fonts) else 0])
         return guides
 
     for sheet in sheets:
@@ -1174,6 +1191,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         workbook["xmlElements"] = workbook_extras["xmlElements"]
     if workbook_extras["extensions"]:
         workbook["extensions"] = workbook_extras["extensions"]
+    if pivots["caches"]:
+        workbook["pivotCaches"] = pivots["caches"]
     if not is_macro and macro_enabled(path):  # with a VBA project the workbook is macro-enabled anyway
         workbook["macroEnabled"] = True
     extended = read_extended_properties(path)  # company, manager...: openpyxl does not read them

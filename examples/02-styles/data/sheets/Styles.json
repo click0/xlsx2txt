@@ -33,6 +33,7 @@
     {"sqref": "F5", "type": "custom", "formula1": "=MOD(F5,5)=0", "allow_blank": false, "showDropDown": false, "showErrorMessage": true, "showInputMessage": false, "error": "Multiples of 5 only"},
     {"sqref": "F9", "type": "list", "formula1": "\"small,2,5 cm,large\"", "allow_blank": false, "showDropDown": false, "showErrorMessage": false, "showInputMessage": false, "list": "small,\"2,5 cm\",large"}
   ],
+  "dataValidationSettings": {"xWindow": 640, "yWindow": 240},
   "conditionalFormatting": [
     {
       "range": "D3:D6",

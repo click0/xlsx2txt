@@ -21,6 +21,7 @@ from xlsx2txt.models import (
     RowDimension,
     CellData,
 )
+from xlsx2txt.openpyxl_fixes import without_pivots
 
 
 def _get_color_value(color) -> str | None:
@@ -129,7 +130,8 @@ def read_cell(
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
 
-    wb = load_workbook(path, data_only=False)
+    with without_pivots():
+        wb = load_workbook(path, data_only=False)
 
     if sheet_name:
         if sheet_name not in wb.sheetnames:
@@ -227,7 +229,8 @@ def read_sheet(
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
 
-    wb = load_workbook(path, data_only=False)
+    with without_pivots():
+        wb = load_workbook(path, data_only=False)
 
     if sheet_name:
         if sheet_name not in wb.sheetnames:

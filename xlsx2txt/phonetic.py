@@ -126,6 +126,8 @@ def fragment(guides: dict[str, Any], font_id: int | None) -> str:
     props = {"fontId": font_id, "type": guides.get("type"), "alignment": guides.get("alignment")}
     attrs = "".join(f' {key}="{escape_attribute(value)}"' for key, value in props.items() if value is not None)
     if attrs:
+        if font_id is None:  # required: without it Excel and openpyxl do not take the element
+            attrs = ' fontId="0"' + attrs
         parts.append(f"<phoneticPr{attrs}/>")
     return "".join(parts)
 

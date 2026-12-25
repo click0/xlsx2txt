@@ -20,6 +20,7 @@ import re
 import zipfile
 from collections import Counter
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
 import openpyxl
@@ -1100,56 +1101,6 @@ def _table_ids(parts, ids: dict[str, str]) -> None:
         parts[part] = (xml[:root.start()] + tag + xml[root.end():]).encode("utf-8")
 
 
-def _pivot_caches(parts) -> None:
-    """openpyxl writes a copy of a cache shared by several pivot tables for
-    each of them but registers only one; link every table to the cache its
-    cacheId names and drop the copies."""
-    workbook = parts["xl/workbook.xml"].decode("utf-8")
-    rels = {r.get("Id"): _resolve("xl/workbook.xml", r.get("Target"))
-            for r in ElementTree.fromstring(parts["xl/_rels/workbook.xml.rels"])}
-    by_id = {}
-    for tag in re.findall(r"<(?:\w+:)?pivotCache\b[^>]*>", workbook):
-        cache_id = re.search(r'\bcacheId="(\d+)"', tag)
-        rel_id = re.search(r'\br:id="([^"]+)"', tag)
-        if cache_id and rel_id and rels.get(rel_id.group(1)) in parts:
-            by_id[cache_id.group(1)] = rels[rel_id.group(1)]
-    if not by_id:
-        return
-    used = set(by_id.values())
-    for table in [p for p in parts if re.fullmatch(r"xl/pivotTables/pivotTable\d+\.xml", p)]:
-        cache_id = re.search(r'\bcacheId="(\d+)"', parts[table].decode("utf-8"))
-        table_rels = get_rels_path(table)
-        if not cache_id or cache_id.group(1) not in by_id or table_rels not in parts:
-            continue
-        target = "/" + by_id[cache_id.group(1)]
-        xml = parts[table_rels].decode("utf-8")
-        parts[table_rels] = re.sub(r'(Type="[^"]*/pivotCacheDefinition"[^>]*?Target=")[^"]*"|'
-                                   r'(Target=")[^"]*("[^>]*?Type="[^"]*/pivotCacheDefinition")',
-                                   lambda m: f'{m.group(1)}{target}"' if m.group(1) else
-                                   f"{m.group(2)}{target}{m.group(3)}", xml).encode("utf-8")
-    for orphan in [p for p in parts if re.fullmatch(r"xl/pivotCache/pivotCacheDefinition\d+\.xml", p) and p not in used]:
-        orphan_rels = get_rels_path(orphan)
-        records = [_resolve(orphan, r.get("Target")) for r in ElementTree.fromstring(parts[orphan_rels])] \
-            if orphan_rels in parts else []
-        for part in [orphan, orphan_rels] + records:
-            parts.pop(part, None)
-            types = parts["[Content_Types].xml"].decode("utf-8")
-            types = re.sub(rf'<Override\b[^>]*PartName="/{re.escape(part)}"[^>]*/>', "", types)
-            parts["[Content_Types].xml"] = types.encode("utf-8")
-
-
-def _pivot_records(parts) -> None:
-    """openpyxl links every pivot cache to pivotCacheRecords1.xml (it builds
-    the link before numbering the records); link each to its own records."""
-    for rels_path in [p for p in parts if re.fullmatch(r"xl/pivotCache/_rels/pivotCacheDefinition\d+\.xml\.rels", p)]:
-        number = re.search(r"(\d+)\.xml\.rels$", rels_path).group(1)
-        records = f"pivotCacheRecords{number}.xml"
-        if f"xl/pivotCache/{records}" not in parts:
-            continue
-        xml = parts[rels_path].decode("utf-8")
-        parts[rels_path] = re.sub(r"pivotCacheRecords\d+\.xml", records, xml).encode("utf-8")
-
-
 _EMPTY_INLINE = re.compile(r'(<(?:\w+:)?c\b[^>]*\bt="inlineStr"[^>]*?)\s*/>')
 
 
@@ -1244,11 +1195,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   empty_strings: bool = False,
                   outline_levels: dict[str, dict[str, int]] | None = None,
                   table_ids: dict[str, str] | None = None,
-                  pivot_caches: bool = False,
                   diagrams: dict[str, bytes] | None = None,
                   extension_parts: dict[str, bytes] | None = None,
                   sheet_ids: dict[str, int] | None = None,
-                  pivot_extensions: dict[str, list[dict[str, str]]] | None = None,
                   kept_parts: dict[str, list[dict]] | None = None,
                   part_files: dict[str, bytes] | None = None,
                   linked_elements: dict[str, list[dict]] | None = None,
@@ -1287,12 +1236,10 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     did not have (``created``, ``modified``); ``no_theme``: the workbook had no
     theme (openpyxl always writes one); ``empty_strings``: cells hold "";
     ``outline_levels``: ``{sheet name: {"outlineLevelRow"/"outlineLevelCol": n}}``;
-    ``table_ids``: ``{table name: id}``; ``pivot_caches``: the workbook has
-    pivot caches (their links to the records are fixed); ``diagrams``: the
+    ``table_ids``: ``{table name: id}``; ``diagrams``: the
     SmartArt parts shapes refer to; ``extension_parts``: the parts extensions
     refer to (slicers, timelines); ``sheet_ids``: ``{sheet name: sheetId}``;
-    ``pivot_extensions``: ``{sheet name: [{"table", "cache"}]}`` extLst of
-    each pivot table and its cache; ``kept_parts``: parts kept as they are
+    ``kept_parts``: parts kept as they are
     (data connections, query tables, Power Query, XML maps, the data model,
     the thumbnail) by owner, with ``part_files``, their content;
     ``linked_elements``: ``{sheet name: [{"xml", "parts"}]}`` worksheet
@@ -1321,9 +1268,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     layers = {name: found for name, found in (layers or {}).items() if any(layer is not None for layer in found)}
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata, cell_phonetics,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
-                 ole_objects, outline_levels, pivot_extensions, linked_elements, layers]
+                 ole_objects, outline_levels, linked_elements, layers]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
-             absent_properties, no_theme, empty_strings, table_ids, pivot_caches, sheet_ids, kept_parts,
+             absent_properties, no_theme, empty_strings, table_ids, sheet_ids, kept_parts,
              sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions,
              extended_properties is not None, table_extensions]
     path = Path(path)
@@ -1375,10 +1322,6 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_linked_elements(parts, sheet_paths, linked_elements or {}, extension_parts or {})
     # After the parts kept as they are: they keep their names.
     _add_loose_vml(parts, sheet_paths, vml_shapes or {}, media or {})
-    if pivot_caches:
-        _pivot_records(parts)
-        _pivot_caches(parts)
-    _add_pivot_extensions(parts, sheet_paths, pivot_extensions or {})
     # Last: the sheets move to other parts.
     if sheet_kinds or macro_enabled_workbook:
         _sheet_kinds(parts, sheet_paths, sheet_kinds or {}, macro_enabled_workbook)
@@ -1630,61 +1573,68 @@ def _ext_list(xml: str) -> str | None:
     return self_contained(found, root)
 
 
-def pivot_extensions(path) -> dict[str, list[dict[str, str]]]:
-    """The ``<extLst>`` of each pivot table and of its cache (openpyxl drops
-    them: Excel 2010+ settings, the cache id slicers refer to), per sheet in
-    the order openpyxl reads the tables."""
-    result: dict[str, list[dict[str, str]]] = {}
+def read_pivots(path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+    """The pivot tables of each sheet as stored: ``{sheet name: [{"content",
+    "extLst", "cache": {"part", "id", "content", "records", "rels",
+    "extLst"}}]}``. ``rels``: the links of a cache to its source in another
+    file (``{id: {"type", "target", "external"}}``). The ``<extLst>`` of the
+    parts (Excel 2010+ settings, the cache id slicers refer to) are kept
+    apart, byte for byte. And the caches the workbook has without a pivot
+    table (the data of cube functions), as in ``cache``."""
+    result: dict[str, list[dict[str, Any]]] = {}
+    caches: dict[str, dict[str, Any]] = {}
+
+    def ext_list(content: bytes) -> str | None:
+        return _ext_list(content.decode("utf-8", errors="replace"))
+
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
+        by_id = _cache_ids(archive, names)
+
+        def cache_of(part: str, cache_id: str) -> dict[str, Any]:
+            if part not in caches:
+                content = archive.read(part)
+                cache = {"part": part, "id": cache_id, "content": content, "records": None, "rels": {},
+                         "extLst": ext_list(content)}
+                for rel in _rels_of(archive, names, get_rels_path(part), part):
+                    if rel.get("external"):
+                        if not rel["id"]:  # nothing can refer to it (seen in a file of the Apache POI tests)
+                            continue
+                        cache["rels"][rel["id"]] = {key: rel[key] for key in ("type", "target", "external")}
+                    elif rel["type"].endswith("/pivotCacheRecords") and rel["part"] in names:
+                        cache["records"] = archive.read(rel["part"])
+                caches[part] = cache
+            return caches[part]
+
         for sheet_name, sheet_path in _sheet_paths(archive).items():
-            rels_path = get_rels_path(sheet_path)
-            if rels_path not in names:
-                continue
-            for rel in get_dependents(archive, rels_path).find(PIVOT_TABLE_REL):
-                if rel.target not in names:
+            for rel in _rels_of(archive, names, get_rels_path(sheet_path), sheet_path):
+                if rel["type"] != PIVOT_TABLE_REL or rel.get("part") not in names:
                     continue
-                entry = {}
-                table_ext = _ext_list(archive.read(rel.target).decode("utf-8", errors="replace"))
-                if table_ext:
-                    entry["table"] = table_ext
-                table_rels = get_rels_path(rel.target)
-                if table_rels in names:
-                    for cache_rel in get_dependents(archive, table_rels).find(PIVOT_CACHE_REL):
-                        if cache_rel.target in names:
-                            cache_ext = _ext_list(archive.read(cache_rel.target).decode("utf-8", errors="replace"))
-                            if cache_ext:
-                                entry["cache"] = cache_ext
+                content = archive.read(rel["part"])
+                entry = {"content": content, "extLst": ext_list(content)}
+                # The cache its id names in the workbook, or else the one the table links to.
+                cache_id = ElementTree.fromstring(content).get("cacheId", "")
+                linked = [r.get("part") for r in _rels_of(archive, names, get_rels_path(rel["part"]), rel["part"])
+                          if r["type"] == PIVOT_CACHE_REL]
+                part = by_id.get(cache_id) or next((p for p in linked if p in names), None)
+                if not part:  # Excel does not open such a table; reported by unsupported_warnings()
+                    continue
+                entry["cache"] = cache_of(part, cache_id)
                 result.setdefault(sheet_name, []).append(entry)
+        loose = [cache_of(part, cache_id) for cache_id, part in by_id.items() if part not in caches]
+    return result, loose
+
+
+def _cache_ids(archive: zipfile.ZipFile, names: set[str]) -> dict[str, str]:
+    """The pivot caches registered in the workbook: ``{cacheId: part}``."""
+    parts = {rel["id"]: rel["part"] for rel in _rels_of(archive, names, "xl/_rels/workbook.xml.rels", "xl/workbook.xml")
+             if rel["type"] == PIVOT_CACHE_REL and rel.get("part") in names}
+    result: dict[str, str] = {}
+    if parts:
+        for element in ElementTree.fromstring(archive.read("xl/workbook.xml")).iter():
+            if element.tag.endswith("}pivotCache") and element.get(f"{{{REL_NS}}}id") in parts:
+                result.setdefault(element.get("cacheId", ""), parts[element.get(f"{{{REL_NS}}}id")])
     return result
-
-
-def _add_pivot_extensions(parts, sheet_paths, pivot_exts: dict[str, list[dict[str, str]]]) -> None:
-    def append(part: str, fragment: str) -> None:
-        xml = parts[part].decode("utf-8")
-        if _ext_list(xml):
-            return  # already added (a cache shared by several tables)
-        end = xml.rindex("</")
-        parts[part] = (xml[:end] + fragment + xml[end:]).encode("utf-8")
-
-    for sheet_name, entries in sorted(pivot_exts.items()):
-        sheet_path = sheet_paths.get(sheet_name)
-        rels_path = get_rels_path(sheet_path) if sheet_path else None
-        if not any(entries) or rels_path not in parts:
-            continue
-        rels = ElementTree.fromstring(parts[rels_path])
-        tables = [_resolve(sheet_path, r.get("Target")) for r in rels if r.get("Type") == PIVOT_TABLE_REL]
-        for table, entry in zip(tables, entries):
-            if table not in parts:
-                continue
-            if entry.get("table"):
-                append(table, entry["table"])
-            table_rels = get_rels_path(table)
-            if entry.get("cache") and table_rels in parts:
-                for r in ElementTree.fromstring(parts[table_rels]):
-                    cache = _resolve(table, r.get("Target"))
-                    if r.get("Type") == PIVOT_CACHE_REL and cache in parts:
-                        append(cache, entry["cache"])
 
 
 def core_part(archive: zipfile.ZipFile) -> str | None:
@@ -1933,15 +1883,30 @@ def _drawing_add_ins(archive: zipfile.ZipFile, names: list[str]) -> set[str]:
     return result
 
 
+def _tables_without_cache(archive: zipfile.ZipFile, names: list[str]) -> dict[str, int]:
+    """``{sheet name: number}`` of the pivot tables that name no cache of the workbook."""
+    found, by_id = Counter(), _cache_ids(archive, set(names))
+    for sheet_name, sheet_path in _sheet_paths(archive).items():
+        for rel in _rels_of(archive, set(names), get_rels_path(sheet_path), sheet_path):
+            if rel["type"] != PIVOT_TABLE_REL or rel.get("part") not in names:
+                continue
+            linked = {r.get("part") for r in _rels_of(archive, set(names), get_rels_path(rel["part"]), rel["part"])
+                      if r["type"] == PIVOT_CACHE_REL}
+            if not linked & set(names) \
+                    and ElementTree.fromstring(archive.read(rel["part"])).get("cacheId") not in by_id:
+                found[sheet_name] += 1
+    return found
+
+
 def _unused_pivot_caches(archive: zipfile.ZipFile, names: list[str]) -> set[str]:
-    """Pivot caches of the workbook no pivot table refers to: openpyxl drops them."""
+    """Pivot caches that neither a pivot table nor the workbook's list refers to."""
     if "xl/_rels/workbook.xml.rels" not in names:
         return set()
     caches = {rel.target for rel in get_dependents(archive, "xl/_rels/workbook.xml.rels").find(PIVOT_CACHE_REL)}
     for name in names if caches else []:
         if name.startswith("xl/pivotTables/_rels/") and name.endswith(".rels"):
             caches -= {rel.target for rel in get_dependents(archive, name)}
-    return caches & set(names)
+    return (caches & set(names)) - set(_cache_ids(archive, set(names)).values())
 
 
 def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = frozenset()) -> list[str]:
@@ -2005,9 +1970,11 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             for name in elements.read(workbook_xml, elements.WORKBOOK_KEPT)[1]:
                 warnings.append(f"Workbook: <{name}> refers to other parts and is not exported")
 
+        for sheet_name, count in _tables_without_cache(archive, names).items():
+            warnings.append(f"[{sheet_name}] {count} pivot table(s) without their cache are not exported")
         if _unused_pivot_caches(archive, names):
-            warnings.append(f"{len(_unused_pivot_caches(archive, names))} pivot cache(s) without a pivot table "
-                            "(the data of cube functions) are not exported")
+            warnings.append(f"{len(_unused_pivot_caches(archive, names))} pivot cache(s) that neither a "
+                            "pivot table nor the workbook's list of caches refers to are not exported")
 
         drawings = _sheet_drawings(archive, set(names))
         for sheet_name, sheet_path in _sheet_paths(archive).items():

@@ -10,12 +10,6 @@ read as the number.
 The fixes are applied once, when xlsx2txt is imported. openpyxl fails to load
 a workbook as a whole when one of these is in it:
 
-- Pivot cache fields grouped by hand (``<fieldGroup><discretePr><x v=".."/>``):
-  openpyxl declares the items as a sequence of a descriptor and cannot read
-  them.
-- Pivot caches consolidating several ranges with page fields
-  (``<pages><page><pageItem/></page></pages>``): openpyxl expects the page
-  items right under ``<pages>``.
 - Empty fills (``<fill/>``, written by LibreOffice): read as no fill.
 - Conditional formatting rules with an operator the format does not have
   (``operator="expression"``, written by LibreOffice): the operator only
@@ -51,12 +45,11 @@ options (``<workbookPr>``): the others are written from
 protection of a sheet only when the sheet is protected: what a sheet that is
 not protected allows (``<sheetProtection deleteRows="0"/>``) is written too.
 
-Shared formulas, defined names of sheets, custom views, alternative content
-of data validations and extensions inside pivot tables are described where
-they are handled below.
+Shared formulas, defined names of sheets, custom views and alternative content
+of data validations are described where they are handled below. Pivot tables
+are not read through openpyxl at all (``without_pivots``).
 """
 
-import functools
 import html
 import inspect
 import math
@@ -64,11 +57,11 @@ import re
 import sys
 import warnings
 from contextlib import contextmanager
-from copy import copy, deepcopy
+from copy import copy
 
 from openpyxl.chartsheet import Chartsheet
-from openpyxl.descriptors.base import Descriptor, Integer, NoneSet, String, Typed
-from openpyxl.descriptors.sequence import NestedSequence, Sequence
+from openpyxl.descriptors.base import Descriptor, NoneSet, String
+from openpyxl.descriptors.sequence import NestedSequence
 from openpyxl.descriptors.serialisable import KEYWORDS, Serialisable
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import RichText, Text
@@ -76,11 +69,11 @@ from openpyxl.comments import Comment
 from openpyxl.compat import safe_string, strings
 from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
 from openpyxl.comments.shape_writer import ShapeWriter, vmlns as VML_NS
+from openpyxl.formatting.formatting import ConditionalFormatting
 from openpyxl.formatting.rule import FormatObject, Rule
 from openpyxl.packaging import manifest as _manifest
 from openpyxl.packaging.relationship import Relationship, get_rels_path
-from openpyxl.pivot import cache as _pivot_cache, table as _pivot_table
-from openpyxl.pivot.cache import Consolidation, FieldGroup, PageItem
+from openpyxl.packaging.workbook import PivotCache
 from openpyxl.reader import excel as _excel_reader
 from openpyxl.styles.alignment import Alignment
 from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
@@ -93,7 +86,7 @@ from openpyxl.styles.stylesheet import Stylesheet
 from openpyxl.utils.cell import (
     absolute_coordinate, column_index_from_string, coordinate_to_tuple, get_column_letter, quote_sheetname, range_boundaries,
 )
-from openpyxl.utils.datetime import WINDOWS_EPOCH, to_excel
+from openpyxl.utils.datetime import WINDOWS_EPOCH, from_ISO8601, to_excel
 from openpyxl.reader.workbook import WorkbookParser
 from openpyxl.worksheet import _reader as _worksheet_reader
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -109,7 +102,8 @@ from openpyxl.worksheet.print_settings import PRINT_AREA_RE, PrintArea, PrintTit
 from openpyxl.worksheet.protection import SheetProtection
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
-from openpyxl.styles.colors import ColorList
+from openpyxl.workbook.function_group import FunctionGroup
+from openpyxl.styles.colors import ColorList, RgbColor
 from openpyxl.writer import excel as _excel_writer
 from openpyxl.writer.excel import ExcelWriter
 from openpyxl.xml.constants import DRAWING_NS, REL_NS, SHEET_DRAWING_NS, SHEET_MAIN_NS
@@ -122,32 +116,6 @@ from xlsx2txt.comments import write_shape
 from xlsx2txt.drawings import write_picture
 from xlsx2txt.shapes import full_type
 from xlsx2txt.xmlfrag import local_name, self_contained, split_children
-
-
-class DiscreteItem(Serialisable):
-    """``<x v="..">``: the group of one item of a grouped field."""
-
-    tagname = "x"
-
-    v = Integer()
-
-    def __init__(self, v=None):
-        self.v = v
-
-
-class Page(Serialisable):
-    """``<page>``: the items of one page field of a consolidation."""
-
-    tagname = "page"
-
-    count = Integer(allow_none=True)
-    pageItem = Sequence(expected_type=PageItem)
-
-    __elements__ = ("pageItem",)
-
-    def __init__(self, count=None, pageItem=()):
-        self.count = count
-        self.pageItem = pageItem
 
 
 class _KnownOperator(NoneSet):
@@ -355,9 +323,11 @@ _named_style.__wrapped__ = _named_style_init  # the attributes it takes, for _ba
 
 def _expand_named_style(self, style_ref):
     """openpyxl's ``Stylesheet._expand_named_style``, keeping whether a
-    built-in style was changed (``customBuiltin``)."""
+    built-in style was changed (``customBuiltin``) and the level of an
+    outline style (``iLevel``: RowLevel_1, ColLevel_2...)."""
     named = _openpyxl_expand_named_style(self, style_ref)
     named.customBuiltin = style_ref.customBuiltin
+    named.iLevel = style_ref.iLevel
     named.format_number = style_ref.xfId
     xf = self.cellStyleXfs[style_ref.xfId]
     applied = {"font": xf.applyFont, "fill": xf.applyFill, "border": xf.applyBorder, "numFmt": xf.applyNumberFormat,
@@ -402,9 +372,10 @@ def _mark_applied(wb, tree) -> None:
 
 
 def _as_name(self):
-    """openpyxl's ``NamedStyle.as_name``, writing ``customBuiltin``."""
+    """openpyxl's ``NamedStyle.as_name``, writing ``customBuiltin`` and ``iLevel``."""
     named = _openpyxl_as_name(self)
     named.customBuiltin = getattr(self, "customBuiltin", None)
+    named.iLevel = getattr(self, "iLevel", None)
     return named
 
 
@@ -1020,13 +991,56 @@ _openpyxl_from_excel = _worksheet_reader.from_excel
 _CELL_REFERENCE = re.compile(r"\$?([A-Z]{1,3})\$?([1-9][0-9]*)")
 
 
+_NUMBER = re.compile(r"\s*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\s*")
+
+
+def _check_value(self, element) -> None:
+    """Make the value of a cell that is not of the cell's type a text (a
+    shared string the workbook does not have: no value), with a warning per
+    sheet: openpyxl failed to read the whole workbook."""
+    node = element.find(_worksheet_reader.VALUE_TAG)
+    if node is None or not node.text:
+        return
+    kind, text = element.get("t", "n"), node.text
+    if kind == "n":
+        if _NUMBER.fullmatch(text) and math.isfinite(float(text)):
+            return
+        expected = "a number"
+    elif kind == "s":
+        if text.strip().isdecimal() and int(text) < len(self.shared_strings):
+            return
+        expected = "the number of a shared string"
+    elif kind == "b":
+        if _NUMBER.fullmatch(text) and text.strip().lstrip("+-").isdecimal():
+            return
+        expected = "a boolean"
+    elif kind == "d":
+        try:
+            from_ISO8601(text)
+            return
+        except (TypeError, ValueError):
+            expected = "a date"
+    else:
+        return
+    if kind == "s":
+        element.remove(node)
+    else:
+        element.set("t", "str")
+    if not getattr(self, "_bad_value", False):  # once per sheet
+        self._bad_value = True
+        warnings.warn(f"Cell {element.get('r', '')}: the value {text[:40]!r} is not {expected}, it is "
+                      f"{'dropped' if kind == 's' else 'read as text'}, as are any other such values on the sheet",
+                      DroppedAttributeWarning)
+
+
 def _parse_cell(self, element):
     """openpyxl's ``WorkSheetParser.parse_cell``, reading what Excel repairs
     instead of failing to read the workbook: a cell reference that is not
     one (``r="B"``, ``r="1_1"``) is dropped with a warning, and the cell takes
     its place after the one before, as when there is none; a boolean given
-    as ``true`` or ``false`` is read as 1 or 0. The last result of a formula
-    is kept in ``cached_values``."""
+    as ``true`` or ``false`` is read as 1 or 0, a value that is not of the
+    type of its cell (``<v>NaN</v>`` in a number) as text. The last result of
+    a formula is kept in ``cached_values``."""
     coordinate = element.get("r")
     if coordinate is not None and not _CELL_REFERENCE.fullmatch(coordinate.upper()):
         del element.attrib["r"]
@@ -1038,6 +1052,7 @@ def _parse_cell(self, element):
         value = element.find(_worksheet_reader.VALUE_TAG)
         if value is not None and value.text and value.text.strip().lower() in ("true", "false"):
             value.text = "1" if value.text.strip().lower() == "true" else "0"
+    _check_value(self, element)
     if self.data_only or element.find(_worksheet_reader.FORMULA_TAG) is None:
         return _openpyxl_parse_cell(self, element)
     # The last result of a formula, as reading the workbook again with
@@ -1113,17 +1128,6 @@ def _rich_text_from_tree(cls, node):
     return cls([TextBlock(run.rPr, run.t or "") if run.rPr else run.t or "" for run in text.r])
 
 
-def _pivot_caches(self):
-    """openpyxl's ``WorkbookParser.pivot_caches``, read once: it read every
-    cache with its records again for each sheet of the workbook."""
-    if "_pivot_caches_read" not in self.__dict__:
-        self._pivot_caches_read = _openpyxl_pivot_caches(self)
-    return self._pivot_caches_read
-
-
-_openpyxl_pivot_caches = WorkbookParser.pivot_caches.fget
-
-
 def _whitespace(node) -> None:
     """openpyxl's ``whitespace``, for text that is nothing but spaces or
     line breaks too: Excel drops it without ``xml:space="preserve"``, and
@@ -1183,79 +1187,6 @@ def _defined_name_to_tree(self, *args, **kwargs):
 
 
 _openpyxl_defined_name_to_tree = DefinedName.to_tree
-
-
-class _PivotExtensions:
-    """The ``<extLst>`` inside a pivot table or its cache, which openpyxl
-    drops (a field with repeated item labels, values shown as a percentage of
-    their parent...): kept as it is."""
-
-    def __init__(self, node):
-        self._node = deepcopy(node)
-        self._node.tail = None
-        for element in self._node.iter():
-            if len(element) and not (element.text or "").strip():
-                element.text = None  # indentation (see xlsx2txt.pivots.pretty_xml)
-            if not (element.tail or "").strip():
-                element.tail = None
-            # openpyxl's elements have no namespace (it is the default one).
-            if element.tag.startswith(f"{{{SHEET_MAIN_NS}}}"):
-                element.tag = element.tag.rsplit("}", 1)[-1]
-
-    from_tree = classmethod(lambda cls, node: cls(node))
-
-    def to_tree(self, tagname=None, idx=None, namespace=None):
-        return deepcopy(self._node)
-
-
-def _keep_pivot_extensions() -> None:
-    for module in (_pivot_table, _pivot_cache):
-        for cls in vars(module).values():
-            # The extensions of the whole part are kept apart (see xlsx2txt.package).
-            if not inspect.isclass(cls) or cls.__module__ != module.__name__ or "extLst" not in vars(cls) \
-                    or cls in (_pivot_table.TableDefinition, _pivot_cache.CacheDefinition):
-                continue
-            _replace(cls, "extLst", Typed(expected_type=_PivotExtensions, allow_none=True))
-            cls.__elements__ = tuple(cls.__elements__) + ("extLst",)
-            cls.__init__ = _with_extensions(cls.__init__)
-
-
-class _HierarchyMember(Serialisable):
-    """A member chosen in a filter of an OLAP pivot table."""
-
-    tagname = "member"
-    name = String(allow_none=True)
-
-    def __init__(self, name=None):
-        self.name = name
-
-
-def _with_members(init):
-    """A hierarchy has a list of chosen members per level: openpyxl kept the
-    last one, and wrote it without the members."""
-    @functools.wraps(init)
-    def wrapper(self, *args, members=None, **kwargs):
-        init(self, *args, members=members or (), **kwargs)
-    return wrapper
-
-
-def _pivot_table_to_tree(self):
-    """openpyxl's ``TableDefinition.to_tree`` without the relationship of
-    the cache: the format has no such attribute there."""
-    tree = _openpyxl_pivot_table_to_tree(self)
-    tree.attrib.pop(f"{{{REL_NS}}}id", None)
-    return tree
-
-
-_openpyxl_pivot_table_to_tree = _pivot_table.TableDefinition.to_tree
-
-
-def _with_extensions(init):
-    @functools.wraps(init)
-    def wrapper(self, *args, extLst=None, **kwargs):
-        init(self, *args, **kwargs)
-        self.extLst = extLst
-    return wrapper
 
 
 # A list of items typed in a data validation, some with a comma (1,"2,3",4):
@@ -1459,6 +1390,14 @@ def _parse_formula(self, element):
 _openpyxl_parse_formula = _worksheet_reader.WorkSheetParser.parse_formula
 
 
+def _chartsheet_from_tree(cls, node):
+    """openpyxl's ``Chartsheet.from_tree`` without the custom views, whose
+    optional zoom it requires: xlsx2txt keeps them (:mod:`xlsx2txt.elements`)."""
+    for views in node.findall(f"{{{SHEET_MAIN_NS}}}customSheetViews"):
+        node.remove(views)
+    return _lenient_from_tree(cls, node)
+
+
 def _read_chartsheet(self, sheet, rel) -> None:
     """openpyxl's ``ExcelReader.read_chartsheet``, reading a chart sheet
     without a chart too."""
@@ -1472,6 +1411,45 @@ def _read_chartsheet(self, sheet, rel) -> None:
 
 
 _openpyxl_read_chartsheet = _excel_reader.ExcelReader.read_chartsheet
+
+
+def _write_worksheets(self) -> None:
+    """openpyxl's ``ExcelWriter._write_worksheets``, writing the pivot caches
+    without a pivot table too (``wb.loose_pivot_caches``, set by the importer)."""
+    _openpyxl_write_worksheets(self)
+    used = {id(pivot.cache) for pivot in self.workbook._pivots}
+    for number, cache in enumerate(getattr(self.workbook, "loose_pivot_caches", ()), start=len(used) + 1):
+        cache._id = number
+        cache.write(self._archive, self.manifest)
+
+
+def _write_pivots(self) -> None:
+    """openpyxl's ``WorkbookWriter.write_pivots``, listing them."""
+    _openpyxl_write_pivots(self)
+    for cache in getattr(self.wb, "loose_pivot_caches", ()):
+        rel = Relationship(Type=cache.rel_type, Target=cache.path)
+        self.rels.append(rel)
+        entry = PivotCache(cacheId=cache.cacheId)
+        entry.id = rel.id
+        self.package.pivotCaches.append(entry)
+
+
+_openpyxl_write_worksheets = ExcelWriter._write_worksheets
+_openpyxl_write_pivots = WorkbookWriter.write_pivots
+
+
+@contextmanager
+def without_pivots():
+    """Workbooks are read without their pivot tables: xlsx2txt keeps those
+    parts itself (:mod:`xlsx2txt.pivots`), and one that openpyxl's model does
+    not take made the whole workbook unreadable."""
+    original = _excel_reader.TableDefinition, WorkbookParser.pivot_caches
+    _excel_reader.TableDefinition = type("NoPivotTables", (), {"rel_type": None})
+    WorkbookParser.pivot_caches = {}
+    try:
+        yield
+    finally:
+        _excel_reader.TableDefinition, WorkbookParser.pivot_caches = original
 
 
 @contextmanager
@@ -1527,23 +1505,46 @@ def _bind_row_dimensions(self):
         if dim.ht is not None and not _is_true(data.get("customHeight")):
             dim.auto_height = dim.ht
         dim.default_format = _is_true(data.get("customFormat")) and not dim.has_style
+        dim.ph = _is_true(data.get("ph"))
 
 
 def _bind_col_dimensions(self):
     """The same for columns, whose width openpyxl also makes 13 when there
     is none (a column with a format only): here it is 0, which is not
-    written."""
+    written. A column that shows its phonetic guides (``phonetic="1"``), an
+    attribute openpyxl does not know, made the workbook unreadable."""
+    read = self.parser.column_dimensions
+    known = inspect.signature(ColumnDimension.__init__).parameters
+    self.parser.column_dimensions = {letter: {key: value for key, value in data.items() if key in known}
+                                     for letter, data in read.items()}
     _openpyxl_bind_cols(self)
-    for letter, data in self.parser.column_dimensions.items():
+    for letter, data in read.items():
         dim = self.ws.column_dimensions[letter]
         if "width" not in data:
             dim.no_width, dim.width = True, 0
         elif not _is_true(data.get("customWidth")):
             dim.auto_width = dim.width
+        dim.phonetic = _is_true(data.get("phonetic"))
 
 
 _openpyxl_bind_rows = _worksheet_reader.WorksheetReader.bind_row_dimensions
 _openpyxl_bind_cols = _worksheet_reader.WorksheetReader.bind_col_dimensions
+
+
+def _bind_formatting(self):
+    """openpyxl's ``WorksheetReader.bind_formatting``, which failed on a rule
+    whose differential format is not in the workbook."""
+    count = len(self.ws.parent._differential_styles.styles)
+    for block in self.parser.formatting:
+        for rule in block.rules:
+            if rule.dxfId is not None and rule.dxfId >= count:
+                warnings.warn(f"<cfRule>: attribute dxfId='{rule.dxfId}' cannot be read and is dropped (the workbook "
+                              f"has {count} differential formats)", DroppedAttributeWarning)
+                rule.dxfId = None
+    _openpyxl_bind_formatting(self)
+
+
+_openpyxl_bind_formatting = _worksheet_reader.WorksheetReader.bind_formatting
 
 
 def _custom_height(self) -> bool:
@@ -1609,8 +1610,7 @@ def _replace(cls, name: str, descriptor) -> None:
     setattr(cls, name, descriptor)
 
 
-_replace(FieldGroup, "discretePr", NestedSequence(expected_type=DiscreteItem, count=True))
-_replace(Consolidation, "pages", NestedSequence(expected_type=Page, count=True))
+Rule.__elements__ = ("formula", "colorScale", "dataBar", "iconSet")  # as the schema has them
 _replace(Rule, "operator", _KnownOperator(values=Rule.operator.values))
 _replace(FormatObject, "val", _NumberOrFormula())
 _replace(Stylesheet, "fills", _Fills(expected_type=Fill, count=True))
@@ -1623,9 +1623,17 @@ ExternalSheetDataSet.__init__ = _external_sheet_data_set
 Worksheet._clean_merge_range = _clean_merge_range
 MergedCellRange._get_borders = _merged_start_cell
 CellRichText.from_tree = classmethod(_rich_text_from_tree)
-WorkbookParser.pivot_caches = property(_pivot_caches)
 _worksheet_reader.WorksheetReader.bind_row_dimensions = _bind_row_dimensions
 _worksheet_reader.WorksheetReader.bind_col_dimensions = _bind_col_dimensions
+_worksheet_reader.WorksheetReader.bind_formatting = _bind_formatting
+# Rules of a pivot table and others over the same cells are not one block.
+ConditionalFormatting.__eq__ = lambda self, other: isinstance(other, ConditionalFormatting) \
+    and (self.sqref, bool(self.pivot)) == (other.sqref, bool(other.pivot))
+ConditionalFormatting.__hash__ = lambda self: hash((self.sqref, bool(self.pivot)))
+RowDimension.__fields__ += ("ph",)  # whether phonetic guides are shown
+ColumnDimension.__fields__ += ("phonetic",)
+_replace(FunctionGroup, "name", String(allow_none=True))  # optional in the format; kept by xlsx2txt.elements
+RgbColor.__init__.__defaults__ = ("00000000",)  # the color is optional too
 RowDimension.customHeight = property(_custom_height)
 RowDimension.customFormat = property(_custom_format)
 ColumnDimension.customWidth = property(_custom_width)
@@ -1636,19 +1644,14 @@ DefinedName.to_tree = _defined_name_to_tree
 DefinedName.__iter__ = _defined_name_attributes
 WorkbookParser.assign_names = _assign_names
 WorkbookWriter.write_names = _write_names
-_pivot_table.TableDefinition.to_tree = _pivot_table_to_tree
-_pivot_table.MemberProperty.tagname = "mp"  # openpyxl wrote <mps><mps/></mps>
-_replace(_pivot_table.MemberList, "member", Sequence(expected_type=_HierarchyMember))
-_pivot_table.MemberList.__attrs__ = ("count", "level")
-_replace(_pivot_table.PivotHierarchy, "members", Sequence(expected_type=_pivot_table.MemberList))
-_pivot_table.PivotHierarchy.__init__ = _with_members(_pivot_table.PivotHierarchy.__init__)
-Rule.__elements__ = ("formula", "colorScale", "dataBar", "iconSet")  # as the schema has them
-_keep_pivot_extensions()
+WorkbookWriter.write_pivots = _write_pivots
+ExcelWriter._write_worksheets = _write_worksheets
 DataValidation.from_tree = classmethod(_data_validation_from_tree)
 DataValidation.to_tree = _data_validation_to_tree
 _worksheet_reader.WorkSheetParser.parse = _parse_sheet
 _worksheet_reader.WorkSheetParser.parse_formula = _parse_formula
 _excel_reader.ExcelReader.read_chartsheet = _read_chartsheet
+Chartsheet.from_tree = classmethod(_chartsheet_from_tree)
 MultiCellRange.__init__ = _multi_cell_range
 MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range

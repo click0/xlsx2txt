@@ -62,7 +62,7 @@ def _named_styles(styles: dict[str, Any]) -> dict[str, dict[str, Any]]:
     for entry in styles.get("namedStyles") or []:
         resolved = _style_parts(styles, entry, f"namedStyles {entry.get('name')!r}")
         resolved["numFmt"] = entry.get("numFmt", "General")
-        for key in ("builtinId", "hidden", "customBuiltin", "excludes"):
+        for key in ("builtinId", "iLevel", "hidden", "customBuiltin", "excludes"):
             if key in entry:
                 resolved[key] = entry[key]
         result[entry.get("name")] = resolved
@@ -470,6 +470,9 @@ def validate_model(model: dict[str, Any]) -> list[str]:
     media = model.get("media") or {}
     pivots = model.get("pivots") or {}
     chart_parts = model.get("chartParts") or {}
+    for entry in model.get("workbook", {}).get("pivotCaches") or []:
+        if f"{entry.get('cache')}.xml" not in pivots:
+            errors.append(f"pivot file not found: data/pivots/{entry.get('cache')}.xml (workbook.pivotCaches)")
     for sheet in model.get("sheets", []) + model.get("workbook", {}).get("chartsheets", []):
         printer_file = sheet.get("printerSettings")
         if printer_file and printer_file not in (model.get("printerSettings") or {}):

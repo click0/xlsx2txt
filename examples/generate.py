@@ -43,6 +43,7 @@ from openpyxl.drawing.spreadsheet_drawing import (
     TwoCellAnchor,
 )
 from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
+from openpyxl.formatting.formatting import ConditionalFormatting
 from openpyxl.formatting.rule import (
     CellIsRule,
     ColorScaleRule,
@@ -59,9 +60,6 @@ from openpyxl.packaging.custom import (
     StringProperty,
 )
 from openpyxl.packaging.relationship import Relationship
-from openpyxl.pivot.cache import CacheDefinition
-from openpyxl.pivot.record import RecordList
-from openpyxl.pivot.table import TableDefinition
 from openpyxl.styles import (
     Alignment,
     Border,
@@ -98,7 +96,8 @@ from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
 from openpyxl.worksheet.views import Pane, Selection
-from openpyxl.xml.functions import fromstring
+
+from xlsx2txt.pivots import PivotBuilder
 
 EXAMPLES_DIR = Path(__file__).resolve().parent
 FIXED_DATE = datetime.datetime(2026, 1, 1, 12, 0, 0)
@@ -321,6 +320,11 @@ def styles() -> tuple[Workbook, dict]:
     wb.add_named_style(heading)
     ws["F7"] = "Changed built-in style"
     ws["F7"].style = "Heading 1"
+    # The style outline rows take (Data > Group > Settings > Automatic styles):
+    # one built-in style for each level.
+    level = NamedStyle(name="RowLevel_1", builtinId=1, font=Font(bold=True))
+    level.iLevel = 0
+    wb.add_named_style(level)
     # Typed as '00123: text that looks like a number, with the apostrophe kept.
     ws["F8"] = "00123"
     ws["F8"].quotePrefix = True
@@ -371,6 +375,8 @@ def styles() -> tuple[Workbook, dict]:
     sizes.item_list = 'small,"2,5 cm",large'
     sizes.add("F9")
     ws.add_data_validation(sizes)
+    # Where the input messages appear, once someone has moved them.
+    ws.data_validations.xWindow, ws.data_validations.yWindow = 640, 240
 
     ws["G2"] = "Done"
     ws["G2"].font = Font(bold=True)
@@ -937,8 +943,9 @@ def rich_text() -> tuple[Workbook, dict]:
     ws["C15"]._style.numFmtId = 31  # 2025年12月31日
     furigana = wb._fonts.add(Font(name="Yu Gothic", sz=6, family=3, charset=128))
     ws.column_dimensions["A"].width = 40
+    ws.column_dimensions["A"].phonetic = True  # shown in new cells of the column too
     ws.column_dimensions["B"].width = 12
-    return wb, {"cell_phonetics": {"Notes": {"A15": (
+    return wb, {"cell_metadata": {"Notes": {"A15": {"ph": 1}}}, "cell_phonetics": {"Notes": {"A15": (
         '<rPh sb="0" eb="2"><t>トウキョウ</t></rPh><rPh sb="2" eb="3"><t>ト</t></rPh>'
         f'<phoneticPr fontId="{furigana}" type="Hiragana"/>')}}}
 
@@ -1259,6 +1266,7 @@ def workbook_features() -> tuple[Workbook, dict]:
 PIVOT_MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 PIVOT_REL = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 
+# As Excel writes them, not through openpyxl's model (it has no conditional formats of a table).
 PIVOT_DATA = [("Category", "Amount"), ("Fruit", 1), ("Veg", 2), ("Fruit", 3), ("Veg", 4)]
 
 PIVOT_CACHE = f"""<pivotCacheDefinition {PIVOT_MAIN} {PIVOT_REL} refreshOnLoad="1" createdVersion="6"
@@ -1347,7 +1355,8 @@ def pivot_table() -> tuple[Workbook, dict]:
     the data, and counted by category on another sheet, both filtered by a
     slicer with a custom style; a third one with a cache of its own (other
     data). The row field's button is shown on its header cell, and the
-    first table has a green grand total row (a format of the table) and
+    first table has a green grand total row (a format of the table), shows
+    its amounts over 5 in blue (a conditional format of the table) and
     repeats its item labels."""
     wb = _new_workbook("Pivot table")
     ws = wb.active
@@ -1369,21 +1378,37 @@ def pivot_table() -> tuple[Workbook, dict]:
     total = wb._differential_styles.add(DifferentialStyle(fill=PatternFill("solid", bgColor="FFC6EFCE")))
     formats = (f'<formats count="1"><format dxfId="{total}"><pivotArea dataOnly="0" grandRow="1" outline="0" '
                'fieldPosition="0"/></format></formats>')
+    # A rule for the sums of the categories: on the sheet, and in the table, which names the rule by its priority.
+    ws.conditional_formatting.add(ConditionalFormatting("E2:E3", pivot=True), Rule(
+        type="cellIs", operator="greaterThan", formula=["5"], dxf=DifferentialStyle(font=Font(color="FF0070C0")),
+        priority=2))
+    rule = ('<conditionalFormats count="1"><conditionalFormat priority="2"><pivotAreas count="1"><pivotArea type="data" '
+            'collapsedLevelsAreSubtotals="1" fieldPosition="0"><references count="2"><reference field="4294967294" '
+            'count="1" selected="0"><x v="0"/></reference><reference field="0" count="2"><x v="0"/><x v="1"/></reference></references>'
+            '</pivotArea></pivotAreas></conditionalFormat></conditionalFormats>')
 
-    cache = CacheDefinition.from_tree(fromstring(PIVOT_CACHE))
-    cache.records = RecordList.from_tree(fromstring(PIVOT_RECORDS))
-    pivot = TableDefinition.from_tree(fromstring(PIVOT_TABLE.replace("</dataFields>", "</dataFields>" + formats)))
-    pivot.cache = cache
-    ws.add_pivot(pivot)
+    cache_ext = (f'<extLst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ext '
+                 f'uri="{{725AE2AE-9491-48be-B2B4-4EB974FC3084}}" xmlns:x14="{_X14_NS}"><x14:pivotCacheDefinition '
+                 'pivotCacheId="1"/></ext></extLst>')
+
+    old_cache = PIVOT_CACHE.replace('ref="A1:B5"', 'ref="G1:H5"').replace('minValue="1" maxValue="4"',
+                                                                          'minValue="10" maxValue="40"')
+    pivots = PivotBuilder({
+        "totals.xml": PIVOT_TABLE.replace("</dataFields>", "</dataFields>" + formats + rule),
+        "count.xml": PIVOT_COUNT,
+        "last_year.xml": PIVOT_TABLE.replace('name="Totals" cacheId="1"', 'name="LastYear" cacheId="2"')
+                                    .replace('<location ref="D1:E4"', '<location ref="A1:B4"'),
+        "cache.xml": PIVOT_CACHE, "cache_records.xml": PIVOT_RECORDS,
+        "old.xml": old_cache, "old_records.xml": re.sub(r'<n v="(\d)"', r'<n v="\g<1>0"', PIVOT_RECORDS),
+    })
+    ws.add_pivot(pivots.table({"table": "totals.xml", "cache": "cache", "cacheExtLst": cache_ext}))
 
     summary = wb.create_sheet("Summary")
     summary["A1"] = "Orders per category (a second pivot table on the same cache)"
     for coord, value in {"A3": "Row Labels", "B3": "Count of Amount", "A4": "Fruit", "B4": 2,
                          "A5": "Veg", "B5": 2, "A6": "Grand Total", "B6": 4}.items():
         summary[coord] = value
-    counts = TableDefinition.from_tree(fromstring(PIVOT_COUNT))
-    counts.cache = cache
-    summary.add_pivot(counts)
+    summary.add_pivot(pivots.table({"table": "count.xml", "cache": "cache"}))
 
     # A second cache: last year's amounts, ten times larger.
     for row, (category, amount) in enumerate(PIVOT_DATA, start=1):
@@ -1393,19 +1418,8 @@ def pivot_table() -> tuple[Workbook, dict]:
     for coord, value in {"A1": "Row Labels", "B1": "Sum of Amount", "A2": "Fruit", "B2": 40,
                          "A3": "Veg", "B3": 60, "A4": "Grand Total", "B4": 100}.items():
         last_year[coord] = value
-    old_cache = CacheDefinition.from_tree(fromstring(
-        PIVOT_CACHE.replace('ref="A1:B5"', 'ref="G1:H5"').replace('minValue="1" maxValue="4"',
-                                                                   'minValue="10" maxValue="40"')))
-    old_cache.records = RecordList.from_tree(fromstring(re.sub(r'<n v="(\d)"', r'<n v="\g<1>0"', PIVOT_RECORDS)))
-    old = TableDefinition.from_tree(fromstring(PIVOT_TABLE.replace('name="Totals" cacheId="1"',
-                                                                   'name="LastYear" cacheId="2"')
-                                               .replace('<location ref="D1:E4"', '<location ref="A1:B4"')))
-    old.cache = old_cache
-    last_year.add_pivot(old)
+    last_year.add_pivot(pivots.table({"table": "last_year.xml", "cache": "old"}))
     wb.defined_names["Slicer_Category"] = DefinedName("Slicer_Category", attr_text="#N/A")
-    cache_ext = (f'<extLst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ext '
-                 f'uri="{{725AE2AE-9491-48be-B2B4-4EB974FC3084}}" xmlns:x14="{_X14_NS}"><x14:pivotCacheDefinition '
-                 'pivotCacheId="1"/></ext></extLst>')
     parts = {"xl/slicers/slicer1.xml": SLICER, "xl/slicerCaches/slicerCache1.xml": SLICER_CACHE}
     # The slicer's custom style: a table style for neither tables nor pivot
     # tables, and the slicer elements in the extensions of the styles part
@@ -1427,7 +1441,6 @@ def pivot_table() -> tuple[Workbook, dict]:
         '</x14:slicerStyleElements></x14:slicerStyle></x14:slicerStyles></ext></extLst>')
     return wb, {
         "stylesheet_extensions": styles_ext,
-        "pivot_extensions": {"Data": [{"cache": cache_ext}], "Summary": [{"cache": cache_ext}]},
         "sheet_extensions": {"Data": [{"type": "slicers", "xml": (
             f'<ext uri="{{A8765BA9-456A-4dab-B4F3-ACF838C121DE}}" xmlns:x14="{_X14_NS}" {_R_NS}>'
             '<x14:slicerList><x14:slicer r:id="rId1"/></x14:slicerList></ext>'),
@@ -2116,8 +2129,6 @@ def save_deterministic(wb: Workbook, path: Path, patches: dict | None = None) ->
     from xlsx2txt.package import patch_package
 
     wb.save(path)
-    if any(ws._pivots for ws in wb.worksheets):
-        patches = dict(patches or {}, pivot_caches=True)  # see patch_package
     if patches:
         patch_package(path, **patches)
     buffer = io.BytesIO(path.read_bytes())
