@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.16] - 2026-12-25
+
 ### Fixed
 - **Pivot tables lost what openpyxl does not know**: their conditional
   formatting, all filters but the last, the link to source data in another
@@ -918,7 +920,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.15...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.16...HEAD
+[0.9.16]: https://github.com/click0/xlsx2txt/compare/v0.9.15...v0.9.16
 [0.9.15]: https://github.com/click0/xlsx2txt/compare/v0.9.14...v0.9.15
 [0.9.14]: https://github.com/click0/xlsx2txt/compare/v0.9.13...v0.9.14
 [0.9.13]: https://github.com/click0/xlsx2txt/compare/v0.9.12...v0.9.13
