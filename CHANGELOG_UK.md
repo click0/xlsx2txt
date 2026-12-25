@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.17] - 2026-12-25
+
 ### Виправлено
 - **Посилання на інші книги могли змінити адресу.** Excel 365 зберігає дві
   адреси пов'язаної книги (наприклад, на OneDrive чи SharePoint), а
@@ -994,7 +996,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.16...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.17...HEAD
+[0.9.17]: https://github.com/click0/xlsx2txt/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/click0/xlsx2txt/compare/v0.9.15...v0.9.16
 [0.9.15]: https://github.com/click0/xlsx2txt/compare/v0.9.14...v0.9.15
 [0.9.14]: https://github.com/click0/xlsx2txt/compare/v0.9.13...v0.9.14

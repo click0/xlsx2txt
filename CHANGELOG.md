@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.17] - 2026-12-25
+
 ### Fixed
 - **Links to other workbooks could change their address.** Excel 365 keeps
   two addresses of a linked workbook (on OneDrive or SharePoint, for
@@ -943,7 +945,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.16...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.17...HEAD
+[0.9.17]: https://github.com/click0/xlsx2txt/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/click0/xlsx2txt/compare/v0.9.15...v0.9.16
 [0.9.15]: https://github.com/click0/xlsx2txt/compare/v0.9.14...v0.9.15
 [0.9.14]: https://github.com/click0/xlsx2txt/compare/v0.9.13...v0.9.14
