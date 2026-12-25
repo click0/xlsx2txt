@@ -8,38 +8,12 @@ from xml.etree.ElementTree import fromstring, tostring
 
 import pytest
 from openpyxl import Workbook
-from openpyxl.pivot.cache import CacheField, Consolidation
 
 import xlsx2txt  # noqa: F401  (applies the fixes)
 from xlsx2txt import export_model
 from xlsx2txt.converter import roundtrip_diff
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-
-
-def _plain(xml: bytes) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"ns0:|:ns0| xmlns=\"[^\"]*\"", "", xml.decode()))
-
-
-def test_grouped_cache_field():
-    xml = (f'<cacheField xmlns="{MAIN}" name="Region2" numFmtId="0" databaseField="0"><fieldGroup base="0">'
-           '<discretePr count="3"><x v="1"/><x v="0"/><x v="1"/></discretePr><groupItems count="2">'
-           '<s v="Group1"/><s v="Group2"/></groupItems></fieldGroup></cacheField>')
-    field = CacheField.from_tree(fromstring(xml))
-    assert [item.v for item in field.fieldGroup.discretePr] == [1, 0, 1]
-    written = _plain(tostring(field.to_tree()))
-    assert '<discretePr count="3"><x v="1" /><x v="0" /><x v="1" /></discretePr>' in written
-
-
-def test_consolidation_pages():
-    xml = (f'<consolidation xmlns="{MAIN}"><pages count="2"><page count="2"><pageItem name="Cakes"/>'
-           '<pageItem name="Taxes"/></page><page count="1"><pageItem name="Tax1"/></page></pages>'
-           '<rangeSets count="1"><rangeSet i1="0" ref="A1:B3" sheet="Data"/></rangeSets></consolidation>')
-    consolidation = Consolidation.from_tree(fromstring(xml))
-    assert [[item.name for item in page.pageItem] for page in consolidation.pages] == [["Cakes", "Taxes"], ["Tax1"]]
-    written = _plain(tostring(consolidation.to_tree()))
-    assert ('<pages count="2"><page count="2"><pageItem name="Cakes" /><pageItem name="Taxes" /></page>'
-            '<page count="1"><pageItem name="Tax1" /></page></pages>') in written
 
 
 def _rewrite(path, part, change):

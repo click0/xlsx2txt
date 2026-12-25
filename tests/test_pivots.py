@@ -44,7 +44,10 @@ def two_pivots_xlsx(tmp_path):
 
 def test_pivot_exported(pivot_xlsx):
     model = export_model(pivot_xlsx)
-    assert model["sheets"][0]["pivotTables"] == [{"table": "pivotTable1.xml", "cache": "pivotCache1"}]
+    entry, = model["sheets"][0]["pivotTables"]
+    assert "pivotCacheId=" in entry.pop("cacheExtLst")  # what slicers refer to
+    assert entry == {"table": "pivotTable1.xml", "cache": "pivotCache1"}
+    assert "pivotCaches" not in model["workbook"]
     assert sorted(model["pivots"]) == ["pivotCache1.xml", "pivotCache1_records.xml", "pivotTable1.xml"]
     assert 'name="Totals"' in model["pivots"]["pivotTable1.xml"]
     assert '<worksheetSource ref="A1:B5" sheet="Data"' in model["pivots"]["pivotCache1.xml"]
@@ -218,3 +221,165 @@ def test_pivot_table_formats_follow_their_differential_formats(tmp_path):
     assert any(d.get("fill", {}).get("bgColor") == "FFC6EFCE" for d in model["sheets"][0]["dxfs"].values())
     import_model(model, tmp_path / "again.xlsx")
     assert "FFC6EFCE" in grand_total_format(tmp_path / "again.xlsx")
+
+
+# ---------------------------------------------------------------------------
+# What openpyxl's model of pivot tables loses or cannot read
+# ---------------------------------------------------------------------------
+
+def _edit(path, changes, added=None):
+    import zipfile
+
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    for name, change in changes.items():
+        before = parts[name].decode()
+        after = change(before)
+        assert after != before, name
+        parts[name] = after.encode()
+    parts.update(added or {})
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+
+def _part(path, name):
+    import zipfile
+
+    with zipfile.ZipFile(path) as archive:
+        return archive.read(name).decode()
+
+
+def _restore(path):
+    from xlsx2txt.importer import import_model
+
+    model = export_model(path)
+    assert roundtrip_diff(model) == []
+    target = path.with_name("restored.xlsx")
+    import_model(model, target)
+    return model, target
+
+
+TABLE, CACHE = "xl/pivotTables/pivotTable1.xml", "xl/pivotCache/pivotCacheDefinition1.xml"
+
+
+def test_conditional_formats_and_all_filters_are_kept(pivot_xlsx):
+    """openpyxl wrote no conditional formats, and the last of the filters."""
+    import re
+
+    filters = "".join(
+        f'<filter fld="{field}" type="captionBeginsWith" evalOrder="-1" id="{field + 1}" stringValue1="F"><autoFilter '
+        f'ref="A1"><filterColumn colId="0"><customFilters><customFilter val="F*"/></customFilters></filterColumn>'
+        "</autoFilter></filter>" for field in (0, 1))
+    _edit(pivot_xlsx, {TABLE: lambda xml: xml.replace("</pivotTableDefinition>",
+                                                      f'<filters count="2">{filters}</filters></pivotTableDefinition>')})
+    _, restored = _restore(pivot_xlsx)
+    xml = _part(restored, TABLE)
+    assert re.findall(r'<filter fld="(\d)"', xml) == ["0", "1"]
+    assert re.search(r'<conditionalFormat priority="2"><pivotAreas count="1"><pivotArea [^>]*><references count="2">', xml)
+    assert '<conditionalFormatting sqref="E2:E3" pivot="1">' in _part(restored, "xl/worksheets/sheet1.xml")
+
+
+EXTERNAL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
+
+
+def test_source_in_another_workbook(pivot_xlsx, tmp_path):
+    """The data of a cache can be in another file: a relationship of the
+    cache, which openpyxl dropped with its id."""
+    rels = "xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels"
+    link = f'<Relationship Id="rId1" Type="{EXTERNAL}" Target="sales.xlsx" TargetMode="External"/>'
+    _edit(pivot_xlsx, {
+        rels: lambda xml: xml.replace('Id="rId1"', 'Id="rId2"').replace("</Relationships>", link + "</Relationships>"),
+        CACHE: lambda xml: xml.replace('r:id="rId1"', 'r:id="rId2"').replace("<worksheetSource ",
+                                                                             '<worksheetSource r:id="rId1" ')})
+    model, restored = _restore(pivot_xlsx)
+    assert model["sheets"][0]["pivotTables"][0]["cacheRels"] == {
+        "rId1": {"type": EXTERNAL, "target": "sales.xlsx", "external": True}}
+    import re
+    xml, links = _part(restored, CACHE), _part(restored, rels)
+    assert re.search(r'<worksheetSource [^>]*r:id="rId1"', xml)
+    assert re.search(r'<pivotCacheDefinition [^>]*r:id="rId2"', xml)
+    assert re.search(r'Target="sales.xlsx" TargetMode="External" Id="rId1"', links)
+    assert re.search(r'Target="/xl/pivotCache/pivotCacheRecords1.xml" Id="rId2"', links)
+    export_xlsx(pivot_xlsx, tmp_path / "out")
+    assert diff_models(model, export_model(import_dir(tmp_path / "out", tmp_path / "again.xlsx"))) == []
+
+
+def test_link_without_an_id_is_left_out(pivot_xlsx):
+    rels = "xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels"
+    _edit(pivot_xlsx, {rels: lambda xml: xml.replace(
+        "</Relationships>", f'<Relationship Type="{EXTERNAL}" TargetMode="External"/></Relationships>')})
+    model, _ = _restore(pivot_xlsx)
+    assert "cacheRels" not in model["sheets"][0]["pivotTables"][0]
+
+
+def test_caches_openpyxl_cannot_read(pivot_xlsx):
+    """Grouped fields, several ranges (named ones too), sets of cubes with
+    several entries: each made the workbook unreadable or lost items."""
+    import re
+
+    consolidation = (
+        '<cacheSource type="consolidation"><consolidation autoPage="0"><pages count="2"><page count="2"><pageItem '
+        'name="Cakes"/><pageItem name="Taxes"/></page><page count="1"><pageItem name="Tax1"/></page></pages><rangeSets '
+        'count="2"><rangeSet i1="0" ref="A1:B3" sheet="Data"/><rangeSet i1="1" name="Range2"/></rangeSets>'
+        "</consolidation></cacheSource>")
+    group = ('<fieldGroup base="0"><discretePr count="2"><x v="1"/><x v="0"/></discretePr><groupItems count="2">'
+             '<s v="Group1"/><s v="Group2"/></groupItems></fieldGroup></cacheField>')
+    tuples = '<tupleCache><entries count="3"><n v="1"/><n v="2"/><s v="x"/></entries></tupleCache>'
+
+    def change(xml):
+        xml = re.sub(r"<cacheSource.*?</cacheSource>", consolidation, xml, flags=re.S)
+        return xml.replace("</cacheField>", group, 1).replace("<extLst", tuples + "<extLst", 1)
+    _edit(pivot_xlsx, {CACHE: change})
+    _, restored = _restore(pivot_xlsx)
+    xml = _part(restored, CACHE).replace(" />", "/>")
+    assert all(text in xml for text in (consolidation, group, tuples))
+
+
+def test_ids_of_revisions_are_left_out(pivot_xlsx):
+    """xr:uid changes in Excel with every copy; readers may ignore it (mc:Ignorable)."""
+    _edit(pivot_xlsx, {TABLE: lambda xml: xml.replace("<pivotTableDefinition ", (
+        '<pivotTableDefinition xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="xr" '
+        'xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision" xr:uid="{0B2C8A5B}" '))})
+    model, restored = _restore(pivot_xlsx)
+    assert "uid" not in model["pivots"]["pivotTable1.xml"] and "Ignorable" not in model["pivots"]["pivotTable1.xml"]
+    assert "x14:pivotField" in model["pivots"]["pivotTable1.xml"]
+    assert "uid" not in _part(restored, TABLE)
+
+
+def test_cache_the_workbook_does_not_list(pivot_xlsx):
+    """The table links to its cache: it is found without the workbook's list."""
+    import re
+
+    _edit(pivot_xlsx, {"xl/workbook.xml": lambda xml: re.sub(r"<pivotCaches>.*?</pivotCaches>", "", xml)})
+    model, restored = _restore(pivot_xlsx)
+    assert model["sheets"][0]["pivotTables"][0]["cache"] == "pivotCache1"
+    assert '<pivotCache cacheId="1"' in _part(restored, "xl/workbook.xml")
+
+
+def test_table_without_a_cache_is_reported(pivot_xlsx):
+    """Excel does not open such a table; it made the workbook unreadable."""
+    import re
+
+    _edit(pivot_xlsx, {"xl/workbook.xml": lambda xml: re.sub(r"<pivotCaches>.*?</pivotCaches>", "", xml),
+                       "xl/pivotTables/_rels/pivotTable1.xml.rels":
+                           lambda xml: re.sub(r"<Relationship [^>]*/>", "", xml)})
+    model, _ = _restore(pivot_xlsx)
+    assert "pivotTables" not in model["sheets"][0]
+    assert "[Data] 1 pivot table(s) without their cache are not exported" in model["manifest"]["warnings"]
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda xml: xml.replace("</pivotFields>", ""), "data/pivots/pivotTable1.xml: not valid XML"),
+    (lambda xml: xml.replace(' cacheId="1"', ""), "data/pivots/pivotTable1.xml: cacheId is missing"),
+    (lambda xml: xml.replace("pivotTableDefinition", "table"), "<pivotTableDefinition> expected, not <table>"),
+])
+def test_damaged_pivot_files_say_where(pivot_xlsx, change, message):
+    import re
+
+    from xlsx2txt.importer import import_model
+
+    model = export_model(pivot_xlsx)
+    model["pivots"]["pivotTable1.xml"] = change(model["pivots"]["pivotTable1.xml"])
+    with pytest.raises(ValueError, match=re.escape(message)):
+        import_model(model, pivot_xlsx.with_name("again.xlsx"))

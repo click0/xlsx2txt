@@ -298,22 +298,23 @@ def test_the_workbook_is_read_once(monkeypatch):
     """openpyxl's reader of the workbook part (with all links to other
     workbooks) ran fifteen times per export, to find the names of sheets,
     and every pivot cache was read again for each sheet."""
-    from openpyxl.pivot.record import RecordList
     from openpyxl.reader.workbook import WorkbookParser
 
+    from xlsx2txt import pivots
+
     calls = {"parse": 0, "records": 0}
-    parse, from_tree = WorkbookParser.parse, RecordList.from_tree.__func__
+    parse, pretty_part = WorkbookParser.parse, pivots.pretty_part
 
     def counted_parse(self):
         calls["parse"] += 1
         return parse(self)
 
-    def counted_records(cls, node):
-        calls["records"] += 1
-        return from_tree(cls, node)
+    def counted_records(content):
+        calls["records"] += b"pivotCacheRecords" in content[:200]
+        return pretty_part(content)
 
     monkeypatch.setattr(WorkbookParser, "parse", counted_parse)
-    monkeypatch.setattr(RecordList, "from_tree", classmethod(counted_records))
+    monkeypatch.setattr(pivots, "pretty_part", counted_records)
     model = export_model(EXAMPLES_DIR / "07-pivot-table.xlsx")
     assert len(model["sheets"]) > 1
     records = [name for name in model["pivots"] if name.endswith("_records.xml")]

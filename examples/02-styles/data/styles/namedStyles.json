@@ -9,5 +9,6 @@
     "protection": 0,
     "numFmt": "General"
   },
-  {"name": "Heading 1", "builtinId": 16, "customBuiltin": true, "font": 1, "fill": 1, "border": 1, "alignment": 0, "protection": 0, "numFmt": "General"}
+  {"name": "Heading 1", "builtinId": 16, "customBuiltin": true, "font": 1, "fill": 1, "border": 1, "alignment": 0, "protection": 0, "numFmt": "General"},
+  {"name": "RowLevel_1", "builtinId": 1, "iLevel": 0, "font": 2, "fill": 1, "border": 2, "alignment": 0, "protection": 0, "numFmt": "General"}
 ]

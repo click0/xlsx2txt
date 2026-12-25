@@ -19,6 +19,19 @@
           "dxf": {"font": {"bold": true}}
         }
       ]
+    },
+    {
+      "range": "E2:E3",
+      "rules": [
+        {
+          "type": "cellIs",
+          "priority": 2,
+          "operator": "greaterThan",
+          "formula": ["5"],
+          "dxf": {"font": {"color": "FF0070C0"}}
+        }
+      ],
+      "pivot": true
     }
   ],
   "shapes": [

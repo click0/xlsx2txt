@@ -2,7 +2,10 @@
   "name": "Notes",
   "format": {"baseColWidth": 8, "defaultRowHeight": 15.0},
   "usedRange": "A1:C17",
-  "dimensions": {"columns": {"A": {"width": 40.0}, "B": {"width": 12.0}}, "rows": {"6": {"height": 48.0}}},
+  "dimensions": {
+    "columns": {"A": {"width": 40.0, "showPhonetic": true}, "B": {"width": 12.0}},
+    "rows": {"6": {"height": 48.0}}
+  },
   "mergedCells": ["A10:C11"],
   "print": {
     "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
@@ -92,6 +95,7 @@
     "A15": {
       "v": "東京都",
       "t": "s",
+      "showPhonetic": true,
       "phonetic": {
         "runs": [{"start": 0, "end": 2, "text": "トウキョウ"}, {"start": 2, "end": 3, "text": "ト"}],
         "type": "Hiragana",

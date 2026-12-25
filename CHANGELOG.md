@@ -6,6 +6,29 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Pivot tables lost what openpyxl does not know**: their conditional
+  formatting, all filters but the last, the link to source data in another
+  workbook, several values of an OLAP cache. Some made the whole workbook
+  unreadable (a named range among several sources, calculated items without
+  a formula, OLAP groups). They are now kept as Excel stores them, and
+  `data/pivots/` no longer has the default values openpyxl added: exporting
+  again changes those files once. Older exports are read as before.
+- The data of cube functions (pivot caches without a pivot table) was not
+  exported: it is kept as `pivotCaches` of the workbook.
+- **Workbooks that could not be read**: with columns that show their
+  phonetic guides (furigana), a value like `<v>NaN</v>` in a number (some
+  programs write it; it is read as text, with a warning), a conditional
+  format that refers to a missing format, a custom view of a chart sheet at
+  100% zoom. When a workbook still cannot be read, the error says why.
+- Whether phonetic guides are shown was lost: `showPhonetic` of cells, rows
+  and columns. Guides whose font is missing gave a file that could not be
+  read again.
+- Lost settings: which conditional formatting rules are a pivot table's
+  (`pivot`), input messages switched off for the whole sheet and their place
+  (`dataValidationSettings`), borders by the direction of the sheet (`start`,
+  `end`), the level of outline styles (`iLevel`).
+
 ## [0.9.15] - 2026-12-23
 
 ### Fixed
@@ -895,7 +918,11 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.11...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.15...HEAD
+[0.9.15]: https://github.com/click0/xlsx2txt/compare/v0.9.14...v0.9.15
+[0.9.14]: https://github.com/click0/xlsx2txt/compare/v0.9.13...v0.9.14
+[0.9.13]: https://github.com/click0/xlsx2txt/compare/v0.9.12...v0.9.13
+[0.9.12]: https://github.com/click0/xlsx2txt/compare/v0.9.11...v0.9.12
 [0.9.11]: https://github.com/click0/xlsx2txt/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/click0/xlsx2txt/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/click0/xlsx2txt/compare/v0.9.8...v0.9.9
