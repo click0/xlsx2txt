@@ -131,7 +131,7 @@ def read_cell(
         raise FileNotFoundError(f"File not found: {path}")
 
     with without_pivots():
-        wb = load_workbook(path, data_only=False)
+        wb = load_workbook(path, data_only=False, keep_links=False)
 
     if sheet_name:
         if sheet_name not in wb.sheetnames:
@@ -230,7 +230,7 @@ def read_sheet(
         raise FileNotFoundError(f"File not found: {path}")
 
     with without_pivots():
-        wb = load_workbook(path, data_only=False)
+        wb = load_workbook(path, data_only=False, keep_links=False)
 
     if sheet_name:
         if sheet_name not in wb.sheetnames:

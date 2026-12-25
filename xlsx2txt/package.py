@@ -1192,6 +1192,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   embeddings: dict[str, bytes] | None = None,
                   absent_properties: list[str] | None = None,
                   no_theme: bool = False,
+                  theme_rels: dict[str, dict[str, Any]] | None = None,
+                  vba: dict[str, bytes] | None = None,
+                  custom_properties: list[str | None] | None = None,
                   empty_strings: bool = False,
                   outline_levels: dict[str, dict[str, int]] | None = None,
                   table_ids: dict[str, str] | None = None,
@@ -1234,7 +1237,9 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     {"xml", "rels", "vml", "vmlRels"}}`` with ``embeddings``, the objects;
     ``absent_properties``: document properties openpyxl writes that the file
     did not have (``created``, ``modified``); ``no_theme``: the workbook had no
-    theme (openpyxl always writes one); ``empty_strings``: cells hold "";
+    theme (openpyxl always writes one); ``theme_rels``: the pictures it links
+    (see :func:`read_theme`); ``vba``: the parts of the macros;
+    ``custom_properties``: see :func:`_custom_property_values`; ``empty_strings``: cells hold "";
     ``outline_levels``: ``{sheet name: {"outlineLevelRow"/"outlineLevelCol": n}}``;
     ``table_ids``: ``{table name: id}``; ``diagrams``: the
     SmartArt parts shapes refer to; ``extension_parts``: the parts extensions
@@ -1270,7 +1275,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                  zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
                  ole_objects, outline_levels, linked_elements, layers]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
-             absent_properties, no_theme, empty_strings, table_ids, sheet_ids, kept_parts,
+             absent_properties, no_theme, theme_rels, vba, any(custom_properties or []), empty_strings, table_ids, sheet_ids, kept_parts,
              sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions,
              extended_properties is not None, table_extensions]
     path = Path(path)
@@ -1311,6 +1316,11 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_extended_properties(parts, extended_properties or {})
     if no_theme:
         _remove_theme(parts)
+    elif theme_rels:
+        _add_theme_rels(parts, theme_rels, media or {})
+    _add_vba_signature(parts, vba or {})
+    if any(custom_properties or []):
+        _custom_property_values(parts, custom_properties)
     if empty_strings:
         _empty_strings(parts, sheet_paths)
     _outline_levels(parts, sheet_paths, outline_levels or {})
@@ -1732,6 +1742,100 @@ def _remove_core_properties(parts, names: list[str]) -> None:
     for name in names:
         xml = re.sub(rf"<(\w+:)?{name}\b[^>]*?(/>|>.*?</\1?{name}>)", "", xml, flags=re.S)
     parts["docProps/core.xml"] = xml.encode("utf-8")
+
+
+CUSTOM_PROPERTIES_REL = f"{REL_NS}/custom-properties"
+_PROPERTY = re.compile(r"(<(?:\w+:)?property\b[^>]*?)(?:/>|>(.*?)</(?:\w+:)?property>)", re.S)
+# The types of custom document properties openpyxl knows.
+_KNOWN_PROPERTIES = {"lpwstr", "i4", "r8", "filetime", "bool"}
+
+
+def read_custom_properties(path) -> list[tuple[str, str | None]]:
+    """``(name, XML of the value)`` of the custom document properties, the XML
+    where openpyxl drops it: types other programs write (``vt:i8``,
+    ``vt:decimal``...) and the last text of a property linked to a cell."""
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        part = next((rel["part"] for rel in _rels_of(archive, names, "_rels/.rels", "")
+                     if rel["type"] == CUSTOM_PROPERTIES_REL and rel.get("part") in names), None)
+        if part is None:
+            return []
+        xml = archive.read(part).decode("utf-8", errors="replace")
+    root, children = split_children(xml)
+    result = []
+    for child in children:
+        tag, values = split_children(child)
+        name = re.search(r"""\bname=("[^"]*"|'[^']*')""", tag)
+        value = values[0] if values else None
+        kept = value is not None and (local_name(value) not in _KNOWN_PROPERTIES or "linkTarget=" in tag)
+        result.append((html.unescape(name.group(1)[1:-1]) if name else "", self_contained(value, root) if kept else None))
+    return result
+
+
+def _custom_property_values(parts, values: list[str | None]) -> None:
+    """Put the XML of the values kept as stored (None: openpyxl wrote it) into
+    the custom document properties, in order."""
+    left = iter(values)
+
+    def write(match: re.Match) -> str:
+        value = next(left, None)
+        return f"{match.group(1)}>{value}</property>" if value else match.group(0)
+    parts["docProps/custom.xml"] = _PROPERTY.sub(write, parts["docProps/custom.xml"].decode("utf-8")).encode("utf-8")
+
+
+THEME_REL = f"{REL_NS}/theme"
+
+
+def read_theme(path) -> tuple[str | None, dict[str, dict[str, Any]], dict[str, bytes]]:
+    """The theme of the workbook, wherever it is (ClosedXML writes
+    ``xl/theme/theme.xml``; openpyxl reads ``theme1.xml`` only), what it links
+    to (``{relationship id: {"type", "file"}}``, the pictures of its fills)
+    and those pictures."""
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        rels = _rels_of(archive, names, "xl/_rels/workbook.xml.rels", "xl/workbook.xml")
+        linked = [rel.get("part") for rel in rels if rel["type"] == THEME_REL]
+        part = next((p for p in linked + ["xl/theme/theme1.xml"] if p in names), None)
+        if part is None:
+            return None, {}, {}
+        links, media = {}, {}
+        for rel in _rels_of(archive, names, get_rels_path(part), part):
+            if rel.get("external"):
+                links[rel["id"]] = {"type": rel["type"], "target": rel["target"], "external": True}
+            elif rel["type"] == IMAGE_REL and rel["part"] in names:
+                content = archive.read(rel["part"])
+                name = media_name(content, posixpath.splitext(rel["part"])[1].lstrip("."))
+                media[name] = content
+                links[rel["id"]] = {"type": "image", "file": name}
+        return archive.read(part).decode("utf-8"), links, media
+
+
+def _add_theme_rels(parts, links: dict[str, dict[str, Any]], media: dict[str, bytes]) -> None:
+    theme, rels_xml = "xl/theme/theme1.xml", _RELATIONSHIPS_EMPTY
+    for rel_id, link in sorted(links.items()):
+        if "file" in link:
+            if link["file"] not in media:
+                raise ValueError(f"missing picture media/{link['file']} of the theme")
+            target = posixpath.relpath(_add_media_part(parts, media[link["file"]], link["file"]), "xl/theme")
+        else:
+            target = link["target"]
+        rels_xml, _ = _add_relationship(rels_xml, full_type(link["type"]), target, bool(link.get("external")), rel_id)
+    parts[get_rels_path(theme)] = rels_xml.encode("utf-8")
+
+
+_SIGNATURE = re.compile(r"xl/(vbaProjectSignature\w*)\.bin")
+
+
+def _add_vba_signature(parts, vba: dict[str, bytes]) -> None:
+    """The digital signature of the macros: openpyxl writes its parts without
+    their types and the relationships of the project that link them."""
+    for name, content in sorted(vba.items()):
+        signature = _SIGNATURE.fullmatch(name)
+        if signature:
+            parts[name] = content
+            _add_override(parts, name, f"application/vnd.ms-office.{signature.group(1)}")
+        elif name.startswith("xl/_rels/vba"):
+            parts[name] = content
 
 
 def _remove_theme(parts) -> None:

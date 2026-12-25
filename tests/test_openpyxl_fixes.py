@@ -4,7 +4,6 @@ exporter.readable_package): the workbook is exported instead of failing."""
 import re
 import zipfile
 from pathlib import Path
-from xml.etree.ElementTree import fromstring, tostring
 
 import pytest
 from openpyxl import Workbook
@@ -376,14 +375,6 @@ def test_cell_references_that_are_not_ones(tmp_path):
     warnings = [w for w in model["manifest"]["warnings"] if "not a cell reference" in w]
     assert len(warnings) == 1 and "r='1_1'" in warnings[0]
     assert roundtrip_diff(model) == []
-
-
-def test_external_link_without_cached_values(tmp_path):
-    """An empty <sheetDataSet/> in a link to another workbook made openpyxl
-    fail to read the workbook."""
-    from openpyxl.workbook.external_link.external import ExternalSheetDataSet
-
-    assert ExternalSheetDataSet.from_tree(fromstring(f'<sheetDataSet xmlns="{MAIN}"/>')).sheetData == []
 
 
 def test_attribute_in_another_letter_case(tmp_path):

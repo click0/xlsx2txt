@@ -59,7 +59,6 @@ from openpyxl.packaging.custom import (
     IntProperty,
     StringProperty,
 )
-from openpyxl.packaging.relationship import Relationship
 from openpyxl.styles import (
     Alignment,
     Border,
@@ -79,15 +78,6 @@ from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.workbook.protection import WorkbookProtection
 from openpyxl.workbook.views import BookView
-from openpyxl.workbook.external_link.external import (
-    ExternalBook,
-    ExternalCell,
-    ExternalLink,
-    ExternalRow,
-    ExternalSheetData,
-    ExternalSheetDataSet,
-    ExternalSheetNames,
-)
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import ColorFilter, FilterColumn, Filters, SortCondition, SortState
 from openpyxl.worksheet.formula import ArrayFormula
@@ -95,8 +85,9 @@ from openpyxl.worksheet.page import PageMargins, PrintPageSetup
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
-from openpyxl.worksheet.views import Pane, Selection
+from openpyxl.worksheet.views import Pane, Selection, SheetView
 
+from xlsx2txt.links import StoredLink
 from xlsx2txt.pivots import PivotBuilder
 
 EXAMPLES_DIR = Path(__file__).resolve().parent
@@ -1105,7 +1096,7 @@ def workbook_features() -> tuple[Workbook, dict]:
     header, "open as read-only" recommended, a web query (data
     connection, query table, custom XML part), an Office add-in in a task
     pane, a ribbon tab, workbook options (update links, keep a backup) and
-    the window's position, size and tab bar width, the selected cell, red
+    a link to a DDE server, two windows (position, size, tab bar width), the selected cell, red
     gridlines and a window split in four, a sheet code name for VBA, an XML
     map with two cells mapped to it, what a sheet that is not protected
     allows, the font of phonetic guides."""
@@ -1118,16 +1109,23 @@ def workbook_features() -> tuple[Workbook, dict]:
     ws["A3"] = "Cell B3 can be edited with its own password (range 'Input')"
     ws["B3"] = 0
 
-    book = ExternalBook(
-        sheetNames=ExternalSheetNames(sheetName=["Budget"]),
-        sheetDataSet=ExternalSheetDataSet(sheetData=[
-            ExternalSheetData(sheetId=0, row=[ExternalRow(r=2, cell=[ExternalCell(r="B2", v="250000")])]),
-        ]),
-        id="rId1",
-    )
-    link = ExternalLink(externalBook=book)
-    link.file_link = Relationship(type="externalLinkPath", Target="budget-2026.xlsx", TargetMode="External")
-    wb._external_links.append(link)
+    # A link with two addresses, as Excel 365 keeps them (the other one comes
+    # first in the relationships), and one to a DDE server.
+    link_type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"
+    wb._external_links.append(StoredLink({
+        "target": "budget-2026.xlsx", "targetMode": "External", "type": link_type,
+        "xml": f'<externalLink xmlns="{_SML}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+               'mc:Ignorable="xxl21" xmlns:xxl21="http://schemas.microsoft.com/office/spreadsheetml/2021/extlinks2021">'
+               f'<externalBook {_R_NS} r:id="rId2"><xxl21:alternateUrls><xxl21:absoluteUrl r:id="rId1"/>'
+               '</xxl21:alternateUrls><sheetNames><sheetName val="Budget"/></sheetNames><sheetDataSet><sheetData '
+               'sheetId="0"><row r="2"><cell r="B2"><v>250000</v></cell></row></sheetData></sheetDataSet>'
+               "</externalBook></externalLink>",
+        "rels": {"rId1": {"type": link_type, "target": "file:///C:\\Reports\\budget-2026.xlsx", "external": True}}}))
+    wb._external_links.append(StoredLink({
+        "xml": f'<externalLink xmlns="{_SML}"><ddeLink ddeService="Quotes" ddeTopic="Rates"><ddeItems><ddeItem '
+               'name="EUR" advise="1"><values><value><val>1.08</val></value></values></ddeItem></ddeItems></ddeLink>'
+               "</externalLink>"}))
+    ws["C1"] = "=[2]!EUR"
 
     wb.custom_doc_props.append(StringProperty(name="Department", value="Finance"))
     wb.custom_doc_props.append(BoolProperty(name="Approved", value=True))
@@ -1143,7 +1141,8 @@ def workbook_features() -> tuple[Workbook, dict]:
     # Workbook options and the window.
     wb.workbook_properties = WorkbookProperties(defaultThemeVersion=166925, filterPrivacy=True,
                                                 updateLinks="always", backupFile=True)
-    wb.views = [BookView(xWindow=240, yWindow=120, windowWidth=21600, windowHeight=11400, tabRatio=750)]
+    wb.views = [BookView(xWindow=240, yWindow=120, windowWidth=21600, windowHeight=11400, tabRatio=750),
+                BookView(xWindow=900, yWindow=600, windowWidth=12000, windowHeight=8000)]
 
     for row in range(5, 45):
         ws.cell(row, 1, f"Line {row - 4}")
@@ -1162,6 +1161,10 @@ def workbook_features() -> tuple[Workbook, dict]:
     ws.sheet_view.zoomScale = 90
     ws.sheet_view.showGridLines = False
     ws.sheet_view.selection[0].activeCell = ws.sheet_view.selection[0].sqref = "B3"  # the editable cell
+    # The same sheet in the second window: larger, with the first row frozen.
+    ws.views.sheetView.append(SheetView(
+        zoomScale=150, workbookViewId=1, pane=Pane(ySplit=1, topLeftCell="A2", activePane="bottomLeft", state="frozen"),
+        selection=[Selection(pane="bottomLeft", activeCell="A20", sqref="A20")]))
 
     ws.protection.sheet = True
     ws.page_setup.orientation = "landscape"

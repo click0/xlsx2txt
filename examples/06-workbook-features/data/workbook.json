@@ -53,11 +53,18 @@
       "target": "budget-2026.xlsx",
       "targetMode": "External",
       "type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath",
-      "xml": "<externalLink xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><externalBook r:id=\"rId1\"><sheetNames><sheetName val=\"Budget\" /></sheetNames><sheetDataSet><sheetData sheetId=\"0\"><row r=\"2\"><cell r=\"B2\"><v>250000</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>"
-    }
+      "xml": "<externalLink xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"xxl21\" xmlns:xxl21=\"http://schemas.microsoft.com/office/spreadsheetml/2021/extlinks2021\"><externalBook xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId2\"><xxl21:alternateUrls><xxl21:absoluteUrl r:id=\"rId1\"/></xxl21:alternateUrls><sheetNames><sheetName val=\"Budget\"/></sheetNames><sheetDataSet><sheetData sheetId=\"0\"><row r=\"2\"><cell r=\"B2\"><v>250000</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>",
+      "rels": {
+        "rId1": {"type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath", "target": "file:///C:\\Reports\\budget-2026.xlsx", "external": true}
+      }
+    },
+    {"xml": "<externalLink xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><ddeLink ddeService=\"Quotes\" ddeTopic=\"Rates\"><ddeItems><ddeItem name=\"EUR\" advise=\"1\"><values><value><val>1.08</val></value></values></ddeItem></ddeItems></ddeLink></externalLink>"}
   ],
   "protection": {"lockStructure": true},
   "calculation": {"fullCalcOnLoad": true},
   "settings": {"filterPrivacy": true, "backupFile": true, "updateLinks": "always", "defaultThemeVersion": 166925},
-  "views": [{"xWindow": 240, "yWindow": 120, "windowWidth": 21600, "windowHeight": 11400, "tabRatio": 750}]
+  "views": [
+    {"xWindow": 240, "yWindow": 120, "windowWidth": 21600, "windowHeight": 11400, "tabRatio": 750},
+    {"xWindow": 900, "yWindow": 600, "windowWidth": 12000, "windowHeight": 8000}
+  ]
 }

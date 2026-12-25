@@ -27,7 +27,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Hyperlinks | ✅ |
 | Column widths / row heights, hidden & outline levels | ✅ |
 | Sheet properties: the VBA code name, outline summary rows above or left of their group, automatic page breaks shown or not | ✅ (`properties` in the sheet file) |
-| Freeze panes and split windows, the selected cells, scroll position, zoom, gridlines and their color, tab colors, hidden sheets | ✅ (`view` in the sheet file) |
+| Freeze panes and split windows, the selected cells, scroll position, zoom, gridlines and their color, tab colors, hidden sheets | ✅ (`view` in the sheet file; `otherViews` for the other windows of the workbook) |
 | Auto filter, print settings (area, titles, headers/footers, page breaks, printing of comments and errors, copies, paper size), calculation options, sheet and workbook protection (and what a sheet that is not protected allows once it is) | ✅ |
 | Named styles (the cell styles gallery, incl. localized "Normal" and changed built-in styles) | ✅ (`data/styles/namedStyles.json`) |
 | A color palette of its own (what indexed colors mean), the colors used last in the color pickers | ✅ (`data/styles/colors.json`: `indexed`, `recent`) |
@@ -58,7 +58,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Pivot tables | ✅ (definition and cache as Excel stores them, as indented XML in `data/pivots/`; a source in another file is in `cacheRels`, the data of cube functions in `pivotCaches` of the workbook) |
 | Slicers and timelines | ✅ (`extensions` of the sheet and `workbook.json`, their parts in `data/extensions/`) |
 | Printer driver settings | ✅ (`data/printer/`, restored byte for byte) |
-| External links to other workbooks | ✅ |
+| External links to other workbooks, DDE servers and OLE objects | ✅ (as Excel stores them, `externalLinks` of the workbook) |
 | Data connections, query tables, Power Query, the data model, XML maps (with the cells mapped to them), custom XML parts, the thumbnail, sensitivity labels, task pane add-ins, shared-workbook revision logs, ribbon customisation (customUI; with macros it goes with the VBA project) | ✅ (kept as they are: `parts` in `workbook.json`, files in `data/parts/`) |
 | Office add-ins placed on a sheet (content add-ins) | ✅ (a shape in the sheet file, the add-in's part in `data/diagrams/`) |
 
