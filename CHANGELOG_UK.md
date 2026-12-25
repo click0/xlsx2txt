@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.16] - 2026-12-25
+
 ### Виправлено
 - **Зведені таблиці губили те, чого не знає openpyxl**: умовне форматування,
   усі фільтри, крім останнього, зв'язок із даними в іншій книзі, кілька
@@ -970,7 +972,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.15...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.16...HEAD
+[0.9.16]: https://github.com/click0/xlsx2txt/compare/v0.9.15...v0.9.16
 [0.9.15]: https://github.com/click0/xlsx2txt/compare/v0.9.14...v0.9.15
 [0.9.14]: https://github.com/click0/xlsx2txt/compare/v0.9.13...v0.9.14
 [0.9.13]: https://github.com/click0/xlsx2txt/compare/v0.9.12...v0.9.13
