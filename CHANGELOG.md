@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.18] - 2026-12-27
+
 ### Fixed
 - **Files whose XML is written another way than Excel writes it** lost much
   of what xlsx2txt reads itself: with attributes in single quotes or on
@@ -970,7 +972,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.17...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.18...HEAD
+[0.9.18]: https://github.com/click0/xlsx2txt/compare/v0.9.17...v0.9.18
 [0.9.17]: https://github.com/click0/xlsx2txt/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/click0/xlsx2txt/compare/v0.9.15...v0.9.16
 [0.9.15]: https://github.com/click0/xlsx2txt/compare/v0.9.14...v0.9.15
