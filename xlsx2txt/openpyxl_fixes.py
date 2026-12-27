@@ -60,7 +60,8 @@ from contextlib import contextmanager
 from copy import copy
 
 from openpyxl.chartsheet import Chartsheet
-from openpyxl.descriptors.base import Descriptor, NoneSet, String
+from openpyxl.descriptors import base as _descriptors_base
+from openpyxl.descriptors.base import Descriptor, NoneSet, Set, String
 from openpyxl.descriptors.sequence import NestedSequence
 from openpyxl.descriptors.serialisable import KEYWORDS, Serialisable
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -103,6 +104,7 @@ from openpyxl.worksheet.protection import SheetProtection
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
 from openpyxl.workbook.function_group import FunctionGroup
+from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.styles.colors import ColorList, RgbColor
 from openpyxl.writer import excel as _excel_writer
 from openpyxl.writer.excel import ExcelWriter
@@ -1404,6 +1406,18 @@ def _chartsheet_from_tree(cls, node):
     return _lenient_from_tree(cls, node)
 
 
+def _chartsheet_to_tree(self):
+    """openpyxl's ``Chartsheet.to_tree``: without a chart it refers to a
+    drawing that is not written."""
+    tree = _openpyxl_chartsheet_to_tree(self)
+    for drawing in tree.findall("drawing") if not self._charts else ():
+        tree.remove(drawing)
+    return tree
+
+
+_openpyxl_chartsheet_to_tree = Chartsheet.to_tree
+
+
 def _read_chartsheet(self, sheet, rel) -> None:
     """openpyxl's ``ExcelReader.read_chartsheet``, reading a chart sheet
     without a chart too."""
@@ -1515,11 +1529,24 @@ def _is_true(value) -> bool:
     return str(value).lower() in ("1", "true")
 
 
+def _drop_infinite(data: dict, key: str) -> None:
+    """A height or width like "1e309" is none."""
+    try:
+        if math.isfinite(float(data.get(key, 0))):
+            return
+    except ValueError:
+        return  # openpyxl says what it cannot read
+    warnings.warn(f"<{'row' if key == 'ht' else 'col'}>: attribute {key}={data.pop(key)!r} cannot be read and is "
+                  "dropped (not a finite number)", DroppedAttributeWarning)
+
+
 def _bind_row_dimensions(self):
     """openpyxl's ``WorksheetReader.bind_row_dimensions``, keeping what
     openpyxl fills in: whether a height is Excel's own (it adapts to the
     text; openpyxl marked every height as set by hand), and that a row has
     the default format over those of the columns."""
+    for data in self.parser.row_dimensions.values():
+        _drop_infinite(data, "ht")
     _openpyxl_bind_rows(self)
     for number, data in self.parser.row_dimensions.items():
         dim = self.ws.row_dimensions[int(number)]
@@ -1536,6 +1563,8 @@ def _bind_col_dimensions(self):
     attribute openpyxl does not know, made the workbook unreadable."""
     read = self.parser.column_dimensions
     known = inspect.signature(ColumnDimension.__init__).parameters
+    for data in read.values():
+        _drop_infinite(data, "width")
     self.parser.column_dimensions = {letter: {key: value for key, value in data.items() if key in known}
                                      for letter, data in read.items()}
     _openpyxl_bind_cols(self)
@@ -1637,6 +1666,20 @@ def check_openpyxl() -> None:
                            "set the environment variable OPENPYXL_LXML=False")
 
 
+def _finite(expected_type, value):
+    """openpyxl's ``_convert``, refusing numbers that are not finite (a margin
+    of "1e309"): neither JSON nor Excel has them. The attribute is dropped
+    with a warning (see ``_lenient_from_tree``)."""
+    value = _openpyxl_convert(expected_type, value)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("not a finite number")
+    return value
+
+
+_openpyxl_convert = _descriptors_base._convert
+_descriptors_base._convert = _finite
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -1663,6 +1706,8 @@ ConditionalFormatting.__eq__ = lambda self, other: isinstance(other, Conditional
 ConditionalFormatting.__hash__ = lambda self: hash((self.sqref, bool(self.pivot)))
 RowDimension.__fields__ += ("ph",)  # whether phonetic guides are shown
 ColumnDimension.__fields__ += ("phonetic",)
+# "none" hides all objects; openpyxl reads it as no value, which shows them.
+_replace(WorkbookProperties, "showObjects", Set(values=["all", "placeholders", "none", None]))
 _replace(FunctionGroup, "name", String(allow_none=True))  # optional in the format; kept by xlsx2txt.elements
 RgbColor.__init__.__defaults__ = ("00000000",)  # the color is optional too
 _fills._assign_position = _assign_position
@@ -1685,6 +1730,7 @@ _worksheet_reader.WorkSheetParser.parse = _parse_sheet
 _worksheet_reader.WorkSheetParser.parse_formula = _parse_formula
 _excel_reader.ExcelReader.read_chartsheet = _read_chartsheet
 Chartsheet.from_tree = classmethod(_chartsheet_from_tree)
+Chartsheet.to_tree = _chartsheet_to_tree
 MultiCellRange.__init__ = _multi_cell_range
 MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range

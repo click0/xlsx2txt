@@ -55,10 +55,8 @@ def read_external_links(path) -> list[dict[str, Any]]:
             entry: dict[str, Any] = {}
             if main in links:
                 link = links.pop(main)
-                entry = {"target": link["target"]}
-                if link.get("external"):
-                    entry["targetMode"] = "External"
-                entry["type"] = link["type"]
+                # (External even if the file does not say so: it is another file.)
+                entry = {"target": link["target"], "targetMode": "External", "type": link["type"]}
             entry["xml"] = _DECLARATION.sub("", content.decode("utf-8"))
             if links:
                 entry["rels"] = {rel_id: {key: rel[key] for key in ("type", "target", "external") if key in rel}

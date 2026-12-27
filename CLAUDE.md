@@ -18,6 +18,7 @@ Git-friendly JSON directory layout, with full round-trip.
 - `xlsx2txt/links.py` — links to other workbooks, DDE servers and OLE objects (parts kept as stored)
 - `xlsx2txt/phonetic.py` — phonetic guides (furigana) of cell text
 - `xlsx2txt/elements.py` — other worksheet/workbook elements openpyxl drops (`xmlElements`, schema order)
+- `xlsx2txt/spelling.py` — files written another way than Excel writes them (quotes, letter case of part names), rewritten before reading
 - `xlsx2txt/xmlfrag.py` — XML fragments kept byte for byte (split children, inherited namespaces)
 - `xlsx2txt/package.py` — direct zip work: printer settings, shapes, extensions, threaded comments, background and header/footer pictures, charts as stored, parts kept as they are (connections, queries, Power Query, data model), Excel 4.0 macro sheets and Excel 5 dialog sheets, document properties openpyxl does not write (company, manager), warnings about parts that are not exported
 - `xlsx2txt/openpyxl_backend.py` — makes openpyxl read and write with ElementTree, not lxml
@@ -36,8 +37,13 @@ pytest -q
 Example workbooks live in `examples/` (built by `examples/generate.py`, with
 their exports next to them); test-only data lives in `tests/fixtures/`.
 `tests/test_fuzz.py` fuzzes with Hypothesis (random workbooks must
-round-trip; broken copies of the examples must fail cleanly or import again);
-set `XLSX2TXT_FUZZ_EXAMPLES` for longer runs (`.github/workflows/fuzz.yml`).
+round-trip; broken copies of the examples must fail cleanly or import again), and
+`tests/test_fuzz_format.py` with files made from the schema of the format
+(`tests/schema_cases.py`; what is rightly not kept is listed there in `NOT_KEPT`, with
+the reason) and with the examples written another way (`tests/packages.py`). A few fixed
+examples by default; `XLSX2TXT_FUZZ_EXAMPLES=500` draws new ones. CI does so for every
+push (`.github/workflows/fuzz.yml`): a failure it finds is a bug to fix, with a test of
+its own, also when it is older than the change.
 `tests/test_robustness.py` holds what is true of any input: `diff` sees every change
 of a model, damaged exports give errors that say where, a failing import leaves the
 existing file, files of others are never deleted.

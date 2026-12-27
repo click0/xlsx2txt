@@ -1,24 +1,53 @@
 name: fuzz
 
-# Longer runs of the fuzz tests (tests/test_fuzz.py): random workbooks must
-# round-trip, broken copies of the examples must fail cleanly or import
-# again. The regular test run uses a few fixed examples; this one draws new
-# ones every time.
+# Fuzz tests with new examples every time (tests/fuzzing.py). They are part of
+# the checks of every change (tests.yml calls this workflow), and run ten
+# times as long every week and on demand.
+#
+# A failure prints the smallest example that fails, and its workbook is
+# attached to the run ("fuzz-..."). It may be older than the change it is
+# found with; it is a bug either way.
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
-      examples:
-        description: "Examples per fuzz test"
-        type: string
-        default: "2000"
+      times:
+        description: "How many times as many examples as in the checks of a change"
+        type: number
+        default: 10
   schedule:
     - cron: "17 3 * * 1"
 
+permissions:
+  contents: read
+
 jobs:
   fuzz:
+    name: fuzz (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Random workbooks come back unchanged.
+          - name: random workbooks
+            tests: tests/test_fuzz.py::test_random_workbooks_round_trip
+            examples: 400
+          # Broken files fail with an error or are restored soundly.
+          - name: broken files
+            tests: tests/test_fuzz.py::test_broken_examples_export_or_fail_cleanly tests/test_robustness.py
+            examples: 2000
+          # Every element and attribute of the format survives (all of them:
+          # the test draws 12 times as many, and there are about 3,600).
+          - name: file format
+            tests: tests/test_fuzz_format.py::test_nothing_of_the_format_is_lost
+            examples: 500
+          # The same workbook written another way gives the same export.
+          - name: other spellings
+            tests: tests/test_fuzz_format.py::test_the_same_workbook_written_another_way
+            examples: 1500
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,5 +57,14 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Fuzz
         env:
-          XLSX2TXT_FUZZ_EXAMPLES: ${{ inputs.examples || '2000' }}
-        run: pytest -q tests/test_fuzz.py tests/test_robustness.py
+          EXAMPLES: ${{ matrix.examples }}
+          TIMES: ${{ github.event_name == 'schedule' && 10 || inputs.times || 1 }}
+          XLSX2TXT_FUZZ_FAILURES: fuzz-failures
+        run: XLSX2TXT_FUZZ_EXAMPLES=$((EXAMPLES * TIMES)) pytest -q ${{ matrix.tests }}
+      - name: Keep the workbooks that fail
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.name }}
+          path: fuzz-failures
+          if-no-files-found: ignore

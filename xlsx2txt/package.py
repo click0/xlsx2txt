@@ -69,8 +69,8 @@ def _sheet_drawings(archive: zipfile.ZipFile, names: set[str]) -> dict[str, list
         rels_path = get_rels_path(sheet_path)
         if sheet_path not in names or rels_path not in names:
             continue
-        drawings = [rel.target for rel in get_dependents(archive, rels_path).find(DRAWING_REL)
-                    if rel.target in names]
+        drawings = list(dict.fromkeys(rel.target for rel in get_dependents(archive, rels_path).find(DRAWING_REL)
+                                      if rel.target in names))
         if drawings:
             result[sheet_name] = drawings
     return result
@@ -1499,7 +1499,8 @@ def sheet_ids(path) -> dict[str, int]:
         sheet_id = re.search(r'\bsheetId="(\d+)"', tag)
         if name and sheet_id:
             ids[html.unescape(name.group(1))] = int(sheet_id.group(1))
-    return ids if list(ids.values()) != list(range(1, len(ids) + 1)) else {}
+    # (0 is none: Excel gives such sheets new ids)
+    return ids if 0 not in ids.values() and list(ids.values()) != list(range(1, len(ids) + 1)) else {}
 
 
 def listed_sheets(path) -> list[str]:
@@ -1617,7 +1618,7 @@ def read_pivots(path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, A
             return caches[part]
 
         for sheet_name, sheet_path in _sheet_paths(archive).items():
-            for rel in _rels_of(archive, names, get_rels_path(sheet_path), sheet_path):
+            for rel in _rels_of(archive, names, get_rels_path(sheet_path), sheet_path) if sheet_path in names else ():
                 if rel["type"] != PIVOT_TABLE_REL or rel.get("part") not in names:
                     continue
                 content = archive.read(rel["part"])
@@ -2269,7 +2270,6 @@ def _keep_tree(archive: zipfile.ZipFile, names: set[str], rel: dict, store: dict
     extension = posixpath.splitext(part)[1].lstrip(".").lower()
     stem = posixpath.splitext(posixpath.basename(part))[0].rstrip("0123456789") or "part"
     name = f"{stem}_{hashlib.sha256(content).hexdigest()[:16]}{posixpath.splitext(part)[1]}"
-    store[name] = content
     entry = {"type": rel["type"], "file": name, "part": part}
     content_type = types.get(part) or types.get(f"*.{extension}")
     if content_type:
@@ -2282,6 +2282,7 @@ def _keep_tree(archive: zipfile.ZipFile, names: set[str], rel: dict, store: dict
         children[child["id"]] = kept_child
     if children:
         entry["rels"] = children
+    store[name] = content  # (only what an entry names: a part it links may be missing)
     kept.add(part)
     return entry
 
@@ -2308,7 +2309,9 @@ def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[di
             if name:
                 owners.append((f"table:{html.unescape(name.group(1))}", get_rels_path(table), table, TABLE_KEPT))
         for owner, rels_path, base, wanted in owners:
-            for rel in _rels_of(archive, names, rels_path, base):
+            # In one order: that of the relationships can change with every save.
+            for rel in sorted(_rels_of(archive, names, rels_path, base),
+                              key=lambda r: (r["type"], r.get("part") or r["target"] or "")):
                 if rel["type"].rsplit("/", 1)[-1] not in wanted:
                     continue
                 entry = _keep_tree(archive, names, rel, store, types, kept)

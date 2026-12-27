@@ -194,3 +194,37 @@ def test_custom_views_of_a_chart_sheet(tmp_path):
     _, restored = _restored(path)
     assert view in _part(restored, part)
     assert "Chart" in render_text(export_model(path))
+
+
+def test_hidden_objects_and_windows_without_settings(book):
+    """All objects hidden (Ctrl+6) came back shown; of several windows with
+    nothing set one was left, and the sheets referred to the others."""
+    _edit(book, {
+        "xl/workbook.xml": lambda xml: re.sub(r"<workbookPr[^>]*/>", '<workbookPr showObjects="none"/>', re.sub(
+            r"<bookViews>.*?</bookViews>", "<bookViews><workbookView/><workbookView/></bookViews>", xml)),
+        SHEET: lambda xml: xml.replace("</sheetViews>", '<sheetView workbookViewId="1"/></sheetViews>')})
+    model, restored = _restored(book)
+    assert model["workbook"]["settings"] == {"showObjects": "none"}
+    xml = _part(restored, "xl/workbook.xml")
+    assert 'showObjects="none"' in xml and xml.count("<workbookView ") == 2
+
+
+def test_numbers_that_are_not_finite(book):
+    """"1e309" is infinite: the export had Infinity, which is no JSON and could not be imported."""
+    _edit(book, {SHEET: lambda xml: re.sub(r'<pageMargins left="[^"]*"', '<pageMargins left="1e309"', xml.replace(
+        "<sheetData>", '<cols><col min="2" max="2" width="1e309"/></cols><sheetData>').replace(
+        '<row r="1"', '<row r="1" ht="1e309" customHeight="1"'))})
+    model, _ = _restored(book)
+    assert "inf" not in repr(model["sheets"]).lower()
+    assert sum("not a finite number" in w for w in model["manifest"]["warnings"]) == 3
+
+
+def test_a_drawing_linked_twice(tmp_path):
+    from pathlib import Path
+
+    source = tmp_path / "shapes.xlsx"
+    source.write_bytes((Path(__file__).resolve().parent.parent / "examples" / "08-shapes.xlsx").read_bytes())
+    before = export_model(source)
+    _edit(source, {"xl/worksheets/_rels/sheet1.xml.rels": lambda xml: re.sub(
+        r'(<Relationship [^>]*drawing1\.xml"[^>]*/>)', lambda m: m.group(1) + m.group(1).replace("rId1", "rId99"), xml)})
+    assert diff_models(before, export_model(source)) == []

@@ -27,8 +27,8 @@
       "xmlElements": [
         "<sheetPr xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><tabColor rgb=\"FF2E7D32\" /></sheetPr>",
         "<sheetViews xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetView zoomScale=\"90\" workbookViewId=\"0\" zoomToFit=\"1\" /></sheetViews>",
-        "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.6\" bottom=\"0.6\" header=\"0.3\" footer=\"0.3\"  xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>",
-        "<pageSetup orientation=\"landscape\" paperSize=\"9\"  xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>",
+        "<pageMargins left=\"0.4\" right=\"0.4\" top=\"0.6\" bottom=\"0.6\" header=\"0.3\" footer=\"0.3\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>",
+        "<pageSetup orientation=\"landscape\" paperSize=\"9\" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"/>",
         "<headerFooter xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><oddHeader /><oddFooter>&amp;C&amp;A, page &amp;P</oddFooter><evenHeader /><evenFooter /><firstHeader /><firstFooter /></headerFooter>"
       ]
     },

@@ -6,6 +6,26 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Files whose XML is written another way than Excel writes it** lost much
+  of what xlsx2txt reads itself: with attributes in single quotes or on
+  lines of their own, shapes, frames of charts, boxes of comments,
+  furigana, slicers and differential formats were missing, mostly without
+  a warning. Such files are now read as Excel reads them.
+- Files that name their parts in another letter case than the content types
+  or relationships do could not be read, or lost their formats.
+- Objects hidden for the whole workbook (Ctrl+6) came back shown.
+- A chart sheet without a chart came back with a link to a drawing that is
+  not there; of several windows without settings only one was left.
+- An infinite number (a margin of `1e309`) made an export that could not be
+  imported; a drawing linked twice gave its shapes twice; pivot tables of
+  sheets that cannot be read left files nothing refers to.
+
+### Changed
+- Connections, queries, XML maps and other parts kept as they are come in
+  one order in `workbook.parts`: it followed the relationships, which can
+  change with every save.
+
 ## [0.9.17] - 2026-12-25
 
 ### Fixed
