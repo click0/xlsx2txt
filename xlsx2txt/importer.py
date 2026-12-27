@@ -764,7 +764,7 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
         for sheet in model["sheets"] + chartsheets
         if sheet.get("printerSettings") in files
     }
-    shapes = {sheet["name"]: sheet.get("shapes", []) for sheet in model["sheets"]}
+    shapes = {sheet["name"]: sheet.get("shapes", []) for sheet in model["sheets"] + chartsheets}
     cf_ids = {
         sheet["name"]: {
             cf_key(block["range"], rule.get("priority", 0)): rule["extId"]
@@ -808,6 +808,7 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
         no_theme=not model.get("theme"),
         theme_rels=model["workbook"].get("themeRels") if model.get("theme") else None,
         vba=model.get("vba") or {},
+        filter_ids={s["name"]: s["filterIds"] for s in model["sheets"] if s.get("filterIds")},
         custom_properties=[entry.get("xml") for entry in model["workbook"].get("customProperties", [])],
         table_ids=_table_ids(model),
         diagrams=model.get("diagrams") or {},

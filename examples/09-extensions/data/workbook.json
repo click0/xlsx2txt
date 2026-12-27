@@ -4,6 +4,11 @@
   "activeSheet": 0,
   "properties": {"title": "Extensions", "creator": "xlsx2txt examples", "created": "2026-01-01T12:00:00", "modified": "2026-01-01T12:00:00"},
   "definedNames": [],
+  "parts": {
+    "sheet:Sales": [
+      {"type": "http://schemas.microsoft.com/office/2019/04/relationships/namedSheetView", "file": "namedSheetView_a39730e46606fb9f.xml", "part": "xl/namedSheetViews/namedSheetView1.xml", "contentType": "application/vnd.ms-excel.namedsheetviews+xml"}
+    ]
+  },
   "persons": [
     {"displayName": "Olena Koval", "id": "{4B1E7C2A-0D3F-4A5B-9C6D-7E8F9A0B1C2D}", "userId": "olena@example.com", "providerId": "None"},
     {"displayName": "Taras Melnyk", "id": "{5C2F8D3B-1E4A-4B6C-8D7E-9F0A1B2C3D4E}", "userId": "taras@example.com", "providerId": "None"}

@@ -43,7 +43,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Images, with their name and alternative text, hyperlink, cropping, outline; SVG icons | ✅ (stored in `data/media/`; `images` in the sheet file: `anchor`, and `pic`, the picture as Excel stores it, with `rels` for its hyperlink and its other pictures: the SVG of an icon, an HD photo) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |
 | Charts, with their name and alternative text, hyperlink, macro | ✅ (chart XML byte for byte + anchor; `frame`, the chart's frame as Excel stores it, when it says more than the default one, with `frameRels` for its hyperlink; chart styles, colors, theme overrides, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
-| Chart sheets (with their page setup, printer settings, header/footer and its pictures, protection, zoom, tab color, the chart's size; hidden or not) | ✅ (`chartsheets` in `workbook.json`: the chart and the other elements as `xmlElements`) |
+| Chart sheets (with their page setup, printer settings, header/footer and its pictures, protection, zoom, tab color, the chart's size, shapes and pictures over the chart; hidden or not) | ✅ (`chartsheets` in `workbook.json`: the chart, `shapes` and the other elements as `xmlElements`) |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
 | SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |
 | Form controls (check boxes, lists, buttons…) and ActiveX controls | ✅ (`formControls` in the sheet file, ActiveX parts in `data/embeddings/`) |
@@ -59,6 +59,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Slicers and timelines | ✅ (`extensions` of the sheet and `workbook.json`, their parts in `data/extensions/`) |
 | Printer driver settings | ✅ (`data/printer/`, restored byte for byte) |
 | External links to other workbooks, DDE servers and OLE objects | ✅ (as Excel stores them, `externalLinks` of the workbook) |
+| Named sheet views (Excel 365) | ✅ (kept as they are in `data/parts/`; the ids of the filters they are of are `filterIds` in the sheet file) |
 | Data connections, query tables, Power Query, the data model, XML maps (with the cells mapped to them), custom XML parts, the thumbnail, sensitivity labels, task pane add-ins, shared-workbook revision logs, ribbon customisation (customUI; with macros it goes with the VBA project) | ✅ (kept as they are: `parts` in `workbook.json`, files in `data/parts/`) |
 | Office add-ins placed on a sheet (content add-ins) | ✅ (a shape in the sheet file, the add-in's part in `data/diagrams/`) |
 
@@ -260,8 +261,11 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Limitations
 
-- Not exported: parts xlsx2txt does not know. `export` and `info` warn
-  about each of them, so nothing is lost silently.
+- A part of a type xlsx2txt does not know is kept as it is when the workbook,
+  a sheet or a table links it and does not name it in its XML. The others are
+  not exported (e.g. digital signatures, which hold for the original file
+  only); `export` and `info` warn about each of them, so nothing is lost
+  silently.
 - VBA is restored from the binary `vbaProject.bin`. The sources in
   `vba/modules/` are extracted for review and diffs only (install the `vba`
   extra: `pip install xlsx2txt[vba]`); editing them does not change the macros.
@@ -269,7 +273,7 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   opened.
 - Not kept on purpose, because Excel rewrites them on every save and they
   would only add noise to diffs: the Excel build (`fileVersion`), the file's
-  local path and revision ids.
+  local path and revision ids (but those named sheet views refer to).
 - A chart is stored as openpyxl understands it (and `export` warns about it)
   only when it refers to parts other than its style, colors, theme override,
   shapes, embedded data and pictures; then features openpyxl does not know are lost.

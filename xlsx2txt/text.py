@@ -14,7 +14,7 @@ from xlsx2txt.drawings import chart_title
 from xlsx2txt.links import describe as describe_link
 from xlsx2txt.pivots import describe as describe_pivot
 from xlsx2txt.richdata import cell_pictures
-from xlsx2txt.shapes import DIAGRAM_KINDS, shape_cell
+from xlsx2txt.shapes import DIAGRAM_KINDS, is_picture, shape_cell
 from xlsx2txt.threads import person_names
 from xlsx2txt.xmlfrag import local_name
 
@@ -115,6 +115,34 @@ def _value(record: dict[str, Any], pictures: dict[int, str] | None = None) -> st
     return ""
 
 
+def _shape_lines(sheet: dict[str, Any], model: dict[str, Any], cells: bool = True) -> list[str]:
+    """``cells``: the sheet has cells the shapes are at (a chart sheet has not)."""
+    lines = []
+    for shape in sheet.get("shapes", []):
+        line = f"shape {shape.get('name', '')!r}"
+        if cells:
+            line += f" at {shape_cell(shape) or '?'}"
+        if shape.get("text"):
+            line += f": {shape['text']!r}"
+        rels = (shape.get("rels") or {}).values()
+        add_in = any(rel.get("type") == "webextension" for rel in rels)
+        if add_in:
+            line += "  [Office add-in]"
+        elif any(rel.get("type") in DIAGRAM_KINDS for rel in rels):
+            line += "  [SmartArt]"
+        for rel in rels:
+            if rel.get("type") == "chart":  # a chart openpyxl cannot read, kept with the shapes
+                xml = (model.get("chartParts") or {}).get(rel.get("file"), b"").decode("utf-8", "replace")
+                title = chart_title({"xml": xml}) if xml else None
+                line += f"  [chart {title!r}]" if title else "  [chart]"
+            elif rel.get("type") not in DIAGRAM_KINDS:
+                # An add-in's picture for applications without it, or a picture kept as a shape.
+                picture = "picture" if add_in or is_picture(shape.get("xml", "")) else "fill"
+                line += f"  <link {rel['target']}>" if "target" in rel else f"  [{picture} {rel.get('file')}]"
+        lines.append(line)
+    return lines
+
+
 def render_text(model: dict[str, Any], styles: bool = True) -> str:
     """Render a model as stable, diff-friendly text."""
     lines: list[str] = []
@@ -164,25 +192,7 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
             where = chart["anchor"].get("from", {}).get("cell", chart["anchor"].get("type"))
             title = chart_title(chart)
             lines.append(f"chart at {where}" + (f": {title}" if title else ""))
-        for shape in sheet.get("shapes", []):
-            line = f"shape {shape.get('name', '')!r} at {shape_cell(shape) or '?'}"
-            if shape.get("text"):
-                line += f": {shape['text']!r}"
-            rels = (shape.get("rels") or {}).values()
-            add_in = any(rel.get("type") == "webextension" for rel in rels)
-            if add_in:
-                line += "  [Office add-in]"
-            elif any(rel.get("type") in DIAGRAM_KINDS for rel in rels):
-                line += "  [SmartArt]"
-            for rel in rels:
-                if rel.get("type") == "chart":  # a chart openpyxl cannot read, kept with the shapes
-                    xml = (model.get("chartParts") or {}).get(rel.get("file"), b"").decode("utf-8", "replace")
-                    title = chart_title({"xml": xml}) if xml else None
-                    line += f"  [chart {title!r}]" if title else "  [chart]"
-                elif rel.get("type") not in DIAGRAM_KINDS:
-                    picture = "picture" if add_in else "fill"  # an add-in's picture for applications without it
-                    line += f"  <link {rel['target']}>" if "target" in rel else f"  [{picture} {rel.get('file')}]"
-            lines.append(line)
+        lines.extend(_shape_lines(sheet, model))
         for fragment in sheet.get("xmlElements", []):
             lines.append(f"element <{local_name(fragment)}>")
         for ext in sheet.get("extensions", []):
@@ -222,6 +232,7 @@ def render_text(model: dict[str, Any], styles: bool = True) -> str:
         for chart in chartsheet.get("charts", []):
             title = chart_title(chart)
             lines.append("chart" + (f": {title}" if title else ""))
+        lines.extend(_shape_lines(chartsheet, model, cells=False))
         lines.append("")
 
     for name in sorted(model.get("vbaSources") or {}):

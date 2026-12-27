@@ -292,7 +292,8 @@ _SHEET_SHAPE = {
     **dict.fromkeys(("mergedCells", "tables", "xmlElements"), "list of str"),
     **dict.fromkeys(("cells", "dxfs"), "dict of dict"),
     **dict.fromkeys(("dimensions", "formControls", "format", "headerFooterPictures", "oleObjects", "phoneticFont",
-                     "print", "properties", "protection", "view", "vmlShapes", "dataValidationSettings"), "dict"),
+                     "print", "properties", "protection", "view", "vmlShapes", "dataValidationSettings",
+                     "filterIds"), "dict"),
     **dict.fromkeys(("name", "background", "printerSettings", "state", "type", "usedRange"), "str"),
 }
 _WORKBOOK_SHAPE = {
@@ -366,6 +367,8 @@ def read_model(in_dir: str | Path) -> dict[str, Any]:
 
     workbook = _load_json(in_dir / WORKBOOK)
     _check_shape(workbook, _WORKBOOK_SHAPE, WORKBOOK)
+    for number, chartsheet in enumerate(workbook.get("chartsheets", [])):
+        _check_sheet(chartsheet, f"{WORKBOOK}: chartsheets[{number}]")
     index = _load_json(in_dir / SHEETS_INDEX)
     _check(index, "list of dict", SHEETS_INDEX)
     sheets = []

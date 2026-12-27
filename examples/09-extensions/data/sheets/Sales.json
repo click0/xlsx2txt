@@ -16,6 +16,7 @@
     "rows": {}
   },
   "mergedCells": [],
+  "autoFilter": "A1:H5",
   "print": {
     "margins": {"left": 0.75, "right": 0.75, "top": 1.0, "bottom": 1.0, "header": 0.5, "footer": 0.5}
   },
@@ -27,6 +28,7 @@
       ]
     }
   ],
+  "filterIds": {"id": "{00000000-0001-0000-0000-000000000000}", "autoFilter": "{5B1D7A10-6C2E-4F3B-8A4D-1E2F3A4B5C6D}"},
   "extensions": [
     {
       "type": "conditional formatting",

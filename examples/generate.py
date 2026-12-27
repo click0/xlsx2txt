@@ -699,7 +699,8 @@ def images_and_charts() -> tuple[Workbook, dict]:
     hyperlink, cropping and an outline; an SVG icon) and charts of many types:
     clustered and stacked bars, lines with markers, area, scatter, doughnut,
     a bar/line combination with a secondary axis; a chart sheet with its own
-    tab color, zoom, page setup and footer, and a hidden one. The first
+    tab color, zoom, page setup and footer, a note and a logo over its chart,
+    and a hidden one. The first
     chart has what Excel stores and openpyxl does not read: a colors part, its
     own theme colors (a theme override), the Excel 2010 style and an Excel
     2016 extension; it has a name, alternative text and a hyperlink. Sheet
@@ -855,12 +856,24 @@ def images_and_charts() -> tuple[Workbook, dict]:
                              "frameRels": {"rId1": {"type": "hyperlink", "external": True,
                                                     "target": "https://github.com/click0/xlsx2txt"}}}]},
         "layers": {"Report": [1, 2, 0]},  # doughnut, small, panel
+        # A note and a logo over the chart of the chart sheet.
+        "shapes": {"Pie chart": [
+            {"xml": _on_chart((400000, 300000), (1900000, 500000),
+                              _shape(5, "Note 4", "wedgeRectCallout", "FFF2CC", text=("Without returns",)))},
+            {"rels": {"rId1": {"type": "image", "file": "logo.png"}},
+             "xml": _on_chart((8000000, 200000), (400000, 400000), (
+                 '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="6" name="Logo 5" descr="Green square"/><xdr:cNvPicPr/></xdr:nvPicPr>'
+                 '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr>'
+                 '<a:xfrm><a:off x="8000000" y="200000"/><a:ext cx="400000" cy="400000"/></a:xfrm>'
+                 '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'))},
+        ]},
         "chart_parts": {"colors.xml": CHART_COLORS.encode(), "theme.xml": _chart_theme().encode()},
         "metadata": CELL_PICTURES_METADATA,
         "cell_metadata": {"In cells": {"B2": {"vm": 1}, "B3": {"vm": 2}}},
         "rich_data": [{k: v for k, v in entry.items() if k != "xml"} for entry in CELL_PICTURES],
         "rich_data_files": {entry["file"]: entry["xml"] for entry in CELL_PICTURES},
-        "media": {"apple.png": _png((200, 30, 30), (24, 24)), "pear.png": _png((150, 200, 40), (24, 24))},
+        "media": {"apple.png": _png((200, 30, 30), (24, 24)), "pear.png": _png((150, 200, 40), (24, 24)),
+                  "logo.png": _png((46, 125, 50), (24, 24))},
     }
 
 
@@ -1481,6 +1494,12 @@ def _anchor(start, end, body):
             f'<xdr:rowOff>0</xdr:rowOff></xdr:to>{body}<xdr:clientData/></xdr:twoCellAnchor>')
 
 
+def _on_chart(position, size, body):
+    """An anchor of a chart sheet, which has no cells."""
+    return (f'<xdr:absoluteAnchor {_DRAWING_NS}><xdr:pos x="{position[0]}" y="{position[1]}"/>'
+            f'<xdr:ext cx="{size[0]}" cy="{size[1]}"/>{body}<xdr:clientData/></xdr:absoluteAnchor>')
+
+
 def _shape(shape_id, name, geometry, fill, text=(), text_box=False, offset=(0, 0), size=(0, 0),
            link=None, picture=None):
     paragraphs = "".join(f'<a:p><a:r><a:rPr lang="en-US" sz="1100"/><a:t>{line}</a:t></a:r></a:p>'
@@ -1930,10 +1949,26 @@ DYNAMIC_ARRAY_METADATA = (
 )
 
 
+# Two views of the sheet (View > Sheet View in Excel 365), each with its own
+# filter or order of the rows: a part of the sheet that names the sheet's
+# filter by its id.
+_SALES_FILTER = {"id": "{00000000-0001-0000-0000-000000000000}", "autoFilter": "{5B1D7A10-6C2E-4F3B-8A4D-1E2F3A4B5C6D}"}
+SHEET_VIEWS = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<namedSheetViews xmlns="http://schemas.microsoft.com/office/spreadsheetml/2019/namedsheetviews" \
+xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">\
+<namedSheetView name="North and East" id="{{0C6A7B5E-2D41-4B7E-9C3F-7A8B9C0D1E2F}}">\
+<nsvFilter filterId="{_SALES_FILTER['autoFilter']}" ref="A1:H5" tableId="0"><columnFilter colId="0"><filter colId="0">\
+<x:filters><x:filter val="East"/><x:filter val="North"/></x:filters></filter></columnFilter></nsvFilter></namedSheetView>\
+<namedSheetView name="Best quarter first" id="{{4E5F6071-8293-4A4B-B5C6-D7E8F9001122}}">\
+<nsvFilter filterId="{_SALES_FILTER['autoFilter']}" ref="A1:H5" tableId="0"><sortRules><sortRule colId="4">\
+<sortCondition descending="1" ref="E1:E5"/></sortRule></sortRules></nsvFilter></namedSheetView></namedSheetViews>
+"""
+
+
 def extensions() -> tuple[Workbook, dict]:
     """Sparklines, a data bar with extended options, a drop-down list from
-    another sheet, a threaded comment with a reply, a dynamic array formula
-    and a switched-off error check."""
+    another sheet, a threaded comment with a reply, a dynamic array formula,
+    a switched-off error check and named sheet views."""
     wb = _new_workbook("Extensions")
     ws = wb.active
     ws.title = "Sales"
@@ -1956,6 +1991,7 @@ def extensions() -> tuple[Workbook, dict]:
     for row, region in enumerate(sorted(["North", "South", "East", "West"]), start=2):
         if row > 2:
             ws[f"J{row}"] = region  # the spilled values Excel stores
+    ws.auto_filter.ref = "A1:H5"
     ws["K2"] = "0042"  # a number stored as text; its error check is switched off
     lists = wb.create_sheet("Lists")
     for value in ("Open", "In progress", "Done"):
@@ -1968,6 +2004,12 @@ def extensions() -> tuple[Workbook, dict]:
         "cell_metadata": {"Sales": {"J2": {"cm": 1}}},
         "metadata": DYNAMIC_ARRAY_METADATA,
         "sheet_elements": {"Sales": ['<ignoredErrors><ignoredError sqref="K2" numberStoredAsText="1"/></ignoredErrors>']},
+        "kept_parts": {"sheet:Sales": [{
+            "type": "http://schemas.microsoft.com/office/2019/04/relationships/namedSheetView",
+            "file": "namedSheetView.xml", "part": "xl/namedSheetViews/namedSheetView1.xml",
+            "contentType": "application/vnd.ms-excel.namedsheetviews+xml"}]},
+        "part_files": {"namedSheetView.xml": SHEET_VIEWS.encode()},
+        "filter_ids": {"Sales": _SALES_FILTER},
     }
 
 

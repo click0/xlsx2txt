@@ -134,7 +134,7 @@ def test_errors_say_where(tmp_path):
 # anew by Excel or openpyxl.
 UNSEEN = re.compile(r"workbook\.properties\.modified|.*\.dxfs\.\*\.numFmt\.id"  # (a number for the format's code)
                     r"|.*\.parts\.(.*\.)?\*?\.?part|.*\.rels\.\*\.part"  # part names in the package
-                    r"|sheets\.\*\.shapes\.\*\.text")  # of the shape's XML
+                    r"|(workbook\.chart)?sheets\.\*\.shapes\.\*\.text")  # of the shape's XML
 
 
 def _leaves(node, path=()):
