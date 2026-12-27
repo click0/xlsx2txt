@@ -81,6 +81,7 @@ from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles import fills as _fills
 from openpyxl.styles.fills import Fill, PatternFill, Stop
+from openpyxl.styles.numbers import BUILTIN_FORMATS_MAX_SIZE
 from openpyxl.styles.named_styles import NamedStyle, _NamedCellStyle
 from openpyxl.styles.protection import Protection
 from openpyxl.styles.styleable import StyleableObject
@@ -381,6 +382,23 @@ def _as_name(self):
     return named
 
 
+def _normalise_numbers(self) -> None:
+    """openpyxl's ``Stylesheet._normalise_numbers``, which numbers the formats
+    anew: a cell with a number the workbook has no format for got the one
+    with that new number, and a percentage became a time."""
+    custom = self.custom_formats
+    missing = sorted({style.numFmtId for style in self.cell_styles
+                      if style.numFmtId >= BUILTIN_FORMATS_MAX_SIZE and style.numFmtId not in custom})
+    for style in self.cell_styles if missing else ():
+        if style.numFmtId in missing:
+            style.numFmtId = 0
+    if missing:
+        warnings.warn(f"Cells refer to number formats the workbook does not have ({', '.join(map(str, missing))}): "
+                      "they get the format General")
+    _openpyxl_normalise_numbers(self)
+
+
+_openpyxl_normalise_numbers = Stylesheet._normalise_numbers
 _openpyxl_expand_named_style = Stylesheet._expand_named_style
 _openpyxl_as_name = NamedStyle.as_name
 
@@ -1556,6 +1574,17 @@ def _bind_row_dimensions(self):
         dim.ph = _is_true(data.get("ph"))
 
 
+def _column_to_tree(self):
+    """openpyxl's ``ColumnDimension.to_tree``, writing a width of 0 too
+    (``zero_width``, set by the importer)."""
+    if getattr(self, "zero_width", False):
+        return Element("col", **dict(self), width="0", customWidth="1")
+    return _openpyxl_column_to_tree(self)
+
+
+_openpyxl_column_to_tree = ColumnDimension.to_tree
+
+
 def _bind_col_dimensions(self):
     """The same for columns, whose width openpyxl also makes 13 when there
     is none (a column with a format only): here it is 0, which is not
@@ -1630,12 +1659,22 @@ def _merged_start_cell(self):
         self.start_cell = self.ws.cell(row=self.min_row, column=self.min_col)
 
 
+def _whole_lines(text: str) -> str:
+    """``A1:C1048576`` for ``A:C``, ``A1:XFD3`` for ``1:3``: openpyxl refused
+    the rule or validation over them."""
+    if found := re.fullmatch(r"\$?([A-Z]{1,3}):\$?([A-Z]{1,3})", text, re.I):
+        return f"{found.group(1)}1:{found.group(2)}{MAX_ROW}"
+    if found := re.fullmatch(r"\$?([1-9][0-9]*):\$?([1-9][0-9]*)", text):
+        return f"A{found.group(1)}:XFD{found.group(2)}"
+    return text
+
+
 def _multi_cell_range(self, ranges=set()):
     """openpyxl's ``MultiCellRange``, remembering the order of the ranges
     it was given: it wrote them sorted, so a data validation or conditional
     format over "M7 J7 D7" came back as "D7 J7 M7"."""
     if isinstance(ranges, str):
-        ranges = [CellRange(r) for r in ranges.split()]
+        ranges = [CellRange(_whole_lines(r)) for r in ranges.split()]
     self._order = list(dict.fromkeys(ranges))
     self.ranges = set(self._order)
 
@@ -1736,6 +1775,8 @@ MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range
 MultiCellRange.__hash__ = lambda self: hash(" ".join(str(r) for r in self.sorted()))  # whatever the order
 Stylesheet._expand_named_style = _expand_named_style
+Stylesheet._normalise_numbers = _normalise_numbers
+ColumnDimension.to_tree = _column_to_tree
 NamedStyle.as_name = _as_name
 PrintArea.from_string = classmethod(_print_area_from_string)
 PrintArea.__str__ = _print_area_text

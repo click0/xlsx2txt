@@ -14,6 +14,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   a warning. Such files are now read as Excel reads them.
 - Files that name their parts in another letter case than the content types
   or relationships do could not be read, or lost their formats.
+- A cell that refers to a number format the file does not have got another
+  cell's format, and a percentage became a time: it is General, with a warning.
+- Rules and validations over whole rows or columns written as `A:C` or `1:3`
+  were lost; so was a width of 0 of a column that is not hidden.
 - Objects hidden for the whole workbook (Ctrl+6) came back shown.
 - A chart sheet without a chart came back with a link to a drawing that is
   not there; of several windows without settings only one was left.

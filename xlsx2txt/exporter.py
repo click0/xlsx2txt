@@ -246,7 +246,7 @@ def _encode_cell(cell: OpenpyxlCell, cached: Any, styles: StyleTable) -> dict[st
 
     if cell.hyperlink is not None:
         link = pick_attrs(cell.hyperlink, ["target", "location", "tooltip", "display"])
-        if link:
+        if any(link.get(key) for key in ("target", "location")):  # (one that leads nowhere is none)
             record["link"] = link
 
     if cell.comment is not None:
@@ -358,6 +358,8 @@ def _export_conditional_formatting(ws) -> list[dict[str, Any]]:
 def _export_data_validations(ws) -> list[dict[str, Any]]:
     result = []
     for dv in ws.data_validations.dataValidation:
+        if not dv.sqref:  # of no cells (they could not be read, see the warnings)
+            continue
         data = {"sqref": str(dv.sqref)}
         data.update(pick_attrs(dv, DATA_VALIDATION_ATTRS))
         if getattr(dv, "item_list", None) is not None:

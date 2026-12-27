@@ -251,3 +251,32 @@ def test_an_encoding_that_does_not_exist(book):
     model["theme"] = '<?xml version="1.0" encoding="none"?>' + re.sub(r"^<\?xml.*?\?>\s*", "", model["theme"])
     with pytest.raises(ValueError, match="theme1.xml"):
         import_model(model, book.with_name("again.xlsx"))
+
+
+def test_a_number_format_that_is_not_there(book):
+    """The cell got the format that took its number: a percentage became a time."""
+    _edit(book, {
+        "xl/styles.xml": lambda xml: re.sub(r"<cellXfs.*?</cellXfs>", (
+            '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" '
+            'fillId="0" borderId="0" xfId="0"/><xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>'),
+            re.sub(r"<numFmts.*?(/>|</numFmts>)", "", xml, count=1, flags=re.S).replace(
+                "<fonts", '<numFmts count="1"><numFmt numFmtId="170" formatCode="hh:mm:ss.0"/></numFmts><fonts', 1), flags=re.S),
+        SHEET: lambda xml: xml.replace('<c r="A1"', '<c r="A1" s="1"').replace('<c r="A2"', '<c r="A2" s="2"')})
+    model, _ = _restored(book)
+    assert model["sheets"][0]["cells"]["A1"] == {"v": 1, "t": "n"}
+    assert model["sheets"][0]["cells"]["A2"]["t"] != "n"  # a time
+    assert any("number formats the workbook does not have (164)" in w for w in model["manifest"]["warnings"])
+
+
+def test_rules_over_whole_rows_and_columns(book):
+    """``A:B`` and ``2:3`` for A1:B1048576 and A2:XFD3, and a column of width 0 that is not hidden."""
+    _edit(book, {SHEET: lambda xml: xml.replace("<pageMargins", RULE.format("", "", 1).replace("A1:A4", "A:B $C:$C") + (
+        '<dataValidations count="1"><dataValidation type="whole" sqref="2:3"><formula1>1</formula1><formula2>5</formula2>'
+        "</dataValidation></dataValidations><pageMargins")).replace(
+        "<sheetData>", '<cols><col min="5" max="6" width="0" customWidth="1"/></cols><sheetData>')})
+    model, restored = _restored(book)
+    sheet = model["sheets"][0]
+    assert sheet["conditionalFormatting"][0]["range"] == "A1:B1048576 C1:C1048576"
+    assert sheet["dataValidations"][0]["sqref"] == "A2:XFD3"
+    assert sheet["dimensions"]["columns"] == {"E": {"width": 0.0, "min": 5, "max": 6}}
+    assert re.search(r'<col [^>]*width="0"', _part(restored, SHEET))
