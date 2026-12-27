@@ -235,6 +235,7 @@ def _import_dimensions(ws, dims: dict[str, Any], applier: StyleApplier) -> None:
             raise ValueError(f"dimensions.columns: Excel has no column {letter}, the last one is XFD")
         dim = ws.column_dimensions[letter]
         dim.width = data.get("width", 0)  # (0 is not written: a column without a width)
+        dim.zero_width = data.get("width") == 0  # (but for these, see openpyxl_fixes)
         if data.get("autoWidth"):
             dim.auto_width = dim.width
         dim.hidden = data.get("hidden", False)
@@ -728,7 +729,7 @@ def _check_xml(path: Path, model: dict[str, Any]) -> None:
             parser = expat.ParserCreate(namespace_separator=" ")
             try:
                 parser.Parse(content, True)
-            except expat.ExpatError as error:
+            except (expat.ExpatError, LookupError) as error:
                 raise ModelError(f"The XML kept in the model makes {name} invalid: {error}") from error
 
 
@@ -790,12 +791,6 @@ def _write_workbook(model: dict[str, Any], output: Path, results: bool) -> None:
         metadata=model.get("metadata"),
         workbook_elements=model["workbook"].get("xmlElements") or [],
         workbook_extensions=model["workbook"].get("extensions") or [],
-        zero_width_columns={
-            s["name"]: [data.get("min") or column_index_from_string(letter)
-                        for letter, data in s.get("dimensions", {}).get("columns", {}).items()
-                        if data.get("width") == 0]
-            for s in model["sheets"]
-        },
         backgrounds={s["name"]: s["background"] for s in model["sheets"] + chartsheets if s.get("background")},
         header_footer_pictures={s["name"]: s["headerFooterPictures"] for s in model["sheets"] + chartsheets
                                 if s.get("headerFooterPictures")},

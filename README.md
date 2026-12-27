@@ -294,16 +294,23 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 
 ## Tests
 
-`pytest -q` runs the tests, among them fuzz tests (`tests/test_fuzz.py`,
-with [Hypothesis](https://hypothesis.readthedocs.io/)): random workbooks
-(values of every kind, styles, merged cells, comments, tables, charts,
-pictures, conditional formatting, print settings, outlines, hidden sheets…)
-must come back unchanged — in the model, in the values openpyxl reads and in
-the XML, where no element or attribute may vanish — and broken copies of the examples
-must either fail to export with an error or export to a model that imports
-again. They try a few fixed examples by default; set
-`XLSX2TXT_FUZZ_EXAMPLES=2000` for a longer run (the `fuzz` workflow does
-so every week and on demand).
+`pytest -q` runs the tests, among them fuzz tests (with
+[Hypothesis](https://hypothesis.readthedocs.io/)):
+
+- **random workbooks** (`tests/test_fuzz.py`: values of every kind, styles, tables, charts, pictures,
+  print settings…) must come back unchanged — in the model, in the values openpyxl reads and in the XML,
+  where no element or attribute may vanish;
+- **broken copies of the examples** must either fail to export with an error, or export to a model that
+  imports again, to a file with no fault the broken one did not have;
+- **every element and attribute of the file format** (`tests/test_fuzz_format.py`, some 3,600 files made
+  from the schema) must still be there after a round trip, also what openpyxl has no model for;
+- **the same workbook written another way** (single quotes, prefixes, another order of the relationships,
+  UTF-16, part names in another letter case…) must give the same export.
+
+They try a few fixed examples by default. With `XLSX2TXT_FUZZ_EXAMPLES=500` they draw new ones, that many per
+test; `XLSX2TXT_FUZZ_FAILURES=DIR` keeps the workbook of a failing one. The `fuzz` workflow does so for every push
+and pull request (and so before every release), and ten times as long every week and on demand; it attaches the
+workbooks that fail to its run.
 
 ## Releasing
 

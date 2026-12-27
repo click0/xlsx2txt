@@ -141,7 +141,7 @@ def _png(color, size) -> bytes:
 # Examples
 # ---------------------------------------------------------------------------
 
-def basic_data() -> tuple[Workbook, dict]:
+def basic_data() -> Workbook:
     """Values of every type on a larger sheet: numbers of all sizes, dates,
     times, durations, booleans, errors, text in several scripts; column
     widths, hidden and grouped rows (summary row above the group) and columns,
@@ -187,6 +187,7 @@ def basic_data() -> tuple[Workbook, dict]:
         if ws.cell(row, 2).value not in ("Hardware", "Services"):
             ws.row_dimensions[row].hidden = True
     ws.column_dimensions["I"].hidden = True
+    ws.column_dimensions["I"].zero_width = True  # written by xlsx2txt.openpyxl_fixes
     ws.column_dimensions["I"].width = 0  # hidden by dragging it to zero width
 
     values = wb.create_sheet("Values")
@@ -215,7 +216,7 @@ def basic_data() -> tuple[Workbook, dict]:
     values.column_dimensions["A"].width = 16
     values.column_dimensions["B"].width = 30
     values.column_dimensions["C"].width = 30
-    return wb, {"zero_width_columns": {"Sales": [9]}}  # openpyxl cannot write width 0
+    return wb
 
 
 def styles() -> tuple[Workbook, dict]:

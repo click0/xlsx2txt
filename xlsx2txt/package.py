@@ -69,8 +69,8 @@ def _sheet_drawings(archive: zipfile.ZipFile, names: set[str]) -> dict[str, list
         rels_path = get_rels_path(sheet_path)
         if sheet_path not in names or rels_path not in names:
             continue
-        drawings = [rel.target for rel in get_dependents(archive, rels_path).find(DRAWING_REL)
-                    if rel.target in names]
+        drawings = list(dict.fromkeys(rel.target for rel in get_dependents(archive, rels_path).find(DRAWING_REL)
+                                      if rel.target in names))
         if drawings:
             result[sheet_name] = drawings
     return result
@@ -1115,25 +1115,6 @@ def _empty_strings(parts, sheet_paths) -> None:
                 parts[sheet_path] = fixed.encode("utf-8")
 
 
-def _zero_width_columns(parts, sheet_paths, columns: dict[str, list[int]]) -> None:
-    """Hidden columns of width 0: openpyxl cannot write the width."""
-    for sheet_name, indexes in sorted(columns.items()):
-        if not indexes or sheet_name not in sheet_paths:
-            continue
-        wanted = {str(i) for i in indexes}
-        xml = parts[sheet_paths[sheet_name]].decode("utf-8")
-
-        def col(match: re.Match) -> str:
-            tag = match.group(0)
-            start = re.search(r'\bmin="(\d+)"', tag)
-            if not start or start.group(1) not in wanted:
-                return tag
-            tag = re.sub(r'\s(width|customWidth)="[^"]*"', "", tag)
-            end = len(tag) - (2 if tag.endswith("/>") else 1)
-            return f'{tag[:end].rstrip()} width="0" customWidth="1"{tag[end:]}'
-        parts[sheet_paths[sheet_name]] = re.sub(r"<(?:\w+:)?col\b[^>]*>", col, xml).encode("utf-8")
-
-
 def _add_workbook_xml(parts, workbook_elements: list[str], workbook_extensions: list[dict],
                       extension_parts: dict[str, bytes]) -> None:
     if not workbook_elements and not workbook_extensions:
@@ -1179,7 +1160,6 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   metadata: str | None = None,
                   workbook_elements: list[str] | None = None,
                   workbook_extensions: list[dict] | None = None,
-                  zero_width_columns: dict[str, list[int]] | None = None,
                   backgrounds: dict[str, str] | None = None,
                   header_footer_pictures: dict[str, dict] | None = None,
                   charts: dict[str, list[dict]] | None = None,
@@ -1224,8 +1204,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     :mod:`xlsx2txt.extensions`; ``sheet_elements`` (``{sheet name: [XML]}``),
     ``workbook_elements`` (``[XML]``): see :mod:`xlsx2txt.elements`;
     ``workbook_extensions``: the workbook's ``<extLst>`` entries;
-    ``zero_width_columns``: ``{sheet name: [column index]}`` of hidden columns
-    with width 0; ``backgrounds``: ``{sheet name: media name}`` of background
+    ``backgrounds``: ``{sheet name: media name}`` of background
     pictures; ``header_footer_pictures``: ``{sheet name: {"xml": VML,
     "rels": {...}}}``; ``charts``: ``{sheet name: [chart, ...]}`` as exported
     (the chart XML replaces what openpyxl wrote) with ``chart_parts``, the
@@ -1272,7 +1251,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     """
     layers = {name: found for name, found in (layers or {}).items() if any(layer is not None for layer in found)}
     per_sheet = [shapes, sheet_extensions, cf_ids, sheet_threads, sheet_elements, cell_metadata, cell_phonetics,
-                 zero_width_columns, backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
+                 backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
                  ole_objects, outline_levels, linked_elements, layers]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
              absent_properties, no_theme, theme_rels, vba, any(custom_properties or []), empty_strings, table_ids, sheet_ids, kept_parts,
@@ -1305,7 +1284,6 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _add_sheet_xml(parts, sheet_paths, sheet_elements or {}, cell_metadata or {}, metadata)
     _add_cell_phonetics(parts, sheet_paths, cell_phonetics or {})
     _add_workbook_xml(parts, workbook_elements or [], workbook_extensions or [], extension_parts or {})
-    _zero_width_columns(parts, sheet_paths, zero_width_columns or {})
     _add_backgrounds(parts, sheet_paths, backgrounds or {}, media or {})
     _add_header_footer_pictures(parts, sheet_paths, header_footer_pictures or {}, media or {})
     # Embedded objects first: <oleObjects> comes before <controls>.
@@ -1499,7 +1477,8 @@ def sheet_ids(path) -> dict[str, int]:
         sheet_id = re.search(r'\bsheetId="(\d+)"', tag)
         if name and sheet_id:
             ids[html.unescape(name.group(1))] = int(sheet_id.group(1))
-    return ids if list(ids.values()) != list(range(1, len(ids) + 1)) else {}
+    # (0 is none: Excel gives such sheets new ids)
+    return ids if 0 not in ids.values() and list(ids.values()) != list(range(1, len(ids) + 1)) else {}
 
 
 def listed_sheets(path) -> list[str]:
@@ -1583,14 +1562,15 @@ def _ext_list(xml: str) -> str | None:
     return self_contained(found, root)
 
 
-def read_pivots(path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+def read_pivots(path, sheets: set[str]) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """The pivot tables of each sheet as stored: ``{sheet name: [{"content",
     "extLst", "cache": {"part", "id", "content", "records", "rels",
     "extLst"}}]}``. ``rels``: the links of a cache to its source in another
     file (``{id: {"type", "target", "external"}}``). The ``<extLst>`` of the
     parts (Excel 2010+ settings, the cache id slicers refer to) are kept
     apart, byte for byte. And the caches the workbook has without a pivot
-    table (the data of cube functions), as in ``cache``."""
+    table (the data of cube functions), as in ``cache``. ``sheets``: the names
+    of the sheets that are exported."""
     result: dict[str, list[dict[str, Any]]] = {}
     caches: dict[str, dict[str, Any]] = {}
 
@@ -1617,6 +1597,8 @@ def read_pivots(path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, A
             return caches[part]
 
         for sheet_name, sheet_path in _sheet_paths(archive).items():
+            if sheet_name not in sheets:
+                continue
             for rel in _rels_of(archive, names, get_rels_path(sheet_path), sheet_path):
                 if rel["type"] != PIVOT_TABLE_REL or rel.get("part") not in names:
                     continue
@@ -2269,7 +2251,6 @@ def _keep_tree(archive: zipfile.ZipFile, names: set[str], rel: dict, store: dict
     extension = posixpath.splitext(part)[1].lstrip(".").lower()
     stem = posixpath.splitext(posixpath.basename(part))[0].rstrip("0123456789") or "part"
     name = f"{stem}_{hashlib.sha256(content).hexdigest()[:16]}{posixpath.splitext(part)[1]}"
-    store[name] = content
     entry = {"type": rel["type"], "file": name, "part": part}
     content_type = types.get(part) or types.get(f"*.{extension}")
     if content_type:
@@ -2282,6 +2263,7 @@ def _keep_tree(archive: zipfile.ZipFile, names: set[str], rel: dict, store: dict
         children[child["id"]] = kept_child
     if children:
         entry["rels"] = children
+    store[name] = content  # (only what an entry names: a part it links may be missing)
     kept.add(part)
     return entry
 
@@ -2308,7 +2290,9 @@ def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[di
             if name:
                 owners.append((f"table:{html.unescape(name.group(1))}", get_rels_path(table), table, TABLE_KEPT))
         for owner, rels_path, base, wanted in owners:
-            for rel in _rels_of(archive, names, rels_path, base):
+            # In one order: that of the relationships can change with every save.
+            for rel in sorted(_rels_of(archive, names, rels_path, base),
+                              key=lambda r: (r["type"], r.get("part") or r["target"] or "")):
                 if rel["type"].rsplit("/", 1)[-1] not in wanted:
                     continue
                 entry = _keep_tree(archive, names, rel, store, types, kept)

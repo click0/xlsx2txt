@@ -124,4 +124,6 @@ def self_contained(fragment: str, root: str) -> str:
         for prefix, value in _XMLNS.findall(root)
         if (prefix or "") in used - declared
     ]
-    return first_tag + "".join(additions) + fragment[len(first_tag):]
+    if not additions:
+        return fragment
+    return first_tag.rstrip() + "".join(additions) + fragment[len(first_tag):]

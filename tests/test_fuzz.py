@@ -19,7 +19,6 @@ longer run (e.g. 2000).
 import datetime
 import io
 import math
-import os
 import random
 import re
 import traceback
@@ -32,7 +31,7 @@ from xml.parsers import expat
 import pytest
 
 hypothesis = pytest.importorskip("hypothesis")
-from hypothesis import HealthCheck, assume, given, settings  # noqa: E402
+from hypothesis import assume, given  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 from PIL import Image as PILImage  # noqa: E402
 from openpyxl import Workbook, load_workbook  # noqa: E402
@@ -55,12 +54,9 @@ from xlsx2txt.converter import roundtrip_diff  # noqa: E402
 from xlsx2txt.importer import import_model  # noqa: E402
 from xlsx2txt.xmlfrag import carriage_returns_kept  # noqa: E402
 
+from .fuzzing import FUZZ, kept_when_failing  # noqa: E402
+from .packages import faults, links, read  # noqa: E402
 from .test_xml_paths import ALLOWED, _collect  # noqa: E402
-
-EXAMPLES = int(os.environ.get("XLSX2TXT_FUZZ_EXAMPLES", "25"))
-FUZZ = settings(max_examples=EXAMPLES, deadline=None, derandomize="XLSX2TXT_FUZZ_EXAMPLES" not in os.environ,
-                suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large,
-                                       HealthCheck.function_scoped_fixture])
 
 # Text a cell can hold: no surrogates, no characters XML 1.0 forbids.
 _ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
@@ -102,8 +98,9 @@ def styles(draw):
     }
 
 
-SHEET_NAME = st.text(st.characters(blacklist_categories=("Cs", "Cc"), blacklist_characters="[]:*?/\\'"),
-                     min_size=1, max_size=31).filter(lambda s: s.strip() == s and s.lower() != "history")
+SHEET_NAME = st.text(st.characters(blacklist_categories=("Cs", "Cc"), blacklist_characters="[]:*?/\\'\ufffe\uffff"),
+                     min_size=1, max_size=31).filter(
+    lambda s: s.strip() == s and s.lower() != "history" and len(s.encode("utf-16-le")) <= 62)  # as Excel counts
 
 
 @st.composite
@@ -268,6 +265,11 @@ def test_random_workbooks_round_trip(tmp_path_factory, wb):
             wb.save(source)
     except IllegalCharacterError:
         assume(False)
+    with kept_when_failing(source, "random"):
+        _check_round_trip(source, tmp)
+
+
+def _check_round_trip(source, tmp):
     model = export_model(source)
     assert roundtrip_diff(model) == []
     # Through the directory, as `export` and `import` do.
@@ -284,6 +286,8 @@ def test_random_workbooks_round_trip(tmp_path_factory, wb):
     assert sorted((part, path) for part, paths in original.items() for path in paths
                   if not copy.get(part, {}).get(path)
                   and not any(re.fullmatch(p, part) and re.fullmatch(x, path) for p, x in ALLOWED + UNUSED)) == []
+    # Links and pictures are still those of the same cells and shapes.
+    assert links(read(source)) == links(read(tmp / "again.xlsx"))
 
 
 # ---------------------------------------------------------------------------
@@ -296,8 +300,8 @@ _JUNK = [b"", b"0", b"-1", b"1e309", b"x", b"999999999999", b"A0", b"ZZZZ1", b"&
          b"true", b"none", b"NaN", b"#REF!", b"1:1", b"''"]
 
 
-def _mutate(content: bytes, rnd: random.Random) -> bytes:
-    """One random change to one XML part of a package."""
+def _mutate(content: bytes, rnd: random.Random) -> tuple[bytes, str]:
+    """One random change to one XML part of a package, and what kind it is."""
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         parts = {info.filename: archive.read(info.filename) for info in archive.infolist()}
     xml_parts = sorted(name for name in parts if name.endswith((".xml", ".rels", ".vml")))
@@ -329,7 +333,7 @@ def _mutate(content: bytes, rnd: random.Random) -> bytes:
     with zipfile.ZipFile(buffer, "w") as archive:
         for part, part_data in parts.items():
             archive.writestr(part, part_data)
-    return buffer.getvalue()
+    return buffer.getvalue(), kind
 
 
 # Errors xlsx2txt's own code may raise for a broken file; anything else
@@ -343,17 +347,31 @@ def _raised_by_xlsx2txt(error: BaseException) -> bool:
     return bool(frames) and frames[-1].filename.startswith(_PACKAGE)
 
 
+def _data(model):
+    """What a workbook is about: the cells with their formats, tables, rules
+    and names. Which parts of a broken drawing or of a sheet of no known type
+    can be kept may differ from one export to the next."""
+    keys = ("name", "cells", "dimensions", "mergedCells", "tables", "dxfs", "conditionalFormatting", "dataValidations",
+            "autoFilter", "definedNames", "state", "protection")
+    return {"manifest": model["manifest"], "styles": model["styles"],
+            "workbook": {key: model["workbook"][key] for key in ("sheets", "definedNames", "epoch", "protection")
+                         if key in model["workbook"]},
+            "sheets": [{key: sheet[key] for key in keys if key in sheet} for sheet in model["sheets"]]}
+
+
 @FUZZ
 @given(seed=st.integers(0, 2 ** 32 - 1), example=st.sampled_from(EXAMPLE_FILES))
 def test_broken_examples_export_or_fail_cleanly(tmp_path_factory, seed, example):
     """A broken file either fails to export (openpyxl or the XML parser
     refuses it, or xlsx2txt reports it), or exports to a model that imports
     again: what export writes, import must read (or reject with a
-    ValueError, which the CLI reports)."""
+    ValueError, which the CLI reports). The restored file has the same data, and
+    no fault the broken one did not have."""
     tmp = tmp_path_factory.mktemp("mutant")
     path = tmp / example.name
-    path.write_bytes(_mutate(example.read_bytes(), random.Random(seed)))
-    with warnings.catch_warnings():
+    content, kind = _mutate(example.read_bytes(), random.Random(seed))
+    path.write_bytes(content)
+    with warnings.catch_warnings(), kept_when_failing(path, "broken"):
         warnings.simplefilter("ignore")
         try:
             model = export_model(path)
@@ -361,9 +379,17 @@ def test_broken_examples_export_or_fail_cleanly(tmp_path_factory, seed, example)
             if _raised_by_xlsx2txt(error) and not isinstance(error, OWN_ERRORS):
                 raise
             return
+        again = tmp / f"again{example.suffix}"
         try:
-            import_model(model, tmp / f"again{example.suffix}")
+            import_model(model, again)
         except ValueError as error:  # the CLI reports it, but it must not hide an error of xlsx2txt itself
             cause = error.__cause__
             if cause is not None and _raised_by_xlsx2txt(cause) and not isinstance(cause, OWN_ERRORS):
                 raise
+            return
+        before = faults(read(path))
+        assert faults(read(again)) <= before
+        repeated = export_model(again)
+        # Not for two of what there can be one of (which one is read may differ), nor for XML that is none.
+        if kind != "duplicate element" and not any(fault == "not well-formed" for fault, *_ in before):
+            assert diff_models(_data(model), _data(repeated), ignore_cached=True) == []

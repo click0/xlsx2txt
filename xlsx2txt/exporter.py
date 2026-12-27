@@ -1,5 +1,6 @@
 """Export an Excel workbook into the xlsx2txt model (a JSON-friendly dict)."""
 
+import codecs
 import datetime
 import functools
 import warnings as _warnings
@@ -18,7 +19,6 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ERROR_CODES, Cell as OpenpyxlCell, MergedCell
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.packaging.core import DocumentProperties
-from openpyxl.packaging.relationship import get_rels_path
 from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.worksheet.protection import SheetProtection
@@ -55,6 +55,7 @@ from xlsx2txt.package import (
 from xlsx2txt import phonetic
 from xlsx2txt.links import read_external_links
 from xlsx2txt.pivots import export_pivots
+from xlsx2txt.spelling import is_plain, part_names, plain_xml, relinked
 from xlsx2txt.drawings import anchor_to_json, chart_to_json, extract_charts, extract_images, media_name, set_layers
 from xlsx2txt.openpyxl_fixes import check_openpyxl, exact_numbers, stylesheet_extensions, without_pivots
 from xlsx2txt.styles import (
@@ -245,7 +246,7 @@ def _encode_cell(cell: OpenpyxlCell, cached: Any, styles: StyleTable) -> dict[st
 
     if cell.hyperlink is not None:
         link = pick_attrs(cell.hyperlink, ["target", "location", "tooltip", "display"])
-        if link:
+        if any(link.get(key) for key in ("target", "location")):  # (one that leads nowhere is none)
             record["link"] = link
 
     if cell.comment is not None:
@@ -357,6 +358,8 @@ def _export_conditional_formatting(ws) -> list[dict[str, Any]]:
 def _export_data_validations(ws) -> list[dict[str, Any]]:
     result = []
     for dv in ws.data_validations.dataValidation:
+        if not dv.sqref:  # of no cells (they could not be read, see the warnings)
+            continue
         data = {"sqref": str(dv.sqref)}
         data.update(pick_attrs(dv, DATA_VALIDATION_ATTRS))
         if getattr(dv, "item_list", None) is not None:
@@ -605,6 +608,42 @@ def _export_workbook_settings(path) -> dict[str, Any]:
                        and name not in ("date1904", "dateCompatibility")])  # the latter is of Strict workbooks only
 
 
+def _texts(value) -> set[str]:
+    """The texts in the entries of sheets or the workbook, the names of the
+    files they refer to among them (cells name none)."""
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        value = [item for key, item in value.items() if key != "cells"]
+    return set().union(*map(_texts, value)) if isinstance(value, list) else set()
+
+
+def _named_files(files: dict[str, bytes], texts: set[str]) -> dict[str, bytes]:
+    """The files something refers to: not those of a sheet that cannot be read."""
+    return {name: content for name, content in files.items() if name in texts}
+
+
+_TABLE_ID = re.compile(r"""(<(?:\w+:)?table\b[^>]*?\bid=")(\d+)(")""")
+
+
+def _unique_table_ids(sheets: list[dict[str, Any]]) -> None:
+    """Number the tables that have the id of another one anew, as importing
+    does: Excel does not open a workbook with two tables of one id."""
+    seen: set[int] = set()
+    everything = [int(m.group(2)) for sheet in sheets for xml in sheet.get("tables", []) if (m := _TABLE_ID.match(xml))]
+    for sheet in sheets:
+        for index, xml in enumerate(sheet.get("tables", [])):
+            found = _TABLE_ID.match(xml)
+            if not found:
+                continue
+            number = int(found.group(2))
+            if number in seen:
+                number = max(everything) + 1
+                everything.append(number)
+                sheet["tables"][index] = _TABLE_ID.sub(rf"\g<1>{number}\g<3>", xml, count=1)
+            seen.add(number)
+
+
 def _active_sheet(wb) -> int:
     """The number of the active sheet: a hidden one cannot be it, Excel (and
     openpyxl when it writes) then takes the first visible sheet."""
@@ -622,7 +661,7 @@ def _export_book_views(wb) -> list[dict[str, Any]]:
     for index, view in enumerate(wb.views):
         defaults = BOOK_VIEW_DEFAULTS if index else {**BOOK_VIEW_DEFAULTS, "activeTab": view.activeTab}
         views.append(pick_attrs(view, list(BOOK_VIEW_DEFAULTS), defaults))
-    return views if any(views) else []
+    return views if any(views) or len(views) > 1 else []
 
 
 def _export_custom_properties(wb, path) -> list[dict[str, Any]]:
@@ -765,7 +804,9 @@ def _check_package(path: Path) -> None:
 
 def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
     """Rewrite what openpyxl (and xlsx2txt) cannot read into ``target``: part
-    names with backslashes or in another letter case are corrected, sheets
+    names with backslashes or in another letter case are corrected, XML with
+    attributes in single quotes, on lines of their own... is written as Excel
+    writes it (:mod:`xlsx2txt.spelling`), sheets
     stored outside their usual folder (``xl/sheet1.xml``) are moved into it,
     XML in another encoding than UTF-8 (ISO-8859-1, UTF-16) is converted,
     a Strict Open XML workbook (read as empty) gets the namespaces of a
@@ -774,22 +815,33 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
     nothing was rewritten, warnings)``."""
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
-        renamed = _part_names(archive)
-        fixed = {renamed.get(name, name): name for name in names}
-        strict = "xl/workbook.xml" in fixed and b"purl.oclc.org/ooxml/" in archive.read(fixed["xl/workbook.xml"])
-        styles = archive.read(fixed["xl/styles.xml"]) if "xl/styles.xml" in fixed else b""
-        alternatives = bool(_ALTERNATE_CONTENT.search(styles))
-        moves = _sheet_moves(lambda name: archive.read(fixed[name]), set(fixed))
-        # Parts of the workbook only: others (custom XML) are kept as they are.
-        encoded = [name for name in names if renamed.get(name, name).startswith("xl/")
-                   and name.lower().endswith((".xml", ".rels", ".vml"))
-                   and _xml_encoding(archive.open(name).read(200)) is not None]
-        if not strict and not alternatives and not renamed and not moves and not encoded:
+        # Custom XML and the ribbon are kept as they are.
+        xml = [name for name in names if name.lower().endswith((".xml", ".rels", ".vml"))
+               and not name.lower().startswith(("customxml", "customui"))]
+        contents = {name: archive.read(name) for name in xml}
+        rewritten = {}
+        for name, content in contents.items():
+            new = _to_utf8(content) if _xml_encoding(content[:200]) is not None else content
+            if not is_plain(new, vml=name.lower().endswith(".vml")):
+                new = plain_xml(new)
+            if new is not content:
+                rewritten[name] = new
+        contents.update(rewritten)
+        renamed = part_names(names, contents.get)
+        fixed = {renamed.get(name, name): contents.get(name) for name in names}
+        lower = {name.lower(): name for name in fixed}
+        for name in list(fixed):
+            if name.endswith(".rels") and fixed[name] is not None:
+                new = relinked(name, fixed[name], set(fixed), lower)
+                if new != fixed[name]:
+                    fixed[name] = rewritten[name] = new
+        strict = b"purl.oclc.org/ooxml/" in (fixed.get("xl/workbook.xml") or b"")
+        alternatives = bool(_ALTERNATE_CONTENT.search(fixed.get("xl/styles.xml") or b""))
+        moves = _sheet_moves(fixed.__getitem__, set(fixed))
+        if not (strict or alternatives or renamed or moves or rewritten):
             return None, []
-        parts = {renamed.get(name, name): archive.read(name) for name in names}
-    for name in encoded:
-        name = renamed.get(name, name)
-        parts[name] = _to_utf8(parts[name])
+        parts = {new: archive.read(name) if fixed[new] is None else fixed[new]
+                 for name, new in ((name, renamed.get(name, name)) for name in names)}
     if moves:
         _move_sheets(parts, moves)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
@@ -830,6 +882,10 @@ def _xml_encoding(start: bytes) -> str | None:
 def _to_utf8(content: bytes) -> bytes:
     """An XML part in UTF-8, with a declaration that says so."""
     encoding = _xml_encoding(content[:200])
+    try:
+        codecs.lookup(encoding)
+    except LookupError:
+        encoding = "utf-8"  # a name that is none: what XML is written in without one
     try:
         text = content.decode(encoding)
     except (LookupError, UnicodeDecodeError):
@@ -910,36 +966,6 @@ def _move_sheets(parts: dict[str, bytes], moves: dict[str, str]) -> None:
         parts["[Content_Types].xml"] = types
 
 
-def _part_names(archive: zipfile.ZipFile) -> dict[str, str]:
-    """Names of parts to correct, as Excel reads them: some tools write
-    ``xl\\workbook.xml`` with backslashes, or ``[content_types].xml`` and
-    ``xl/sharedstrings.xml`` in another letter case than the content types
-    and relationships give (part names are not case sensitive)."""
-    names = archive.namelist()
-    # The relationships of xl/worksheets/Sheet1.xml in _rels/sheet1.xml.rels.
-    parts = {name.lower(): name for name in names}
-    sources = {name: re.sub(r"_rels/([^/]+)\.rels$", r"\1", name) for name in names if name.endswith(".rels")}
-    misspelled = {name: get_rels_path(parts[source.lower()]).lstrip("/") for name, source in sources.items()
-                  if source and source not in names and source.lower() in parts}
-    if all("\\" not in name for name in names) and "[Content_Types].xml" in names:
-        return misspelled
-    spellings = {"[content_types].xml": "[Content_Types].xml"}
-    types = next((name for name in names if name.replace("\\", "/").lower() == "[content_types].xml"), None)
-    referenced = [archive.read(types)] if types else []
-    referenced += [archive.read(name) for name in names if name.lower().endswith(".rels")]
-    for content in referenced:
-        for value in re.findall(rb'(?:PartName|Target)="/?([^"#]+)"', content):
-            part = value.decode("utf-8", "replace")
-            spellings.setdefault(part.lower(), part)
-    renamed = {}
-    for name in names:
-        new = name.replace("\\", "/")
-        new = spellings.get(new.lower(), new)
-        if new != name:
-            renamed[name] = new
-    return renamed
-
-
 # Markup compatibility (ECMA-376 Part 3): an application that does not know
 # the extensions a choice requires uses the fallback.
 _ALTERNATE_CONTENT = re.compile(rb"<(\w+):AlternateContent\b.*?(?:<\1:Fallback\s*>(.*?)</\1:Fallback>.*?)?"
@@ -1008,6 +1034,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         if wb._cell_styles:
             default_cell._style = copy(wb._cell_styles[0])
             default_cell._style.numFmtId = 0  # cells with another one name their format
+            default_cell._style.quotePrefix = default_cell._style.pivotButton = 0  # of single cells only
         styles.add(default_cell)
     fonts = getattr(wb, "fonts_as_read", wb._fonts)  # phonetic guides refer to them by number
 
@@ -1044,7 +1071,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     media.update(chart_media)
     media.update(rich_media)
     embeddings: dict[str, bytes] = {}
-    pivots = export_pivots(*read_pivots(path))
+    pivots = export_pivots(*read_pivots(path, {ws.title for ws in wb.worksheets}))
 
     sheets = []
     kinds = sheet_kinds(path)
@@ -1168,6 +1195,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             if extension and xml.endswith("</table>"):
                 sheet["tables"][index] = xml[:-len("</table>")] + extension + "</table>"
 
+    _unique_table_ids(sheets)
+
     # openpyxl fills in a creator and dates a file may not have.
     core_present = set(PROPERTY_ATTRS) - {"creator", "created", "modified"} | core_properties(path)
     workbook: dict[str, Any] = {
@@ -1263,6 +1292,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     colors = colors_to_json(wb._colors, styles_xml)
     if colors:
         style_table["colors"] = colors
+    texts = _texts([sheets, workbook])
     return {
         "manifest": manifest,
         "workbook": workbook,
@@ -1271,14 +1301,14 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "theme": theme,
         "vba": vba,
         "vbaSources": vba_sources,
-        "media": media,
+        "media": _named_files(media, texts),
         "pivots": pivots["files"],
-        "printerSettings": printer_files,
-        "chartParts": chart_parts,
+        "printerSettings": _named_files(printer_files, texts),
+        "chartParts": _named_files(chart_parts, texts),
         "richData": {entry["file"]: entry["xml"] for entry in rich_data or []},
-        "embeddings": embeddings,
-        "diagrams": diagrams,
-        "extensionParts": extension_parts,
-        "parts": part_files,
+        "embeddings": _named_files(embeddings, texts),
+        "diagrams": _named_files(diagrams, texts),
+        "extensionParts": _named_files(extension_parts, texts),
+        "parts": _named_files(part_files, texts),
         "metadata": metadata,
     }

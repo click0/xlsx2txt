@@ -60,7 +60,8 @@ from contextlib import contextmanager
 from copy import copy
 
 from openpyxl.chartsheet import Chartsheet
-from openpyxl.descriptors.base import Descriptor, NoneSet, String
+from openpyxl.descriptors import base as _descriptors_base
+from openpyxl.descriptors.base import Descriptor, NoneSet, Set, String
 from openpyxl.descriptors.sequence import NestedSequence
 from openpyxl.descriptors.serialisable import KEYWORDS, Serialisable
 from openpyxl.cell.rich_text import CellRichText, TextBlock
@@ -80,6 +81,7 @@ from openpyxl.styles.cell_style import CellStyle, CellStyleList, StyleArray
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.styles import fills as _fills
 from openpyxl.styles.fills import Fill, PatternFill, Stop
+from openpyxl.styles.numbers import BUILTIN_FORMATS_MAX_SIZE
 from openpyxl.styles.named_styles import NamedStyle, _NamedCellStyle
 from openpyxl.styles.protection import Protection
 from openpyxl.styles.styleable import StyleableObject
@@ -103,6 +105,7 @@ from openpyxl.worksheet.protection import SheetProtection
 from openpyxl.utils.indexed_list import IndexedList
 from openpyxl.workbook._writer import WorkbookWriter
 from openpyxl.workbook.function_group import FunctionGroup
+from openpyxl.workbook.properties import WorkbookProperties
 from openpyxl.styles.colors import ColorList, RgbColor
 from openpyxl.writer import excel as _excel_writer
 from openpyxl.writer.excel import ExcelWriter
@@ -379,6 +382,23 @@ def _as_name(self):
     return named
 
 
+def _normalise_numbers(self) -> None:
+    """openpyxl's ``Stylesheet._normalise_numbers``, which numbers the formats
+    anew: a cell with a number the workbook has no format for got the one
+    with that new number, and a percentage became a time."""
+    custom = self.custom_formats
+    missing = sorted({style.numFmtId for style in self.cell_styles
+                      if style.numFmtId >= BUILTIN_FORMATS_MAX_SIZE and style.numFmtId not in custom})
+    for style in self.cell_styles if missing else ():
+        if style.numFmtId in missing:
+            style.numFmtId = 0
+    if missing:
+        warnings.warn(f"Cells refer to number formats the workbook does not have ({', '.join(map(str, missing))}): "
+                      "they get the format General")
+    _openpyxl_normalise_numbers(self)
+
+
+_openpyxl_normalise_numbers = Stylesheet._normalise_numbers
 _openpyxl_expand_named_style = Stylesheet._expand_named_style
 _openpyxl_as_name = NamedStyle.as_name
 
@@ -1404,6 +1424,18 @@ def _chartsheet_from_tree(cls, node):
     return _lenient_from_tree(cls, node)
 
 
+def _chartsheet_to_tree(self):
+    """openpyxl's ``Chartsheet.to_tree``: without a chart it refers to a
+    drawing that is not written."""
+    tree = _openpyxl_chartsheet_to_tree(self)
+    for drawing in tree.findall("drawing") if not self._charts else ():
+        tree.remove(drawing)
+    return tree
+
+
+_openpyxl_chartsheet_to_tree = Chartsheet.to_tree
+
+
 def _read_chartsheet(self, sheet, rel) -> None:
     """openpyxl's ``ExcelReader.read_chartsheet``, reading a chart sheet
     without a chart too."""
@@ -1515,11 +1547,24 @@ def _is_true(value) -> bool:
     return str(value).lower() in ("1", "true")
 
 
+def _drop_infinite(data: dict, key: str) -> None:
+    """A height or width like "1e309" is none."""
+    try:
+        if math.isfinite(float(data.get(key, 0))):
+            return
+    except ValueError:
+        return  # openpyxl says what it cannot read
+    warnings.warn(f"<{'row' if key == 'ht' else 'col'}>: attribute {key}={data.pop(key)!r} cannot be read and is "
+                  "dropped (not a finite number)", DroppedAttributeWarning)
+
+
 def _bind_row_dimensions(self):
     """openpyxl's ``WorksheetReader.bind_row_dimensions``, keeping what
     openpyxl fills in: whether a height is Excel's own (it adapts to the
     text; openpyxl marked every height as set by hand), and that a row has
     the default format over those of the columns."""
+    for data in self.parser.row_dimensions.values():
+        _drop_infinite(data, "ht")
     _openpyxl_bind_rows(self)
     for number, data in self.parser.row_dimensions.items():
         dim = self.ws.row_dimensions[int(number)]
@@ -1529,6 +1574,17 @@ def _bind_row_dimensions(self):
         dim.ph = _is_true(data.get("ph"))
 
 
+def _column_to_tree(self):
+    """openpyxl's ``ColumnDimension.to_tree``, writing a width of 0 too
+    (``zero_width``, set by the importer)."""
+    if getattr(self, "zero_width", False):
+        return Element("col", **dict(self), width="0", customWidth="1")
+    return _openpyxl_column_to_tree(self)
+
+
+_openpyxl_column_to_tree = ColumnDimension.to_tree
+
+
 def _bind_col_dimensions(self):
     """The same for columns, whose width openpyxl also makes 13 when there
     is none (a column with a format only): here it is 0, which is not
@@ -1536,6 +1592,8 @@ def _bind_col_dimensions(self):
     attribute openpyxl does not know, made the workbook unreadable."""
     read = self.parser.column_dimensions
     known = inspect.signature(ColumnDimension.__init__).parameters
+    for data in read.values():
+        _drop_infinite(data, "width")
     self.parser.column_dimensions = {letter: {key: value for key, value in data.items() if key in known}
                                      for letter, data in read.items()}
     _openpyxl_bind_cols(self)
@@ -1601,12 +1659,22 @@ def _merged_start_cell(self):
         self.start_cell = self.ws.cell(row=self.min_row, column=self.min_col)
 
 
+def _whole_lines(text: str) -> str:
+    """``A1:C1048576`` for ``A:C``, ``A1:XFD3`` for ``1:3``: openpyxl refused
+    the rule or validation over them."""
+    if found := re.fullmatch(r"\$?([A-Z]{1,3}):\$?([A-Z]{1,3})", text, re.I):
+        return f"{found.group(1)}1:{found.group(2)}{MAX_ROW}"
+    if found := re.fullmatch(r"\$?([1-9][0-9]*):\$?([1-9][0-9]*)", text):
+        return f"A{found.group(1)}:XFD{found.group(2)}"
+    return text
+
+
 def _multi_cell_range(self, ranges=set()):
     """openpyxl's ``MultiCellRange``, remembering the order of the ranges
     it was given: it wrote them sorted, so a data validation or conditional
     format over "M7 J7 D7" came back as "D7 J7 M7"."""
     if isinstance(ranges, str):
-        ranges = [CellRange(r) for r in ranges.split()]
+        ranges = [CellRange(_whole_lines(r)) for r in ranges.split()]
     self._order = list(dict.fromkeys(ranges))
     self.ranges = set(self._order)
 
@@ -1637,6 +1705,20 @@ def check_openpyxl() -> None:
                            "set the environment variable OPENPYXL_LXML=False")
 
 
+def _finite(expected_type, value):
+    """openpyxl's ``_convert``, refusing numbers that are not finite (a margin
+    of "1e309"): neither JSON nor Excel has them. The attribute is dropped
+    with a warning (see ``_lenient_from_tree``)."""
+    value = _openpyxl_convert(expected_type, value)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("not a finite number")
+    return value
+
+
+_openpyxl_convert = _descriptors_base._convert
+_descriptors_base._convert = _finite
+
+
 def _replace(cls, name: str, descriptor) -> None:
     descriptor.name = name  # what openpyxl's metaclass sets for declared descriptors
     setattr(cls, name, descriptor)
@@ -1663,6 +1745,8 @@ ConditionalFormatting.__eq__ = lambda self, other: isinstance(other, Conditional
 ConditionalFormatting.__hash__ = lambda self: hash((self.sqref, bool(self.pivot)))
 RowDimension.__fields__ += ("ph",)  # whether phonetic guides are shown
 ColumnDimension.__fields__ += ("phonetic",)
+# "none" hides all objects; openpyxl reads it as no value, which shows them.
+_replace(WorkbookProperties, "showObjects", Set(values=["all", "placeholders", "none", None]))
 _replace(FunctionGroup, "name", String(allow_none=True))  # optional in the format; kept by xlsx2txt.elements
 RgbColor.__init__.__defaults__ = ("00000000",)  # the color is optional too
 _fills._assign_position = _assign_position
@@ -1685,11 +1769,14 @@ _worksheet_reader.WorkSheetParser.parse = _parse_sheet
 _worksheet_reader.WorkSheetParser.parse_formula = _parse_formula
 _excel_reader.ExcelReader.read_chartsheet = _read_chartsheet
 Chartsheet.from_tree = classmethod(_chartsheet_from_tree)
+Chartsheet.to_tree = _chartsheet_to_tree
 MultiCellRange.__init__ = _multi_cell_range
 MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range
 MultiCellRange.__hash__ = lambda self: hash(" ".join(str(r) for r in self.sorted()))  # whatever the order
 Stylesheet._expand_named_style = _expand_named_style
+Stylesheet._normalise_numbers = _normalise_numbers
+ColumnDimension.to_tree = _column_to_tree
 NamedStyle.as_name = _as_name
 PrintArea.from_string = classmethod(_print_area_from_string)
 PrintArea.__str__ = _print_area_text
