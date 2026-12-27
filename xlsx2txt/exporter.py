@@ -605,6 +605,37 @@ def _export_workbook_settings(path) -> dict[str, Any]:
                        and name not in ("date1904", "dateCompatibility")])  # the latter is of Strict workbooks only
 
 
+def _named_files(value) -> set[str]:
+    """The files the entries of a sheet or the workbook name (``"file"``)."""
+    if isinstance(value, list):
+        return set().union(*map(_named_files, value))
+    if not isinstance(value, dict):
+        return set()
+    return {name for name in (value.get("file"),) if isinstance(name, str)}.union(
+        *(_named_files(item) for key, item in value.items() if key != "cells"))
+
+
+_TABLE_ID = re.compile(r"""(<(?:\w+:)?table\b[^>]*?\bid=")(\d+)(")""")
+
+
+def _unique_table_ids(sheets: list[dict[str, Any]]) -> None:
+    """Number the tables that have the id of another one anew, as importing
+    does: Excel does not open a workbook with two tables of one id."""
+    seen: set[int] = set()
+    everything = [int(m.group(2)) for sheet in sheets for xml in sheet.get("tables", []) if (m := _TABLE_ID.match(xml))]
+    for sheet in sheets:
+        for index, xml in enumerate(sheet.get("tables", [])):
+            found = _TABLE_ID.match(xml)
+            if not found:
+                continue
+            number = int(found.group(2))
+            if number in seen:
+                number = max(everything) + 1
+                everything.append(number)
+                sheet["tables"][index] = _TABLE_ID.sub(rf"\g<1>{number}\g<3>", xml, count=1)
+            seen.add(number)
+
+
 def _active_sheet(wb) -> int:
     """The number of the active sheet: a hidden one cannot be it, Excel (and
     openpyxl when it writes) then takes the first visible sheet."""
@@ -1152,6 +1183,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             if extension and xml.endswith("</table>"):
                 sheet["tables"][index] = xml[:-len("</table>")] + extension + "</table>"
 
+    _unique_table_ids(sheets)
+
     # openpyxl fills in a creator and dates a file may not have.
     core_present = set(PROPERTY_ATTRS) - {"creator", "created", "modified"} | core_properties(path)
     workbook: dict[str, Any] = {
@@ -1247,6 +1280,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     colors = colors_to_json(wb._colors, styles_xml)
     if colors:
         style_table["colors"] = colors
+    named = _named_files([sheets, workbook])
     return {
         "manifest": manifest,
         "workbook": workbook,
@@ -1262,7 +1296,9 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "richData": {entry["file"]: entry["xml"] for entry in rich_data or []},
         "embeddings": embeddings,
         "diagrams": diagrams,
-        "extensionParts": extension_parts,
+        # (Not those of sheets that could not be read.)
+        "extensionParts": {name: content for name, content in extension_parts.items()
+                           if name in named},
         "parts": part_files,
         "metadata": metadata,
     }

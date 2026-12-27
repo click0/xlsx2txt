@@ -76,7 +76,7 @@ def faults(parts: dict[str, bytes]) -> set[tuple]:
                 ElementTree.fromstring(content)
             sound[name] = content
         except (ElementTree.ParseError, LookupError, ValueError):  # (an unknown encoding)
-            found.add(("not well-formed", hashlib.sha256(content).hexdigest()))
+            found.add(("not well-formed", re.sub(r"\d+", "", name)))
     return found | {(tag, kind, target) for tag, _, _, (kind, target) in links(sound)
                     if kind == "no relationship" or target == "missing"}
 

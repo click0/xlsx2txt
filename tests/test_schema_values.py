@@ -228,3 +228,15 @@ def test_a_drawing_linked_twice(tmp_path):
     _edit(source, {"xl/worksheets/_rels/sheet1.xml.rels": lambda xml: re.sub(
         r'(<Relationship [^>]*drawing1\.xml"[^>]*/>)', lambda m: m.group(1) + m.group(1).replace("rId1", "rId99"), xml)})
     assert diff_models(before, export_model(source)) == []
+
+
+def test_two_tables_with_one_id(tmp_path):
+    """Excel does not open such a workbook; the second table gets an id of its own, at export already."""
+    from pathlib import Path
+
+    source = tmp_path / "tables.xlsx"
+    source.write_bytes((Path(__file__).resolve().parent.parent / "examples" / "03-formulas.xlsx").read_bytes())
+    _edit(source, {"xl/tables/table2.xml": lambda xml: xml.replace('id="2"', 'id="1"', 1)})
+    model, restored = _restored(source)
+    ids = [re.search(r'\bid="(\d+)"', xml).group(1) for sheet in model["sheets"] for xml in sheet.get("tables", [])]
+    assert sorted(ids) == ["1", "2"]

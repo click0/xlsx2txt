@@ -19,7 +19,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   not there; of several windows without settings only one was left.
 - An infinite number (a margin of `1e309`) made an export that could not be
   imported; a drawing linked twice gave its shapes twice; pivot tables of
-  sheets that cannot be read left files nothing refers to.
+  sheets that cannot be read left files nothing refers to; of two tables
+  with one id, one gets a new id at export already.
 
 ### Changed
 - Connections, queries, XML maps and other parts kept as they are come in
