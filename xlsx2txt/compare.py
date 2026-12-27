@@ -325,6 +325,14 @@ def _diff_files(folder: str, files_a: dict[str, Any], files_b: dict[str, Any], o
             out.append(f"{folder}/{name}: {state}")
 
 
+def _without_shapes(workbook: dict[str, Any]) -> dict[str, list]:
+    """Take the shapes of the chart sheets out of (a copy of) workbook.json."""
+    chartsheets = workbook.get("chartsheets", [])
+    if chartsheets:
+        workbook["chartsheets"] = [{k: v for k, v in sheet.items() if k != "shapes"} for sheet in chartsheets]
+    return {sheet.get("name"): sheet.get("shapes", []) for sheet in chartsheets}
+
+
 def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = False) -> list[str]:
     """Return a human readable list of differences between two models."""
     out: list[str] = []
@@ -333,6 +341,9 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
     wb_b = dict(b["workbook"])
     _diff_elements("workbook", wb_a.pop("xmlElements", []), wb_b.pop("xmlElements", []), out)
     _diff_extensions("workbook", wb_a.pop("extensions", []), wb_b.pop("extensions", []), out)
+    chart_shapes = [_without_shapes(wb) for wb in (wb_a, wb_b)]
+    for name in sorted(set(chart_shapes[0]) & set(chart_shapes[1])):  # (a sheet added or removed is reported below)
+        _diff_shapes(f"[{name}]", chart_shapes[0][name], chart_shapes[1][name], out)
     if ignore_cached and wb_b.get("calculation", {}).get("fullCalcOnLoad") \
             and "fullCalcOnLoad" not in wb_a.get("calculation", {}):
         # Restored files ask Excel to recalculate: formula results are not written.

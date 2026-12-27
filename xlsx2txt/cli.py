@@ -220,7 +220,8 @@ def _describe(model: dict) -> list[str]:
             f"{len(sheet.get('pivotTables', []))} pivot table(s)"
         )
     for chartsheet in workbook.get("chartsheets", []):
-        lines.append(f"  - {chartsheet['name']} (chart sheet): {len(chartsheet.get('charts', []))} chart(s)")
+        lines.append(f"  - {chartsheet['name']} (chart sheet): {len(chartsheet.get('charts', []))} chart(s), "
+                     f"{len(chartsheet.get('shapes', []))} shape(s)")
     for warning in manifest.get("warnings", []):
         lines.append(f"Warning: {warning}")
 

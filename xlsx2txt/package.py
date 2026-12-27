@@ -442,7 +442,7 @@ def _add_relationship(rels_xml: str, rel_type: str, target: str, external: bool 
 
 
 def _declare_r(sheet_xml: str) -> str:
-    root = re.search(r"<worksheet\b[^>]*>", sheet_xml)
+    root = re.search(r"<(?:worksheet|chartsheet)\b[^>]*>", sheet_xml)
     if root and "xmlns:r=" not in root.group(0):
         new_root = root.group(0)[:-1] + f' xmlns:r="{REL_NS}">'
         sheet_xml = sheet_xml.replace(root.group(0), new_root, 1)
@@ -1175,6 +1175,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                   theme_rels: dict[str, dict[str, Any]] | None = None,
                   vba: dict[str, bytes] | None = None,
                   custom_properties: list[str | None] | None = None,
+                  filter_ids: dict[str, dict[str, Any]] | None = None,
                   empty_strings: bool = False,
                   outline_levels: dict[str, dict[str, int]] | None = None,
                   table_ids: dict[str, str] | None = None,
@@ -1218,7 +1219,8 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     did not have (``created``, ``modified``); ``no_theme``: the workbook had no
     theme (openpyxl always writes one); ``theme_rels``: the pictures it links
     (see :func:`read_theme`); ``vba``: the parts of the macros;
-    ``custom_properties``: see :func:`_custom_property_values`; ``empty_strings``: cells hold "";
+    ``custom_properties``: see :func:`_custom_property_values`;
+    ``filter_ids``: see :func:`read_filter_ids`; ``empty_strings``: cells hold "";
     ``outline_levels``: ``{sheet name: {"outlineLevelRow"/"outlineLevelCol": n}}``;
     ``table_ids``: ``{table name: id}``; ``diagrams``: the
     SmartArt parts shapes refer to; ``extension_parts``: the parts extensions
@@ -1254,7 +1256,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
                  backgrounds, header_footer_pictures, charts, form_controls, vml_shapes,
                  ole_objects, outline_levels, linked_elements, layers]
     whole = [printer_settings, persons, metadata, workbook_elements, workbook_extensions, rich_data,
-             absent_properties, no_theme, theme_rels, vba, any(custom_properties or []), empty_strings, table_ids, sheet_ids, kept_parts,
+             absent_properties, no_theme, theme_rels, vba, any(custom_properties or []), filter_ids, empty_strings, table_ids, sheet_ids, kept_parts,
              sheet_kinds, macro_enabled_workbook, root_relationships, chartsheet_elements, stylesheet_extensions,
              extended_properties is not None, table_extensions]
     path = Path(path)
@@ -1306,6 +1308,7 @@ def patch_package(path, printer_settings: dict[str, bytes] | None = None,
     _table_extensions(parts, table_extensions or {})
     _set_sheet_ids(parts, sheet_ids or {})
     _add_kept_parts(parts, kept_parts or {}, part_files or {}, sheet_paths)
+    _add_filter_ids(parts, sheet_paths, filter_ids or {})
     _add_root_relationships(parts, root_relationships or [])
     _add_linked_elements(parts, sheet_paths, linked_elements or {}, extension_parts or {})
     # After the parts kept as they are: they keep their names.
@@ -1330,9 +1333,13 @@ def chart_name(content: bytes) -> str:
     return f"chart_{hashlib.sha256(content).hexdigest()[:16]}.xml"
 
 
+# Folders of the sheets whose shapes are exported.
+_WITH_SHAPES = ("xl/worksheets/", "xl/chartsheets/", "xl/macrosheets/")
+
+
 def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, control_ids: set[str] = frozenset(),
                     diagrams: dict[str, bytes] | None = None, chart_parts: dict[str, bytes] | None = None,
-                    chart_media: dict[str, bytes] | None = None):
+                    chart_media: dict[str, bytes] | None = None, keep_pictures: bool = False):
     """Shapes of a drawing (see shapes_from_drawing); ``chart_parts`` /
     ``chart_media`` receive the charts openpyxl cannot read, kept with the
     shapes, and the parts they use."""
@@ -1354,13 +1361,15 @@ def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, con
         return entry
 
     return shapes_from_drawing(xml.decode("utf-8", errors="replace"), rels, archive.read,
-                               control_ids, diagrams, readable=drawing_readable(xml), keep_chart=keep_chart)
+                               control_ids, diagrams, readable=drawing_readable(xml), keep_chart=keep_chart,
+                               keep_pictures=keep_pictures)
 
 
 def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[str, bytes], dict[str, bytes]]:
-    """Return ``({worksheet name: [shape, ...]}, {media name: bytes},
+    """Return ``({sheet name: [shape, ...]}, {media name: bytes},
     {SmartArt part name: bytes}, {chart part name: bytes})``: charts
-    openpyxl cannot read are kept with the shapes."""
+    openpyxl cannot read are kept with the shapes, and so are the pictures of
+    a chart sheet."""
     result: dict[str, list[dict]] = {}
     media: dict[str, bytes] = {}
     diagrams: dict[str, bytes] = {}
@@ -1369,14 +1378,15 @@ def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[
         names = set(archive.namelist())
         sheet_paths = _sheet_paths(archive)
         for sheet_name, drawings in _sheet_drawings(archive, names).items():
-            if not sheet_paths[sheet_name].startswith("xl/worksheets/"):
+            if not sheet_paths[sheet_name].startswith(_WITH_SHAPES):
                 continue
             sheet_xml = archive.read(sheet_paths[sheet_name]).decode("utf-8", errors="replace")
             control_ids = _control_ids(_form_controls(archive, names, sheet_paths[sheet_name], sheet_xml)[0],
                                        _ole_objects(archive, names, sheet_paths[sheet_name], sheet_xml)[0])
             for drawing in drawings:
                 shapes, _, shape_media = _drawing_shapes(archive, names, drawing, control_ids, diagrams,
-                                                         chart_parts, media)
+                                                         chart_parts, media,
+                                                         sheet_paths[sheet_name].startswith("xl/chartsheets/"))
                 result.setdefault(sheet_name, []).extend(shapes)
                 media.update(shape_media)
     return result, media, diagrams, chart_parts
@@ -1917,7 +1927,7 @@ def extract_rich_data(path) -> tuple[list[dict] | None, dict[str, bytes], set[st
 
 # Parts xlsx2txt exports or that openpyxl regenerates from exported data.
 _KNOWN_PARTS = re.compile(
-    r"^(\[Content_Types\]\.xml|_rels/\.rels|docProps/(core|app|custom)\.xml"
+    r"^(\[trash\]/.*|\[Content_Types\]\.xml|_rels/\.rels|docProps/(core|app|custom)\.xml"
     r"|xl/(workbook\.xml|_rels/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml"
     r"|theme/.*|worksheets/.*|chartsheets/.*|macrosheets/.*|dialogsheets/.*|drawings/.*|diagrams/.*|comments\d*\.xml|comments/.*|media/.*|charts/.*"
     r"|tables/.*|pivotTables/.*|pivotCache/.*|externalLinks/.*|printerSettings/.*"
@@ -2091,9 +2101,10 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             smart_art = add_ins = False
             for drawing_path in drawings.get(sheet_name, []):
                 drawing = archive.read(drawing_path).decode("utf-8", errors="replace")
-                if is_worksheet:
+                if sheet_path.startswith(_WITH_SHAPES):
                     control_ids = _control_ids(*sheet_controls.get(sheet_name, ()))
-                    found, lost, _ = _drawing_shapes(archive, set(names), drawing_path, control_ids, {})
+                    found, lost, _ = _drawing_shapes(archive, set(names), drawing_path, control_ids, {},
+                                                     keep_pictures=is_chartsheet)
                     shapes += lost
                     kept = sum(1 for shape in found if _SMART_ART.search(shape["xml"]))
                     smart_art = smart_art or kept < len(_SMART_ART.findall(drawing))
@@ -2105,7 +2116,8 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
                     smart_art = smart_art or bool(_SMART_ART.search(drawing))
                     add_ins = add_ins or bool(_ADD_IN.search(drawing))
             if shapes:
-                what = "form control(s) or shape(s) with unsupported links" if is_worksheet else "shape(s)"
+                what = "form control(s) or shape(s) with unsupported links" if sheet_path.startswith(_WITH_SHAPES) \
+                    else "shape(s)"
                 warnings.append(f"Sheet '{sheet_name}': {shapes} {what} are not exported")
             if smart_art:
                 warnings.append(f"Sheet '{sheet_name}': SmartArt diagrams are not exported")
@@ -2206,7 +2218,8 @@ def _sheet_kinds(parts, sheet_paths: dict[str, str], kinds: dict[str, str], enab
 # Parts kept as they are: data connections, query tables, Power Query
 # (customXml), XML maps, the data model, the thumbnail, task pane add-ins,
 # shared-workbook revision logs, ribbon customisation of workbooks without
-# macros (customUI)
+# macros (customUI), and parts of types xlsx2txt does not know that belong to
+# the workbook, a sheet or a table
 # ---------------------------------------------------------------------------
 
 # Relationship types (last segment) kept with everything they link, per owner.
@@ -2216,7 +2229,23 @@ WORKBOOK_KEPT = {"connections", "customXml", "xmlMaps", "powerPivotData", "volat
 TABLE_KEPT = {"queryTable"}
 # Cells mapped one by one to an XML map (Developer > Source): the map is kept
 # with the workbook, the cells with their sheet.
-SHEET_KEPT = {"tableSingleCells"}
+SHEET_KEPT = {"tableSingleCells", "queryTable", "namedSheetView"}
+# Types (last segment) exported another way, or written anew.
+_ELSEWHERE = {
+    "worksheet", "chartsheet", "dialogsheet", "xlMacrosheet", "xlIntlMacrosheet", "styles", "theme", "sharedStrings",
+    "calcChain", "externalLink", "pivotCacheDefinition", "slicerCache", "timelineCache", "sheetMetadata", "person",
+    "vbaProject", "comments", "threadedComment", "vmlDrawing", "drawing", "hyperlink", "pivotTable", "table",
+    "printerSettings", "ctrlProp", "control", "image", "oleObject", "package", "slicer", "timeline", "customProperty",
+    "externalLinkPath", "xlPathMissing", "xlStartup", "xlAlternateStartup", "xlLibrary", "wsSortMap", "cellComments",
+}
+
+
+def _is_unknown(rel: dict, base_xml: str) -> bool:
+    """A part of a type xlsx2txt does not know, which it can keep as it is:
+    one the XML of its owner refers to by id takes more than that."""
+    kind = rel["type"].rsplit("/", 1)[-1]
+    return bool(kind and rel["id"]) and not rel.get("external") and kind not in _ELSEWHERE \
+        and not kind.startswith(("rd", "rich")) and f'="{rel["id"]}"' not in base_xml
 _PART_STEM = re.compile(r"\d*(\.\w+)$")
 
 
@@ -2282,7 +2311,7 @@ def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[di
         owners = [("package", "_rels/.rels", "", package_kept),
                   ("workbook", "xl/_rels/workbook.xml.rels", "xl/workbook.xml", WORKBOOK_KEPT)]
         for sheet_name, sheet_path in _sheet_paths(archive).items():
-            if sheet_path.startswith("xl/worksheets/"):
+            if sheet_path in names:
                 owners.append((f"sheet:{sheet_name}", get_rels_path(sheet_path), sheet_path, SHEET_KEPT))
         for table in sorted(n for n in names if re.fullmatch(r"xl/tables/table\d+\.xml", n)):
             root = re.search(r"<(?:\w+:)?table\b[^>]*>", archive.read(table).decode("utf-8", errors="replace"))
@@ -2293,7 +2322,8 @@ def extract_kept_parts(path, store: dict[str, bytes]) -> tuple[dict[str, list[di
             # In one order: that of the relationships can change with every save.
             for rel in sorted(_rels_of(archive, names, rels_path, base),
                               key=lambda r: (r["type"], r.get("part") or r["target"] or "")):
-                if rel["type"].rsplit("/", 1)[-1] not in wanted:
+                if rel["type"].rsplit("/", 1)[-1] not in wanted and not (
+                        base and _is_unknown(rel, archive.read(base).decode("utf-8", errors="replace"))):
                     continue
                 entry = _keep_tree(archive, names, rel, store, types, kept)
                 if entry is not None:
@@ -2351,6 +2381,84 @@ def _add_root_relationships(parts, rels: list[dict]) -> None:
     parts["_rels/.rels"] = xml.encode("utf-8")
 
 
+# Named sheet views (Excel 365) name the filters they are of by ids that are
+# otherwise left out: Excel makes new ones for every copy.
+XR_NS = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision"
+_UID = re.compile(r'\s+xr:uid="([^"]*)"')
+
+
+def _uids(xml: str, element: str) -> dict[str, str]:
+    """``{"id": of the root, "autoFilter": of its filter}``."""
+    found = {}
+    for key, name in (("id", element), ("autoFilter", "autoFilter")):
+        tag = re.search(rf"<(?:\w+:)?{name}\b[^>]*>", xml)
+        uid = _UID.search(tag.group(0)) if tag else None
+        if uid:
+            found[key] = uid.group(1)
+    return found
+
+
+def read_filter_ids(path) -> dict[str, dict[str, Any]]:
+    """The ids named sheet views refer to: ``{sheet name: {"id",
+    "autoFilter", "tables": {name: {"id", "autoFilter"}}}}`` of the sheets
+    that have some."""
+    result = {}
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        for sheet_name, sheet_path in _sheet_paths(archive).items():
+            rels = _rels_of(archive, names, get_rels_path(sheet_path), sheet_path)
+            if sheet_path not in names or not any(rel["type"].endswith("/namedSheetView") for rel in rels):
+                continue
+            ids: dict[str, Any] = _uids(archive.read(sheet_path).decode("utf-8", errors="replace"), "worksheet")
+            tables = {}
+            for rel in rels:
+                if rel["type"].endswith("/table") and rel.get("part") in names:
+                    xml = archive.read(rel["part"]).decode("utf-8", errors="replace")
+                    name = re.search(r'\bdisplayName="([^"]*)"', xml)
+                    found = _uids(xml, "table")
+                    if name and found:
+                        tables[html.unescape(name.group(1))] = found
+            if tables:
+                ids["tables"] = tables
+            if ids:
+                result[sheet_name] = ids
+    return result
+
+
+def _with_uids(xml: str, element: str, ids: dict[str, Any]) -> str:
+    root = re.search(rf"<{element}\b[^>]*>", xml)
+    tag = root.group(0)
+    for prefix, uri in (("xr", XR_NS), ("mc", "http://schemas.openxmlformats.org/markup-compatibility/2006")):
+        if f"xmlns:{prefix}=" not in tag:
+            tag = f'{tag[:-1]} xmlns:{prefix}="{uri}">'
+    ignorable = re.search(r'\bmc:Ignorable="([^"]*)"', tag)
+    if ignorable is None:
+        tag = f'{tag[:-1]} mc:Ignorable="xr">'
+    elif "xr" not in ignorable.group(1).split():
+        tag = tag.replace(ignorable.group(0), f'mc:Ignorable="{ignorable.group(1)} xr"')
+    if "id" in ids:
+        tag = f'{tag[:-1]} xr:uid="{escape_attribute(ids["id"])}">'
+    rest = xml[root.end():]
+    if "autoFilter" in ids:
+        rest = re.sub(r"<autoFilter\b", lambda m: f'{m.group(0)} xr:uid="{escape_attribute(ids["autoFilter"])}"', rest,
+                      count=1)
+    return xml[:root.start()] + tag + rest
+
+
+def _add_filter_ids(parts, sheet_paths, filter_ids: dict[str, dict[str, Any]]) -> None:
+    for sheet_name, ids in filter_ids.items():
+        sheet_path = sheet_paths.get(sheet_name)
+        if sheet_path not in parts:
+            raise ValueError(f"no sheet named {sheet_name!r} for the ids of its filters")
+        parts[sheet_path] = _with_uids(parts[sheet_path].decode("utf-8"), "worksheet", ids).encode("utf-8")
+        for part in [p for p in parts if ids.get("tables") and re.fullmatch(r"xl/tables/table\d+\.xml", p)]:
+            xml = parts[part].decode("utf-8")
+            name = re.search(r'\bdisplayName="([^"]*)"', xml)
+            found = ids["tables"].get(html.unescape(name.group(1))) if name else None
+            if found:
+                parts[part] = _with_uids(xml, "table", found).encode("utf-8")
+
+
 def _add_kept_parts(parts, kept: dict[str, list[dict]], store: dict[str, bytes],
                     sheet_paths: dict[str, str]) -> None:
     written: dict[str, str] = {}
@@ -2374,6 +2482,6 @@ def _add_kept_parts(parts, kept: dict[str, list[dict]], store: dict[str, bytes],
         elif owner.startswith("sheet:"):
             raise ValueError(f"no sheet named {owner[6:]!r} for its parts")
         else:
-            raise ValueError(f"no table named {owner[6:]!r} for its query table")
+            raise ValueError(f"no table named {owner[6:]!r} for its parts")
         for entry in entries:
             _write_tree(parts, owner_rels, base, entry, store, written)

@@ -257,6 +257,7 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
                         parts: dict[str, bytes] | None = None,
                         readable: bool = True,
                         keep_chart: Callable[[str], dict | None] | None = None,
+                        keep_pictures: bool = False,
                         ) -> tuple[list[dict[str, Any]], int, dict[str, bytes]]:
     """Return the exportable shapes of a drawing, the number of shapes that
     cannot be exported and the pictures the shapes use.
@@ -268,7 +269,9 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
     and the ones that cannot be kept are not counted: they are reported as
     SmartArt); ``readable``: openpyxl reads the drawing's pictures and charts
     (otherwise they are kept here); ``keep_chart``: keeps the charts openpyxl
-    cannot read (see :func:`_shape_rels`), their frames are kept as shapes.
+    cannot read (see :func:`_shape_rels`), their frames are kept as shapes;
+    ``keep_pictures``: pictures are kept as shapes (of a chart sheet, whose
+    pictures openpyxl drops).
     """
     root, children = drawing_children(xml)
     shapes = []
@@ -277,7 +280,8 @@ def shapes_from_drawing(xml: str, rels: dict | None = None, read: Callable[[str]
     graphics = 0
     for child in children:
         obj = _OBJECT.search(child)
-        if _vector_picture(child, rels or {}) or (not readable and obj and obj.group(1) == "pic"):
+        if _vector_picture(child, rels or {}) or \
+                ((keep_pictures or not readable) and obj and obj.group(1) == "pic"):
             kind = "shape"
         elif _is_graphic(child) and obj.group(1) == "graphicFrame" \
                 and not (readable and _chart_readable(child, rels or {}, read)):
@@ -335,6 +339,11 @@ def _chart_readable(fragment: str, rels: dict, read: Callable[[str], bytes] | No
         return chart_readable(read(rel.target))
     except KeyError:
         return True
+
+
+def is_picture(fragment: str) -> bool:
+    obj = _OBJECT.search(fragment)
+    return bool(obj) and obj.group(1) == "pic"
 
 
 def shape_cell(shape: dict[str, Any]) -> str | None:

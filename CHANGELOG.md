@@ -6,6 +6,23 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Added
+- **Named sheet views** (View > Sheet View in Excel 365) are kept, with the
+  ids of the filters they are of (`filterIds` in the sheet file).
+- **Shapes and pictures on chart sheets** are kept (`shapes` of the chart
+  sheet in `workbook.json`); the pictures were lost without a warning.
+  `cat`, `info` and `diff` show them. So are shapes on Excel 4.0 macro sheets.
+- Parts of types xlsx2txt does not know are kept as they are when the
+  workbook, a sheet or a table links them, instead of being left out with a
+  warning.
+
+### Fixed
+- A query whose result is not a table (a query table of the sheet itself)
+  was lost, and its connection was left with nothing to refresh.
+- Leftovers of an editing program (`[trash]`) gave a warning.
+- The part of `workbook.json` about chart sheets is checked like the sheet
+  files: an error says where it is.
+
 ## [0.9.18] - 2026-12-27
 
 ### Fixed

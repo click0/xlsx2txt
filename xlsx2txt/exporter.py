@@ -37,6 +37,7 @@ from xlsx2txt.package import (
     read_extended_properties,
     read_phonetics,
     read_table_extensions,
+    read_filter_ids,
     read_theme,
     extract_kept_parts,
     read_pivots,
@@ -684,7 +685,8 @@ def _charts_to_json(sheet, sources: dict[str, list[dict[str, Any]]]) -> list[dic
     return [chart_to_json(chart, found[i] if i < len(found) else None) for i, chart in enumerate(sheet._charts)]
 
 
-def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]], extras: dict[str, dict],
+def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]], shapes: dict[str, list[dict]],
+                        extras: dict[str, dict],
                         media: dict[str, bytes], printer: dict[str, bytes],
                         printer_files: dict[str, bytes], path) -> list[dict[str, Any]]:
     """Chart sheets: their chart and, as XML fragments, their other elements
@@ -705,6 +707,8 @@ def _export_chartsheets(wb, chart_sources: dict[str, list[dict[str, Any]]], extr
         if names:
             data["definedNames"] = names
         data["charts"] = _charts_to_json(sheet, chart_sources)
+        if shapes.get(sheet.title):
+            data["shapes"] = shapes[sheet.title]
         found = extras.get(sheet.title, {})
         if found.get("xmlElements"):
             data["xmlElements"] = found["xmlElements"]
@@ -1075,6 +1079,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
 
     sheets = []
     kinds = sheet_kinds(path)
+    filter_ids = read_filter_ids(path)
     for ws in wb.worksheets:
         sheet = _export_sheet(ws, cached_values, styles, sheet_extras.get(ws.title, {}).get("headerFooter"))
         if ws.title in kinds:  # a macro or dialog sheet, read as a worksheet
@@ -1102,6 +1107,8 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
             if dxfs:
                 sheet["dxfs"] = dict(sorted(dxfs.items(), key=lambda item: int(item[0])))
                 sheet["cells"] = sheet.pop("cells")  # cells last: the largest part of the file
+        if ws.title in filter_ids:
+            sheet["filterIds"] = filter_ids[ws.title]
         extras = sheet_extras.get(ws.title, {})
         cf_ids = extras.get("cfIds") or {}
         for block in sheet.get("conditionalFormatting", []):
@@ -1207,10 +1214,12 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "definedNames": _export_defined_names(wb.defined_names.values()),
     }
     part_files: dict[str, bytes] = {}
-    kept_parts, _ = extract_kept_parts(path, part_files)
+    kept = {ws.title for ws in wb.worksheets} | {cs.title for cs in wb.chartsheets}
+    owners = {f"sheet:{name}" for name in kept} | {f"table:{name}" for ws in wb.worksheets for name in ws.tables} \
+        | {"package", "workbook"}
+    kept_parts = {owner: entries for owner, entries in extract_kept_parts(path, part_files)[0].items() if owner in owners}
     if kept_parts:
         workbook["parts"] = kept_parts
-    kept = {ws.title for ws in wb.worksheets} | {cs.title for cs in wb.chartsheets}
     ids = {name: number for name, number in sheet_ids(path).items() if name in kept}
     if ids and list(ids.values()) != list(range(1, len(ids) + 1)):
         workbook["sheetIds"] = ids
@@ -1233,7 +1242,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     custom = _export_custom_properties(wb, path)
     if custom:
         workbook["customProperties"] = custom
-    chartsheets = _export_chartsheets(wb, chart_sources, sheet_extras, media, printer, printer_files, path)
+    chartsheets = _export_chartsheets(wb, chart_sources, shapes, sheet_extras, media, printer, printer_files, path)
     if chartsheets:
         workbook["chartsheets"] = chartsheets
     external_links = read_external_links(path)
