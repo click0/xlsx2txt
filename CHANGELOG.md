@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.19] - 2026-12-27
+
 ### Added
 - **Named sheet views** (View > Sheet View in Excel 365) are kept, with the
   ids of the filters they are of (`filterIds` in the sheet file).
@@ -989,7 +991,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.18...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.19...HEAD
+[0.9.19]: https://github.com/click0/xlsx2txt/compare/v0.9.18...v0.9.19
 [0.9.18]: https://github.com/click0/xlsx2txt/compare/v0.9.17...v0.9.18
 [0.9.17]: https://github.com/click0/xlsx2txt/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/click0/xlsx2txt/compare/v0.9.15...v0.9.16

@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.19] - 2026-12-27
+
 ### Додано
 - **Іменовані подання аркуша** (Вигляд > Подання аркуша в Excel 365)
   зберігаються разом з ідентифікаторами фільтрів, яких вони стосуються
@@ -1042,7 +1044,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.18...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.19...HEAD
+[0.9.19]: https://github.com/click0/xlsx2txt/compare/v0.9.18...v0.9.19
 [0.9.18]: https://github.com/click0/xlsx2txt/compare/v0.9.17...v0.9.18
 [0.9.17]: https://github.com/click0/xlsx2txt/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/click0/xlsx2txt/compare/v0.9.15...v0.9.16
