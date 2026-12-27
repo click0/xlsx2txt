@@ -290,3 +290,13 @@ def test_custom_properties_of_other_types(tmp_path):
         return [(p.get("name"), p.get("linkTarget"), [(e.tag, e.attrib, e.text) for e in p.iter()][1:])
                 for p in ElementTree.fromstring(content)]
     assert values(_parts(restored)["docProps/custom.xml"]) == values(parts["docProps/custom.xml"])
+
+
+def test_two_parts_that_differ_in_letter_case(tmp_path):
+    """Of sheet1.xml and Sheet1.xml the one the relationships name is read."""
+    def change(parts):
+        parts["xl/worksheets/Sheet1.xml"] = parts["xl/worksheets/sheet1.xml"].replace(b"<v>5</v>", b"<v>6</v>")
+    for order in (1, -1):
+        path = _book(tmp_path / "book.xlsx", change)
+        _write(path, dict(list(_parts(path).items())[::order]))
+        assert export_model(path)["sheets"][0]["cells"] == {"A1": {"v": 5, "t": "n"}}

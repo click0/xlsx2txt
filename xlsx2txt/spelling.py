@@ -72,7 +72,15 @@ def part_names(names: list[str], read) -> dict[str, str]:
             result[name] = get_rels_path(part).lstrip("/") if part else new
         elif new.lower() == "_rels/.rels":
             result[name] = "_rels/.rels"
-    return {name: new for name, new in result.items() if new != name}
+    # An archive can have both sheet1.xml and Sheet1.xml: the one named as the
+    # content types have it is the part, the other one keeps its name.
+    taken = set(names)
+    corrected = {}
+    for name, new in result.items():
+        if new != name and new not in taken:
+            taken.add(new)
+            corrected[name] = new
+    return corrected
 
 
 def relinked(rels_path: str, content: bytes, names: set[str], lower: dict[str, str]) -> bytes:
