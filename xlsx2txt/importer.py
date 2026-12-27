@@ -728,7 +728,7 @@ def _check_xml(path: Path, model: dict[str, Any]) -> None:
             parser = expat.ParserCreate(namespace_separator=" ")
             try:
                 parser.Parse(content, True)
-            except expat.ExpatError as error:
+            except (expat.ExpatError, LookupError) as error:
                 raise ModelError(f"The XML kept in the model makes {name} invalid: {error}") from error
 
 

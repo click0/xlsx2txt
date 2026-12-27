@@ -240,3 +240,14 @@ def test_two_tables_with_one_id(tmp_path):
     model, restored = _restored(source)
     ids = [re.search(r'\bid="(\d+)"', xml).group(1) for sheet in model["sheets"] for xml in sheet.get("tables", [])]
     assert sorted(ids) == ["1", "2"]
+
+
+def test_an_encoding_that_does_not_exist(book):
+    """A part that names an encoding there is none of is read as UTF-8; in a model it is an error that says where."""
+    _edit(book, {SHEET: lambda xml: '<?xml version="1.0" encoding="none"?>' + re.sub(r"^<\?xml.*?\?>\s*", "", xml).replace(
+        "text 1", "текст")})
+    model, _ = _restored(book)
+    assert model["sheets"][0]["cells"]["B1"]["v"] == "текст"
+    model["theme"] = '<?xml version="1.0" encoding="none"?>' + re.sub(r"^<\?xml.*?\?>\s*", "", model["theme"])
+    with pytest.raises(ValueError, match="theme1.xml"):
+        import_model(model, book.with_name("again.xlsx"))

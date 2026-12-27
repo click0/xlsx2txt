@@ -1,5 +1,6 @@
 """Export an Excel workbook into the xlsx2txt model (a JSON-friendly dict)."""
 
+import codecs
 import datetime
 import functools
 import warnings as _warnings
@@ -874,6 +875,10 @@ def _xml_encoding(start: bytes) -> str | None:
 def _to_utf8(content: bytes) -> bytes:
     """An XML part in UTF-8, with a declaration that says so."""
     encoding = _xml_encoding(content[:200])
+    try:
+        codecs.lookup(encoding)
+    except LookupError:
+        encoding = "utf-8"  # a name that is none: what XML is written in without one
     try:
         text = content.decode(encoding)
     except (LookupError, UnicodeDecodeError):
