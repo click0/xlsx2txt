@@ -606,14 +606,19 @@ def _export_workbook_settings(path) -> dict[str, Any]:
                        and name not in ("date1904", "dateCompatibility")])  # the latter is of Strict workbooks only
 
 
-def _named_files(value) -> set[str]:
-    """The files the entries of a sheet or the workbook name (``"file"``)."""
-    if isinstance(value, list):
-        return set().union(*map(_named_files, value))
-    if not isinstance(value, dict):
-        return set()
-    return {name for name in (value.get("file"),) if isinstance(name, str)}.union(
-        *(_named_files(item) for key, item in value.items() if key != "cells"))
+def _texts(value) -> set[str]:
+    """The texts in the entries of sheets or the workbook, the names of the
+    files they refer to among them (cells name none)."""
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        value = [item for key, item in value.items() if key != "cells"]
+    return set().union(*map(_texts, value)) if isinstance(value, list) else set()
+
+
+def _named_files(files: dict[str, bytes], texts: set[str]) -> dict[str, bytes]:
+    """The files something refers to: not those of a sheet that cannot be read."""
+    return {name: content for name, content in files.items() if name in texts}
 
 
 _TABLE_ID = re.compile(r"""(<(?:\w+:)?table\b[^>]*?\bid=")(\d+)(")""")
@@ -1064,7 +1069,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     media.update(chart_media)
     media.update(rich_media)
     embeddings: dict[str, bytes] = {}
-    pivots = export_pivots(*read_pivots(path))
+    pivots = export_pivots(*read_pivots(path, {ws.title for ws in wb.worksheets}))
 
     sheets = []
     kinds = sheet_kinds(path)
@@ -1285,7 +1290,7 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
     colors = colors_to_json(wb._colors, styles_xml)
     if colors:
         style_table["colors"] = colors
-    named = _named_files([sheets, workbook])
+    texts = _texts([sheets, workbook])
     return {
         "manifest": manifest,
         "workbook": workbook,
@@ -1294,16 +1299,14 @@ def _export_model(path: Path, cached_values: bool) -> dict[str, Any]:
         "theme": theme,
         "vba": vba,
         "vbaSources": vba_sources,
-        "media": media,
+        "media": _named_files(media, texts),
         "pivots": pivots["files"],
-        "printerSettings": printer_files,
-        "chartParts": chart_parts,
+        "printerSettings": _named_files(printer_files, texts),
+        "chartParts": _named_files(chart_parts, texts),
         "richData": {entry["file"]: entry["xml"] for entry in rich_data or []},
-        "embeddings": embeddings,
-        "diagrams": diagrams,
-        # (Not those of sheets that could not be read.)
-        "extensionParts": {name: content for name, content in extension_parts.items()
-                           if name in named},
-        "parts": part_files,
+        "embeddings": _named_files(embeddings, texts),
+        "diagrams": _named_files(diagrams, texts),
+        "extensionParts": _named_files(extension_parts, texts),
+        "parts": _named_files(part_files, texts),
         "metadata": metadata,
     }

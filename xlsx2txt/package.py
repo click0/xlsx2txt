@@ -1584,14 +1584,15 @@ def _ext_list(xml: str) -> str | None:
     return self_contained(found, root)
 
 
-def read_pivots(path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+def read_pivots(path, sheets: set[str]) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """The pivot tables of each sheet as stored: ``{sheet name: [{"content",
     "extLst", "cache": {"part", "id", "content", "records", "rels",
     "extLst"}}]}``. ``rels``: the links of a cache to its source in another
     file (``{id: {"type", "target", "external"}}``). The ``<extLst>`` of the
     parts (Excel 2010+ settings, the cache id slicers refer to) are kept
     apart, byte for byte. And the caches the workbook has without a pivot
-    table (the data of cube functions), as in ``cache``."""
+    table (the data of cube functions), as in ``cache``. ``sheets``: the names
+    of the sheets that are exported."""
     result: dict[str, list[dict[str, Any]]] = {}
     caches: dict[str, dict[str, Any]] = {}
 
@@ -1618,7 +1619,9 @@ def read_pivots(path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, A
             return caches[part]
 
         for sheet_name, sheet_path in _sheet_paths(archive).items():
-            for rel in _rels_of(archive, names, get_rels_path(sheet_path), sheet_path) if sheet_path in names else ():
+            if sheet_name not in sheets:
+                continue
+            for rel in _rels_of(archive, names, get_rels_path(sheet_path), sheet_path):
                 if rel["type"] != PIVOT_TABLE_REL or rel.get("part") not in names:
                     continue
                 content = archive.read(rel["part"])

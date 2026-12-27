@@ -51,7 +51,8 @@ def links(parts: dict[str, bytes]) -> Counter:
                 part = lower.get(posixpath.normpath(posixpath.join("/" + posixpath.dirname(name), target)).lstrip("/").lower())
                 target = "missing" if part is None else \
                     hashlib.sha256(parts[part]).hexdigest() if kind in _CONTENT else "a part"
-            targets[rel.get("Id")] = (kind, target)
+            if kind:  # (one without a type is none)
+                targets[rel.get("Id")] = (kind, target)
 
         def walk(element, owner):
             owner = element.get("ref") or element.get("name") or owner
