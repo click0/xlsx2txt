@@ -23,6 +23,7 @@
   "definedNames": [
     {"name": "FirstContact", "value": "Contacts!$A$2"},
     {"name": "_xlnm.Print_Area", "value": "OFFSET(Contacts!$A$1,0,0,COUNTA(Contacts!$A:$A),2)"},
+    {"name": "_xlnm._FilterDatabase", "value": "Contacts!$A$1:$B$2", "hidden": true},
     {"name": "_xlnm.Criteria", "value": "Contacts!$D$1:$D$2"},
     {"name": "_xlnm.Extract", "value": "Contacts!$F$1:$G$1"}
   ],

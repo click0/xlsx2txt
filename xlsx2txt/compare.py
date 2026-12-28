@@ -1,5 +1,6 @@
 """Semantic comparison of two xlsx2txt models."""
 
+import html
 import json
 import re
 from typing import Any
@@ -465,7 +466,13 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             errors.append(f"{owner}: file not found: data/parts/{entry.get('file')}")
         for child in (entry.get("rels") or {}).values():
             check_part(child, owner)
+    tables = {html.unescape(name.group(1)) for sheet in model.get("sheets", []) for xml in sheet.get("tables", [])
+              for name in re.finditer(r'<(?:\w+:)?table\b[^>]*?\sdisplayName="([^"]*)"', xml)}
+    owners = {"package", "workbook", *(f"sheet:{name}" for name in all_names), *(f"table:{name}" for name in tables)}
     for owner, entries in (model.get("workbook", {}).get("parts") or {}).items():
+        if owner not in owners:  # renamed or removed by hand
+            errors.append(f"workbook.json: parts: there is no {owner.replace(':', ' ', 1)!r} "
+                          "(rename the entry with it, or remove it)")
         for entry in entries:
             check_part(entry, f"parts of {owner}")
 

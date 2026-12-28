@@ -1211,8 +1211,10 @@ def workbook_features() -> tuple[Workbook, dict]:
     contacts.defined_names["FirstContact"] = DefinedName("FirstContact", attr_text="Contacts!$A$2")
     # A print area that grows with the list, and the ranges of an advanced filter.
     for name, value in (("_xlnm.Print_Area", "OFFSET(Contacts!$A$1,0,0,COUNTA(Contacts!$A:$A),2)"),
+                        ("_xlnm._FilterDatabase", "Contacts!$A$1:$B$2"),
                         ("_xlnm.Criteria", "Contacts!$D$1:$D$2"), ("_xlnm.Extract", "Contacts!$F$1:$G$1")):
         contacts.defined_names[name] = DefinedName(name, attr_text=value)
+    contacts.defined_names["_xlnm._FilterDatabase"].hidden = True
     archive = wb.create_sheet("Archive")
     archive["A1"] = "Hidden sheet"
     archive.sheet_state = "hidden"

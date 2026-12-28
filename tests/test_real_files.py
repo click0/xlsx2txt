@@ -614,3 +614,91 @@ def test_ribbon_customisation_without_macros(tmp_path):
         assert 'Id="logo"' in archive.read("customUI/_rels/customUI14.xml.rels").decode()
         assert "ui/extensibility" in archive.read("_rels/.rels").decode()
     assert diff_models(model, again, ignore_cached=True) == []
+
+
+def test_a_sheet_without_a_format_of_its_rows(tmp_path):
+    """SheetJS writes no <sheetFormatPr>: rows are as high as the default font
+    asks; the restored file had openpyxl's 15 points."""
+    source, target = tmp_path / "book.xlsx", tmp_path / "restored.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 5
+    wb.save(source)
+    part = "xl/worksheets/sheet1.xml"
+    _rewrite(source, {part: lambda xml: re.sub(r"<sheetFormatPr[^>]*/>", "", xml)})
+    model = export_model(source)
+    assert "format" not in model["sheets"][0]
+    import_model(model, target)
+    with zipfile.ZipFile(target) as archive:
+        assert b"sheetFormatPr" not in archive.read(part)
+    model["sheets"][0]["format"] = {"defaultRowHeight": 20, "customHeight": True}  # as added by hand
+    import_model(model, target)
+    assert export_model(target)["sheets"][0]["format"] == {
+        "baseColWidth": 8, "defaultRowHeight": 20.0, "customHeight": True}
+
+
+def test_the_list_of_an_advanced_filter(tmp_path):
+    """Data > Advanced filters a list in place without an <autoFilter>: only
+    a hidden name says which list, and it was dropped."""
+    source, target = tmp_path / "book.xlsx", tmp_path / "restored.xlsx"
+    wb = Workbook()
+    wb.active.append(["Name"])
+    wb.save(source)
+    name = '<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Sheet!$A$1:$B$9</definedName>'
+    _rewrite(source, {"xl/workbook.xml": lambda xml: re.sub(
+        r"<definedNames\s*/>|(?=<calcPr)", f"<definedNames>{name}</definedNames>", xml, count=1)})
+    model = export_model(source)
+    assert model["sheets"][0]["definedNames"] == [
+        {"name": "_xlnm._FilterDatabase", "value": "Sheet!$A$1:$B$9", "hidden": True}]
+    import_model(model, target)
+    assert diff_models(model, export_model(target), ignore_cached=True) == []
+    model["sheets"][0]["autoFilter"] = "A1:A5"  # a filter added by hand has a name of its own
+    import_model(model, target)
+    with zipfile.ZipFile(target) as archive:
+        names = re.findall(r"<definedName\b.*?</definedName>", archive.read("xl/workbook.xml").decode())
+    assert len(names) == 1 and "$A$1:$A$5" in names[0]
+    assert "definedNames" not in export_model(target)["sheets"][0]
+
+
+def test_the_font_of_a_book_without_named_styles(tmp_path):
+    """Apache POI writes no <cellStyles>: openpyxl's own Normal (Calibri) took
+    the place of the first format of a style, and columns and rows, which are
+    measured with its font, got another size."""
+    source, target = tmp_path / "book.xlsx", tmp_path / "restored.xlsx"
+    for without in ("", r"|<cellStyleXfs.*?</cellStyleXfs>"):
+        wb = Workbook()
+        wb.active["A1"] = 5
+        wb.active["A2"].font = Font(name="Courier New", sz=20)
+        wb.save(source)
+        _rewrite(source, {"xl/styles.xml": lambda xml: re.sub(
+            "<cellStyles.*?</cellStyles>" + without, "", re.sub(
+                "<fonts.*?</font>", '<fonts><font><sz val="10"/><name val="Arial"/></font>', xml, count=1))})
+        model = export_model(source)
+        assert model["manifest"]["warnings"] == []
+        normal, = model["styles"]["namedStyles"]
+        assert normal["name"] == "Normal" and model["styles"]["fonts"][normal["font"]]["name"] == "Arial"
+        import_model(model, target)
+        restored = load_workbook(target)
+        assert (restored._named_styles["Normal"].font.name, restored._named_styles["Normal"].font.sz) == ("Arial", 10)
+        assert restored.active["A2"].font.name == "Courier New"
+        assert diff_models(model, export_model(target), ignore_cached=True) == []
+
+
+def test_a_book_of_a_beta_of_excel_2007(tmp_path):
+    """Its namespace is not the standard's: the export was empty, without a
+    warning."""
+    source, target = tmp_path / "book.xlsx", tmp_path / "restored.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = 5
+    wb.save(source)
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    beta = "http://schemas.microsoft.com/office/excel/2006/2"
+    _rewrite(source, {**{part: lambda xml: xml.replace(main, beta) for part in (
+        "xl/workbook.xml", "xl/styles.xml", "xl/worksheets/sheet1.xml")},
+        "xl/theme/theme1.xml": lambda xml: xml.replace("drawingml/2006/main", "drawingml/2006/3/main")})
+    model = export_model(source)
+    assert model["sheets"][0]["cells"]["A1"]["v"] == 5
+    assert any(beta in warning for warning in model["manifest"]["warnings"])
+    import_model(model, target)
+    with zipfile.ZipFile(target) as archive:
+        assert b"2006/3/" not in archive.read("xl/theme/theme1.xml")
+        assert main.encode() in archive.read("xl/workbook.xml")
