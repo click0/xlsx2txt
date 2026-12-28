@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.20] - 2026-12-28
+
 ### Виправлено
 - **Книги, що не називають стилів клітинок** (їх пише Apache POI та інші),
   відновлювалися зі шрифтом openpyxl, Calibri, як шрифтом стилю «Звичайний»:
@@ -1060,7 +1062,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.19...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.20...HEAD
+[0.9.20]: https://github.com/click0/xlsx2txt/compare/v0.9.19...v0.9.20
 [0.9.19]: https://github.com/click0/xlsx2txt/compare/v0.9.18...v0.9.19
 [0.9.18]: https://github.com/click0/xlsx2txt/compare/v0.9.17...v0.9.18
 [0.9.17]: https://github.com/click0/xlsx2txt/compare/v0.9.16...v0.9.17
