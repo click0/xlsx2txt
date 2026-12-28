@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.20] - 2026-12-28
+
 ### Fixed
 - **Workbooks that name no cell styles** (written by Apache POI and others)
   were restored with openpyxl's font, Calibri, as the font of the style
@@ -1006,7 +1008,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.19...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.20...HEAD
+[0.9.20]: https://github.com/click0/xlsx2txt/compare/v0.9.19...v0.9.20
 [0.9.19]: https://github.com/click0/xlsx2txt/compare/v0.9.18...v0.9.19
 [0.9.18]: https://github.com/click0/xlsx2txt/compare/v0.9.17...v0.9.18
 [0.9.17]: https://github.com/click0/xlsx2txt/compare/v0.9.16...v0.9.17
