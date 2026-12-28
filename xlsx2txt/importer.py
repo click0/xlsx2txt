@@ -126,9 +126,10 @@ def _set_attrs(obj: Any, data: dict[str, Any]) -> None:
 
 def _apply_default_style(wb: Workbook, styles: dict[str, Any]) -> None:
     """Make the exported default style (index 0) the workbook default."""
-    if not styles.get("cellStyles"):
+    default = next(iter(styles.get("cellStyles") or []), None) or next(
+        (named for named in styles.get("namedStyles") or [] if named.get("builtinId") == 0), None)  # chart sheets only
+    if default is None:
         return
-    default = styles["cellStyles"][0]
     wb._fonts = IndexedList([font_from_json(styles["fonts"][default["font"]])])
     fills = list(wb._fills)
     fills[0] = fill_from_json(styles["fills"][default["fill"]])
@@ -328,6 +329,7 @@ def _import_sheet(wb: Workbook, sheet: dict[str, Any], applier: StyleApplier,
     ws.views.sheetView += views
 
     _set_attrs(ws.sheet_format, sheet.get("format", {}))
+    ws.no_sheet_format = "format" not in sheet
     _import_dimensions(ws, sheet.get("dimensions", {}), applier)
 
     formatted = formatted_lines(sheet.get("dimensions", {}))

@@ -257,8 +257,8 @@ def _assign_names(self) -> None:
         for name, defined in names.items():
             reserved = None if isinstance(sheet, Chartsheet) else defined.is_reserved
             ranges = plain_ranges(defined.value or "", sheet.title) if reserved in ("Print_Area", "Print_Titles") else None
-            if reserved == "_FilterDatabase":
-                continue  # written again for the sheet's filter
+            if reserved == "_FilterDatabase" and sheet.auto_filter:
+                continue  # written again for the sheet's filter; without one it is the list of an advanced filter
             if reserved == "Print_Area" and ranges:
                 sheet._print_area = PrintArea.from_string(defined.value)
             elif reserved == "Print_Titles" and ranges and _are_titles(ranges):
@@ -284,6 +284,8 @@ def _write_names(self) -> None:
     for index, sheet in enumerate(self.wb._sheets):
         own = getattr(sheet, "defined_names", None) or {}
         for defined in own.values():
+            if defined.name == "_xlnm._FilterDatabase" and getattr(sheet, "auto_filter", None):
+                continue  # a filter added by hand
             defined.localSheetId = index
             result.append(defined)
         if isinstance(sheet, Chartsheet):
@@ -338,6 +340,23 @@ def _expand_named_style(self, style_ref):
     named.excludes = [part for part in STYLE_PARTS_APPLIED if applied.get(part) is not None
                       and str(applied[part]).lower() in ("0", "false")]
     return named
+
+
+def _merge_named_styles(self):
+    """openpyxl's ``Stylesheet._merge_named_styles``, with the style Normal
+    of files that name no styles (Apache POI, SheetJS and others write such):
+    it is the first format of a style, or the first font, and columns and rows
+    are measured with its font. openpyxl took its own, Calibri 11 or 12."""
+    named = self.cellStyles.cellStyle
+    if self.fonts and self.fills and self.borders and not any(
+            style.xfId == 0 or style.builtinId == 0 or style.name == "Normal" for style in named):
+        if not self.cellStyleXfs.xf:
+            self.cellStyleXfs.xf = [CellStyle()]
+        self.cellStyles.cellStyle = [_NamedCellStyle(name="Normal", xfId=0, builtinId=0), *named]
+    return _openpyxl_merge_named_styles(self)
+
+
+_openpyxl_merge_named_styles = Stylesheet._merge_named_styles
 
 
 # What a named style may leave out ("Style includes" in Excel: Percent is a
@@ -905,6 +924,27 @@ def _write_stylesheet(wb):
 
 
 _openpyxl_write_stylesheet = _excel_writer.write_stylesheet
+
+
+def _write_format(self) -> None:
+    """openpyxl's ``WorksheetWriter.write_format``, unless the sheet has no
+    ``<sheetFormatPr>``: openpyxl writes a row height of 15, and without one
+    Excel takes that of the default font."""
+    if not getattr(self.ws, "no_sheet_format", False):
+        _openpyxl_write_format(self)
+
+
+_openpyxl_write_format = WorksheetWriter.write_format
+
+
+def _bind_properties(self) -> None:
+    """openpyxl's ``WorksheetReader.bind_properties``, noting that the sheet
+    has no ``<sheetFormatPr>`` (see :func:`_write_format`)."""
+    _openpyxl_bind_properties(self)
+    self.ws.no_sheet_format = getattr(self.parser, "sheet_format", None) is None
+
+
+_openpyxl_bind_properties = _worksheet_reader.WorksheetReader.bind_properties
 
 
 def _write_protection(self) -> None:
@@ -1775,6 +1815,7 @@ MultiCellRange.__str__ = _multi_cell_range_text
 MultiCellRange.__copy__ = _copy_multi_cell_range
 MultiCellRange.__hash__ = lambda self: hash(" ".join(str(r) for r in self.sorted()))  # whatever the order
 Stylesheet._expand_named_style = _expand_named_style
+Stylesheet._merge_named_styles = _merge_named_styles
 Stylesheet._normalise_numbers = _normalise_numbers
 ColumnDimension.to_tree = _column_to_tree
 NamedStyle.as_name = _as_name
@@ -1794,3 +1835,5 @@ ShapeWriter.write = _write_comment_shapes
 ExcelWriter._write_drawing = _write_drawing
 _excel_writer.write_stylesheet = _write_stylesheet
 WorksheetWriter.write_protection = _write_protection
+WorksheetWriter.write_format = _write_format
+_worksheet_reader.WorksheetReader.bind_properties = _bind_properties

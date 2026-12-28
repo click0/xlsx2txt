@@ -102,8 +102,12 @@ _BLIP = re.compile(r"<(?:\w+:)?blip\b[^>]*\br:embed=\"([^\"]*)\"")
 
 
 def _vector_picture(fragment: str, rels: dict) -> bool:
+    """A picture openpyxl does not read: also one that is not in the file (a
+    link to a picture on disk) or has none, which it drops."""
     obj = _OBJECT.search(fragment)
     blip = _BLIP.search(fragment)
+    if obj and obj.group(1) == "pic" and not (blip and blip.group(1)):
+        return True
     rel = rels.get(blip.group(1)) if obj and obj.group(1) == "pic" and blip else None
     return rel is not None and posixpath.splitext(rel.target)[1].lstrip(".").lower() in VECTOR_PICTURES
 

@@ -6,6 +6,21 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Workbooks that name no cell styles** (written by Apache POI and others)
+  were restored with openpyxl's font, Calibri, as the font of the style
+  Normal: columns and rows are measured with it, and got another size.
+- Rows of a sheet without `<sheetFormatPr>` came back 15 points high, not
+  as high as the default font asks.
+- A workbook of a beta version of Excel 2007 was exported empty, without a
+  warning; it is read now.
+- A picture that is a link to a file on disk, or has no picture at all, was
+  dropped without a warning.
+- The list an advanced filter (Data > Advanced) was applied to is kept.
+- After a sheet or table was renamed or removed in an export by hand, the
+  import failed with "no sheet named..." and did not say where: `verify` and
+  `import` name the entry of `parts` in `workbook.json`.
+
 ## [0.9.19] - 2026-12-27
 
 ### Added

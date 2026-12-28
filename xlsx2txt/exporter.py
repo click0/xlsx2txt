@@ -477,7 +477,7 @@ def _export_sheet(ws, cached_values: bool, styles: StyleTable, header_footer: di
     for key in ("outlineLevelRow", "outlineLevelCol"):
         if sheet_format.get(key) == 0:
             del sheet_format[key]
-    if sheet_format:
+    if sheet_format and not getattr(ws, "no_sheet_format", False):
         sheet["format"] = sheet_format
 
     sheet["usedRange"] = ws.dimensions
@@ -813,7 +813,8 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
     writes it (:mod:`xlsx2txt.spelling`), sheets
     stored outside their usual folder (``xl/sheet1.xml``) are moved into it,
     XML in another encoding than UTF-8 (ISO-8859-1, UTF-16) is converted,
-    a Strict Open XML workbook (read as empty) gets the namespaces of a
+    a Strict Open XML workbook, or one in a namespace of before the standard
+    (beta versions of Excel 2007), both read as empty, gets the namespaces of a
     standard one, and alternative content in the styles (Hancom Office
     extensions) is replaced by its fallback. Returns ``(target or None when
     nothing was rewritten, warnings)``."""
@@ -840,9 +841,10 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
                 if new != fixed[name]:
                     fixed[name] = rewritten[name] = new
         strict = b"purl.oclc.org/ooxml/" in (fixed.get("xl/workbook.xml") or b"")
+        early = _other_namespace(fixed.get("xl/workbook.xml") or b"")
         alternatives = bool(_ALTERNATE_CONTENT.search(fixed.get("xl/styles.xml") or b""))
         moves = _sheet_moves(fixed.__getitem__, set(fixed))
-        if not (strict or alternatives or renamed or moves or rewritten):
+        if not (strict or early or alternatives or renamed or moves or rewritten):
             return None, []
         parts = {new: archive.read(name) if fixed[new] is None else fixed[new]
                  for name, new in ((name, renamed.get(name, name)) for name in names)}
@@ -853,6 +855,8 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
             if strict and name.endswith((".xml", ".rels", ".vml")):
                 content = STRICT_NS.sub(rb"http://schemas.openxmlformats.org/\1/2006/", content)
                 content = content.replace(b' conformance="strict"', b"")
+            if early and name.endswith((".xml", ".rels", ".vml")):
+                content = _EARLY_NS.sub(rb"\1", content.replace(b'"%s"' % early, b'"%s"' % SHEET_MAIN_NS.encode()))
             if alternatives and name == "xl/styles.xml":
                 content = _ALTERNATE_CONTENT.sub(lambda m: m.group(2) or b"", content)
             out.writestr(name, content)
@@ -864,10 +868,30 @@ def readable_package(path: Path, target: Path) -> tuple[Path | None, list[str]]:
     if strict:
         notes.append("The file is in Strict Open XML format; it is exported (and will be restored) as a standard "
                      "Excel workbook")
+    if early:
+        notes.append(f"The file is not in the standard's namespace ({early.decode('utf-8', errors='replace')}): it is "
+                     "read as if it were, and will be restored as a standard Excel workbook")
     if alternatives:
         notes.append("Styles: alternative content for other applications (e.g. Hancom Office) is exported as its "
                      "fallback for applications without it")
     return target, notes
+
+
+SHEET_MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_EARLY_NS = re.compile(rb"(http://schemas\.openxmlformats\.org/(?:drawingml|officeDocument|package)/2006/)\d+/")
+_WORKBOOK_ROOT = re.compile(rb"<(?:([\w.-]+):)?workbook\b[^>]*>")
+
+
+def _other_namespace(workbook_xml: bytes) -> bytes | None:
+    """The namespace of a workbook that is neither the standard's nor Strict."""
+    root = _WORKBOOK_ROOT.search(workbook_xml)
+    if root is None:
+        return None
+    attribute = b"xmlns:" + root.group(1) if root.group(1) else b"xmlns"
+    found = re.search(rb"\s" + re.escape(attribute) + rb'="([^"]+)"', root.group(0))
+    if found is None or found.group(1) == SHEET_MAIN_NS.encode() or b"purl.oclc.org/ooxml/" in found.group(1):
+        return None
+    return found.group(1)
 
 
 _XML_DECLARATION = re.compile(rb"""<\?xml[^>]*?\bencoding=["']([\w.:-]+)["']""")

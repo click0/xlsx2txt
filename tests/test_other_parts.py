@@ -254,3 +254,38 @@ def test_the_model_of_a_chart_sheet_is_checked(tmp_path):
     write_model(model, tmp_path / "out")
     with pytest.raises(FormatError, match=r"workbook.json: chartsheets\[0\]: shapes"):
         read_model(tmp_path / "out")
+
+
+def test_the_owner_of_a_part_renamed_by_hand(tmp_path):
+    """The import failed with "no sheet named", which did not say where."""
+    model = export_model(EXAMPLES_DIR / "06-workbook-features.xlsx")
+    contacts = next(s for s in model["sheets"] if s["name"] == "Contacts")
+    contacts["name"] = "People"
+    model["workbook"].pop("sheets", None)
+    write_model(model, tmp_path / "out")
+    error, = validate_model(read_model(tmp_path / "out"))
+    assert error == "workbook.json: parts: there is no 'sheet Contacts' (rename the entry with it, or remove it)"
+    parts = model["workbook"]["parts"]
+    parts["sheet:People"] = parts.pop("sheet:Contacts")
+    import_model(model, tmp_path / "book.xlsx")
+    assert faults(_parts(tmp_path / "book.xlsx")) == set()
+
+
+@pytest.mark.parametrize("blip, link", [("", False), ('<a:blip r:link="rIdL"/>', True),
+                                        ('<a:blip r:embed="" r:link="rIdL"/>', True)])
+def test_a_picture_that_is_not_in_the_file(tmp_path, blip, link):
+    """A link to a picture on disk, or none at all, was dropped silently."""
+    path = tmp_path / "book.xlsx"
+    parts = _chart_book(path)
+    picture = _picture(8, "rIdP").replace('<a:blip r:embed="rIdP"/>', blip)
+    _add(parts, "xl/drawings/drawing2.xml", DRAWING.format(picture),
+         "application/vnd.openxmlformats-officedocument.drawing+xml")
+    if link:
+        _relationship(parts, "xl/drawings/_rels/drawing2.xml.rels", "rIdL", "image", "file:///C:/logo.png", external=True)
+    _relationship(parts, "xl/worksheets/_rels/sheet1.xml.rels", "rId1", "drawing", "../drawings/drawing2.xml")
+    _replace(parts, "xl/worksheets/sheet1.xml", "</worksheet>", f'<drawing xmlns:r="{REL}" r:id="rId1"/></worksheet>')
+    _write(path, parts)
+    model, target = _restored(path)
+    shape, = model["sheets"][0]["shapes"]
+    assert shape["name"] == "Logo" and not [w for w in model["manifest"]["warnings"] if "not exported" in w]
+    assert (b"file:///C:/logo.png" in b"".join(_parts(target).values())) == link
