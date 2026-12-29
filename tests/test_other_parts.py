@@ -229,19 +229,19 @@ def test_a_chart_sheet_with_a_shape_only(tmp_path):
     assert re.search(r'<drawing r:id="rId1"\s*/>', restored["xl/chartsheets/sheet1.xml"].decode())
 
 
-def test_a_shape_on_a_macro_sheet(tmp_path):
+@pytest.mark.parametrize("folder, name", [("macrosheets", "Macro1"), ("dialogsheets", "Dialog1")])
+def test_a_shape_on_a_macro_or_dialog_sheet(tmp_path, folder, name):
     path = tmp_path / "book.xlsm"
     parts = _parts(EXAMPLES_DIR / "11-macro-sheet.xlsm")
-    assert "xl/macrosheets/_rels/sheet1.xml.rels" not in parts
     _add(parts, "xl/drawings/drawing9.xml", DRAWING.format(_box(2, "Note", "What it does")),
          "application/vnd.openxmlformats-officedocument.drawing+xml")
-    _relationship(parts, "xl/macrosheets/_rels/sheet1.xml.rels", "rId1", "drawing", "../drawings/drawing9.xml")
-    sheet = parts["xl/macrosheets/sheet1.xml"].decode()
-    end = sheet.rindex("</")
-    parts["xl/macrosheets/sheet1.xml"] = f'{sheet[:end]}<drawing xmlns:r="{REL}" r:id="rId1"/>{sheet[end:]}'.encode()
+    _relationship(parts, f"xl/{folder}/_rels/sheet1.xml.rels", "rId9", "drawing", "../drawings/drawing9.xml")
+    sheet = parts[f"xl/{folder}/sheet1.xml"].decode()
+    end = sheet.index("<legacyDrawing") if "<legacyDrawing" in sheet else sheet.rindex("</")
+    parts[f"xl/{folder}/sheet1.xml"] = f'{sheet[:end]}<drawing xmlns:r="{REL}" r:id="rId9"/>{sheet[end:]}'.encode()
     _write(path, parts)
     model, target = _restored(path)
-    assert [s["text"] for s in next(s for s in model["sheets"] if s["name"] == "Macro1")["shapes"]] == ["What it does"]
+    assert [s["text"] for s in next(s for s in model["sheets"] if s["name"] == name)["shapes"]] == ["What it does"]
     assert not [w for w in model["manifest"]["warnings"] if "not exported" in w]
     assert any(b"What it does" in content for content in _parts(target).values())
 
@@ -289,3 +289,83 @@ def test_a_picture_that_is_not_in_the_file(tmp_path, blip, link):
     shape, = model["sheets"][0]["shapes"]
     assert shape["name"] == "Logo" and not [w for w in model["manifest"]["warnings"] if "not exported" in w]
     assert (b"file:///C:/logo.png" in b"".join(_parts(target).values())) == link
+
+
+@pytest.mark.parametrize("example", sorted(p.name for p in EXAMPLES_DIR.glob("*.xls?")))
+def test_macro_sheets_hold_what_worksheets_do(tmp_path, example):
+    """Buttons, sparklines, threaded comments, pictures in the header... of an
+    Excel 4.0 macro sheet were lost, most of them without a warning."""
+    model = export_model(EXAMPLES_DIR / example)
+    for sheet in model["sheets"]:
+        sheet.setdefault("type", "macrosheet")
+    model["workbook"]["macroEnabled"] = True
+    import_model(model, tmp_path / "book.xlsm")
+    again = export_model(tmp_path / "book.xlsm")
+    assert again["manifest"]["warnings"] == []
+    # (The root element of a macro sheet declares this prefix.)
+    for sheet in model["sheets"] + again["sheets"]:
+        for ext in sheet.get("extensions", []):
+            ext["xml"] = ext["xml"].replace(' xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"', "")
+    assert diff_models(model, again, ignore_cached=True) == []
+    assert faults(_parts(tmp_path / "book.xlsm")) == set()
+
+
+def test_the_printer_settings_of_a_dialog_sheet(tmp_path):
+    path = tmp_path / "book.xlsm"
+    parts = _parts(EXAMPLES_DIR / "11-macro-sheet.xlsm")
+    _add(parts, "xl/printerSettings/printerSettings9.bin", b"settings",
+         "application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings")
+    _relationship(parts, "xl/dialogsheets/_rels/sheet1.xml.rels", "rId9", "printerSettings",
+                  "../printerSettings/printerSettings9.bin")
+    sheet = parts["xl/dialogsheets/sheet1.xml"].decode()
+    parts["xl/dialogsheets/sheet1.xml"] = re.sub(r"<pageMargins[^>]*/>(<pageSetup[^>]*/>)?", lambda m: (
+        re.match(r"<pageMargins[^>]*/>", m.group(0)).group(0)
+        + f'<pageSetup xmlns:r="{REL}" orientation="landscape" r:id="rId9"/>'), sheet).encode()
+    assert b"rId9" in parts["xl/dialogsheets/sheet1.xml"]
+    _write(path, parts)
+    _, target = _restored(path)
+    restored = _parts(target)
+    assert b"settings" in [content for name, content in restored.items() if name.startswith("xl/printerSettings/")]
+    assert re.search(rb'<pageSetup[^>]* r:id="', restored["xl/dialogsheets/sheet1.xml"])
+
+
+def test_a_shape_without_its_relationships(tmp_path):
+    """The import wrote a file that refers to nothing: Excel repairs it."""
+    model = export_model(EXAMPLES_DIR / "04-images-charts.xlsx")
+    del model["workbook"]["chartsheets"][0]["shapes"][1]["rels"]
+    write_model(model, tmp_path / "out")
+    assert validate_model(read_model(tmp_path / "out")) == [
+        "[Pie chart] shape 2: its XML refers to rId2, which its rels do not have"]
+
+
+def test_what_refers_to_nothing_is_an_error(tmp_path):
+    """Values an edit or a merge lost: the import wrote files Excel repairs."""
+    def errors(example, change):
+        model = export_model(EXAMPLES_DIR / example)
+        change(model)
+        return validate_model(model)
+
+    def sheet(model, name):
+        return next(s for s in model["sheets"] if s["name"] == name)
+    error, = errors("04-images-charts.xlsx", lambda m: m["sheets"][0]["charts"][0].pop("frameRels"))
+    assert error == "[Data] chart 1: frame: its XML refers to rId1, which its frameRels do not have"
+    error, = errors("04-images-charts.xlsx", lambda m: m["workbook"]["richData"][2].pop("rels"))
+    assert error.startswith("richData/richValueRel.xml: its XML refers to rId1, rId2")
+    error, = errors("07-pivot-table.xlsx", lambda m: m["workbook"]["extensions"][0].pop("parts"))
+    assert error.startswith("workbook extension 'slicers': its XML refers to")
+    error, = errors("06-workbook-features.xlsx", lambda m: m["workbook"]["externalLinks"][0].pop("rels"))
+    assert error.startswith("external link [1]: its XML refers to")
+    error, = errors("11-macro-sheet.xlsm", lambda m: sheet(m, "Dialog1")["linkedElements"][0].pop("parts"))
+    assert error.startswith("[Dialog1] <legacyDrawing>: its XML refers to")
+    error, = errors("08-shapes.xlsx", lambda m: next(
+        rel for s in sheet(m, "Notes")["shapes"] for rel in (s.get("rels") or {}).values()
+        if rel.get("target", "").startswith("#")).update(target="x"))
+    assert "neither external nor to a place in the workbook" in error
+
+
+def test_a_part_outside_the_package_is_refused(tmp_path):
+    model = export_model(EXAMPLES_DIR / "07-pivot-table.xlsx")
+    entry = next(ext for ext in model["sheets"][0]["extensions"] if ext.get("parts"))
+    next(iter(entry["parts"].values()))["part"] = "../../x"
+    with pytest.raises(ValueError, match="names a part '../../x'"):
+        import_model(model, tmp_path / "book.xlsx")

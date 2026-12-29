@@ -1,13 +1,15 @@
 """Semantic comparison of two xlsx2txt models."""
 
+import hashlib
 import html
 import json
 import re
 from typing import Any
+from xml.parsers import expat
 
 from xlsx2txt import controls
 from xlsx2txt.exporter import record_type
-from xlsx2txt.shapes import DIAGRAM_KINDS
+from xlsx2txt.shapes import DIAGRAM_KINDS, relationship_ids, without_part_names
 from xlsx2txt.shapes import normalized as normalized_shapes
 from xlsx2txt.package import ribbon_relationships
 from xlsx2txt.xmlfrag import local_name
@@ -260,6 +262,10 @@ def _pivots_with_dxfs(model: dict[str, Any]) -> dict[str, str]:
             for name, xml in (model.get("pivots") or {}).items()}
 
 
+def _without_part_names(charts: list[dict]) -> list[dict]:
+    return [{**chart, "rels": without_part_names(chart["rels"])} if chart.get("rels") else chart for chart in charts]
+
+
 def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
     """Tables and the auto filter with their differential formats written in
     place of the ids, which change on import (equal formats are merged and
@@ -269,6 +275,8 @@ def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
     result = {k: v for k, v in sheet.items() if k != "dxfs"}
     if "linkedElements" in result:
         result["linkedElements"] = _normalized_links(result["linkedElements"])
+    if "charts" in result:
+        result["charts"] = _without_part_names(result["charts"])
     if "tables" in result:
         result["tables"] = [_DXF_REF.sub(content, xml) for xml in result["tables"]]
     if isinstance(result.get("autoFilter"), dict):
@@ -330,7 +338,9 @@ def _without_shapes(workbook: dict[str, Any]) -> dict[str, list]:
     """Take the shapes of the chart sheets out of (a copy of) workbook.json."""
     chartsheets = workbook.get("chartsheets", [])
     if chartsheets:
-        workbook["chartsheets"] = [{k: v for k, v in sheet.items() if k != "shapes"} for sheet in chartsheets]
+        workbook["chartsheets"] = [
+            {k: _without_part_names(v) if k == "charts" else v for k, v in sheet.items() if k != "shapes"}
+            for sheet in chartsheets]
     return {sheet.get("name"): sheet.get("shapes", []) for sheet in chartsheets}
 
 
@@ -421,6 +431,60 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
     return out
 
 
+# Files with parts kept as they are: folder and model key.
+_KEPT_FILES = (("charts", "chartParts"), ("diagrams", "diagrams"), ("extensions", "extensionParts"), ("parts", "parts"),
+               ("richData", "richData"))
+
+
+def _broken_files(model: dict[str, Any]) -> list[str]:
+    """Files of parts whose XML was broken by hand or by a merge. A file that
+    is as it was exported (its name has the hash of its content) is left
+    alone: Excel may have written it so."""
+    result = []
+    for folder, store in _KEPT_FILES:
+        for name, content in sorted((model.get(store) or {}).items()):
+            if not name.lower().endswith((".xml", ".vml")):
+                continue
+            content = content.encode("utf-8") if isinstance(content, str) else content
+            if f"_{hashlib.sha256(content).hexdigest()[:16]}." in name:
+                continue
+            if name.lower().endswith(".vml"):  # has HTML in it, which is not XML
+                if not content.rstrip().endswith(b"</xml>"):
+                    result.append(f"data/{folder}/{name}: the file is cut off")
+                continue
+            try:
+                expat.ParserCreate(namespace_separator=" ").Parse(content, True)
+            except (expat.ExpatError, LookupError) as error:
+                result.append(f"data/{folder}/{name}: not valid XML: {error}")
+    return result
+
+
+def _dangling(what: str, xml: Any, rels: dict | None, key: str = "rels", own: int = 0) -> list[str]:
+    """Relationships the XML of something names that are not there: Excel
+    repairs such a file. ``own``: how many of them are kept another way."""
+    if isinstance(xml, bytes):
+        xml = xml.decode("utf-8", errors="replace")
+    there = {rel_id for rel_id, rel in (rels or {}).items()
+             if not isinstance(rel, dict) or (rel.get("type") and rel.keys() & {"file", "target"})}
+    missing = sorted(set(relationship_ids(xml)) - there) if isinstance(xml, str) else []
+    if len(missing) <= own:
+        return []
+    return [f"{what}: its XML refers to {', '.join(missing)}, which its {key} do not have"]
+
+
+def _missing_files(rels: dict[str, dict], media: dict, chart_parts: dict) -> list[str]:
+    """The files a chart, or a part of it, refers to that are not there."""
+    result = []
+    for rel in rels.values():
+        if rel.get("external"):
+            continue
+        folder, store = ("media", media) if rel.get("type") == "image" else ("charts", chart_parts)
+        if rel.get("file") not in store:
+            result.append(f"data/{folder}/{rel.get('file')}")
+        result.extend(_missing_files(rel.get("rels") or {}, media, chart_parts))
+    return result
+
+
 def validate_model(model: dict[str, Any]) -> list[str]:
     """Check internal consistency of a model (style references, names...)."""
     errors = []
@@ -459,11 +523,14 @@ def validate_model(model: dict[str, Any]) -> list[str]:
         if sheet.get("type") not in (None, "macrosheet", "intlMacrosheet", "dialogsheet"):
             errors.append(f"[{sheet.get('name')}] unknown sheet type {sheet['type']!r}")
 
+    errors.extend(_broken_files(model))
     part_files = model.get("parts") or {}
 
     def check_part(entry: dict, owner: str) -> None:
         if not entry.get("external") and entry.get("file") not in part_files:
             errors.append(f"{owner}: file not found: data/parts/{entry.get('file')}")
+        elif str(entry.get("file")).endswith(".xml"):
+            errors.extend(_dangling(f"{owner}: {entry['file']}", part_files[entry["file"]], entry.get("rels")))
         for child in (entry.get("rels") or {}).values():
             check_part(child, owner)
     tables = {html.unescape(name.group(1)) for sheet in model.get("sheets", []) for xml in sheet.get("tables", [])
@@ -476,10 +543,19 @@ def validate_model(model: dict[str, Any]) -> list[str]:
         for entry in entries:
             check_part(entry, f"parts of {owner}")
 
+    for number, link in enumerate(model.get("workbook", {}).get("externalLinks") or [], start=1):
+        errors.extend(_dangling(f"external link [{number}]", link.get("xml"), link.get("rels"),
+                                own=1 if "target" in link else 0))
+        errors.extend(f"external link [{number}]: {rel['target']!r} is not marked as external"
+                      for rel in (link.get("rels") or {}).values() if "target" in rel and not rel.get("external"))
+    for element in model.get("workbook", {}).get("extensions") or []:
+        errors.extend(_dangling(f"workbook extension {element.get('type')!r}", element.get("xml"), element.get("parts"),
+                                "parts"))
     rich_files = model.get("richData") or {}
     for entry in model.get("workbook", {}).get("richData") or []:
         if entry.get("file") not in rich_files:
             errors.append(f"rich data file not found: data/richData/{entry.get('file')}")
+        errors.extend(_dangling(f"richData/{entry.get('file')}", rich_files.get(entry.get("file")), entry.get("rels")))
         for picture in (entry.get("rels") or {}).values():
             if picture not in (model.get("media") or {}):
                 errors.append(f"picture of richData/{entry.get('file')} not found: data/media/{picture}")
@@ -513,6 +589,8 @@ def validate_model(model: dict[str, Any]) -> list[str]:
         for number, shape in enumerate(sheet.get("shapes", []), start=1):
             if not isinstance(shape.get("xml"), str) or not shape["xml"].startswith("<"):
                 errors.append(f"[{sheet.get('name')}] shape {number}: no XML")
+                continue
+            errors.extend(_dangling(f"[{sheet.get('name')}] shape {number}", shape["xml"], shape.get("rels")))
             for rel in (shape.get("rels") or {}).values():
                 if rel.get("type") in DIAGRAM_KINDS:
                     if rel.get("file") not in (model.get("diagrams") or {}):
@@ -523,16 +601,22 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                             errors.append(f"[{sheet.get('name')}] shape {number}: file not found: "
                                           f"data/media/{picture}")
                 elif rel.get("type") == "chart":  # a chart openpyxl cannot read
-                    chart_parts = model.get("chartParts") or {}
-                    for kind, name in [("chart", rel.get("file"))] + [
-                            (r.get("type"), r.get("file")) for r in (rel.get("rels") or {}).values()]:
-                        folder, store = ("media", media) if kind == "image" else ("charts", chart_parts)
-                        if name not in store:
-                            errors.append(f"[{sheet.get('name')}] shape {number}: file not found: {folder}/{name}")
+                    errors.extend(f"[{sheet.get('name')}] shape {number}: file not found: {name}"
+                                  for name in _missing_files({"": rel}, media, chart_parts))
+                elif "target" in rel and not rel.get("external") and not str(rel["target"]).startswith("#"):
+                    errors.append(f"[{sheet.get('name')}] shape {number}: the link {rel['target']!r} is neither external "
+                                  "nor to a place in the workbook (#Sheet1!A1)")
                 elif "target" not in rel and rel.get("file") not in media:  # links have a target
                     errors.append(f"[{sheet.get('name')}] shape {number}: file not found: data/media/{rel.get('file')}")
         if sheet.get("background") and sheet["background"] not in media:
             errors.append(f"[{sheet.get('name')}] background picture not found: data/media/{sheet['background']}")
+        for element in sheet.get("linkedElements", []) + sheet.get("extensions", []):
+            errors.extend(_dangling(f"[{sheet.get('name')}] <{local_name(element.get('xml') or '')}>", element.get("xml"),
+                                    element.get("parts"), "parts"))
+        for key in ("formControls", "oleObjects", "vmlShapes"):
+            for number, fragment in enumerate((sheet.get(key) or {}).get("vml") or [], start=1):
+                if not isinstance(fragment, str) or not re.fullmatch(r"\s*<.*>\s*", fragment, re.S):
+                    errors.append(f"[{sheet.get('name')}] {key}.vml: shape {number}: no XML")
         ole = sheet.get("oleObjects") or {}
         for rel_id in controls.rel_ids(ole.get("xml", "")):
             rel = (ole.get("rels") or {}).get(rel_id)
@@ -566,14 +650,16 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             if rel.get("file") not in media:
                 errors.append(f"[{sheet.get('name')}] header/footer picture not found: data/media/{rel.get('file')}")
         for number, chart in enumerate(sheet.get("charts", []), start=1):
-            for rel in (chart.get("rels") or {}).values():
-                folder, store = ("media", media) if rel.get("type") == "image" else ("charts", chart_parts)
-                if rel.get("file") not in store:
-                    errors.append(f"[{sheet.get('name')}] chart {number}: file not found: data/{folder}/{rel.get('file')}")
+            errors.extend(f"[{sheet.get('name')}] chart {number}: file not found: {name}"
+                          for name in _missing_files(chart.get("rels") or {}, media, chart_parts))
+            errors.extend(_dangling(f"[{sheet.get('name')}] chart {number}", chart.get("xml"), chart.get("rels")))
+            errors.extend(_dangling(f"[{sheet.get('name')}] chart {number}: frame", chart.get("frame"),
+                                    chart.get("frameRels"), "frameRels"))
             for rel in (chart.get("frameRels") or {}).values():
                 if "file" in rel and rel["file"] not in media:
                     errors.append(f"[{sheet.get('name')}] chart {number}: file not found: data/media/{rel['file']}")
-        for image in sheet.get("images", []):
+        for number, image in enumerate(sheet.get("images", []), start=1):
+            errors.extend(_dangling(f"[{sheet.get('name')}] image {number}", image.get("pic"), image.get("rels")))
             if image.get("file") not in media:
                 errors.append(f"[{sheet.get('name')}] image file not found: data/media/{image.get('file')}")
             for rel in (image.get("rels") or {}).values():

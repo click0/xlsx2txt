@@ -575,6 +575,19 @@ def formulas() -> tuple[Workbook, dict]:
     return wb, {"table_extensions": {"OrderList": TABLE_ALT_TEXT}}
 
 
+_CDR = "http://schemas.openxmlformats.org/drawingml/2006/chartDrawing"
+CHART_SHAPES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    '<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    f'<cdr:relSizeAnchor xmlns:cdr="{_CDR}"><cdr:from><cdr:x>0.02</cdr:x><cdr:y>0.02</cdr:y></cdr:from><cdr:to>'
+    '<cdr:x>0.08</cdr:x><cdr:y>0.12</cdr:y></cdr:to><cdr:pic><cdr:nvPicPr><cdr:cNvPr id="2" name="Logo 1">'
+    '<a:hlinkClick r:id="rId2"/></cdr:cNvPr><cdr:cNvPicPr/></cdr:nvPicPr><cdr:blipFill><a:blip r:embed="rId1"/>'
+    '<a:stretch><a:fillRect/></a:stretch></cdr:blipFill><cdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+    '</cdr:spPr></cdr:pic></cdr:relSizeAnchor></c:userShapes>')
+
+
 def _chart_theme() -> str:
     """A theme override (xl/theme/themeOverrideN.xml): the chart draws with
     its own colors, here the workbook theme with green and orange accents."""
@@ -703,7 +716,8 @@ def images_and_charts() -> tuple[Workbook, dict]:
     and a hidden one. The first
     chart has what Excel stores and openpyxl does not read: a colors part, its
     own theme colors (a theme override), the Excel 2010 style and an Excel
-    2016 extension; it has a name, alternative text and a hyperlink. Sheet
+    2016 extension; it has a name, alternative text and a hyperlink, and a
+    logo with a link drawn on it. Sheet
     "Report": a chart (not printed) over another one, both over a picture. Sheet "In cells": pictures placed in cells."""
     wb = _new_workbook("Images and charts")
     ws = wb.active
@@ -848,10 +862,15 @@ def images_and_charts() -> tuple[Workbook, dict]:
 
     xml = chart_to_json(bar)["xml"]
     xml = xml.replace('<roundedCorners val="0" />', '<roundedCorners val="0" />' + CHART_STYLE_2010, 1)
-    xml = xml.replace("</chartSpace>", CHART_EXT_2016 + "</chartSpace>", 1)
+    xml = xml.replace("</chartSpace>", f'<userShapes xmlns:r="{_OFFICE_RELS}" r:id="rId3"/>{CHART_EXT_2016}</chartSpace>', 1)
     return wb, {
         "charts": {"Data": [{"xml": xml, "rels": {"rId1": {"type": "chartColorStyle", "file": "colors.xml"},
-                                                  "rId2": {"type": "themeOverride", "file": "theme.xml"}},
+                                                  "rId2": {"type": "themeOverride", "file": "theme.xml"},
+                                                  # A logo drawn on the chart, with a link.
+                                                  "rId3": {"type": "chartUserShapes", "file": "shapes.xml", "rels": {
+                                                      "rId1": {"type": "image", "file": "logo.png"},
+                                                      "rId2": {"type": "hyperlink", "external": True,
+                                                               "target": "https://github.com/click0/xlsx2txt"}}}},
                              "frame": CHART_FRAME,
                              "frameRels": {"rId1": {"type": "hyperlink", "external": True,
                                                     "target": "https://github.com/click0/xlsx2txt"}}}]},
@@ -867,7 +886,8 @@ def images_and_charts() -> tuple[Workbook, dict]:
                  '<a:xfrm><a:off x="8000000" y="200000"/><a:ext cx="400000" cy="400000"/></a:xfrm>'
                  '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'))},
         ]},
-        "chart_parts": {"colors.xml": CHART_COLORS.encode(), "theme.xml": _chart_theme().encode()},
+        "chart_parts": {"colors.xml": CHART_COLORS.encode(), "theme.xml": _chart_theme().encode(),
+                        "shapes.xml": CHART_SHAPES.encode()},
         "metadata": CELL_PICTURES_METADATA,
         "cell_metadata": {"In cells": {"B2": {"vm": 1}, "B3": {"vm": 2}}},
         "rich_data": [{k: v for k, v in entry.items() if k != "xml"} for entry in CELL_PICTURES],

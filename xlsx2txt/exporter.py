@@ -221,7 +221,7 @@ def _encode_cell(cell: OpenpyxlCell, cached: Any, styles: StyleTable) -> dict[st
         if isinstance(value, ArrayFormula):
             record["f"] = value.text
             record["fType"] = "array"
-            record["fRef"] = value.ref
+            record["fRef"] = value.ref or cell.coordinate  # (an array in one cell, when it is not said)
         elif isinstance(value, DataTableFormula):
             record["fType"] = "dataTable"
             record["fAttrs"] = {
@@ -624,12 +624,12 @@ def _named_files(files: dict[str, bytes], texts: set[str]) -> dict[str, bytes]:
     return {name: content for name, content in files.items() if name in texts}
 
 
-_TABLE_ID = re.compile(r"""(<(?:\w+:)?table\b[^>]*?\bid=")(\d+)(")""")
+_TABLE_ID = re.compile(r"""(<(?:\w+:)?table\b[^>]*?\bid=")(-?\d+)(")""")
 
 
 def _unique_table_ids(sheets: list[dict[str, Any]]) -> None:
-    """Number the tables that have the id of another one anew, as importing
-    does: Excel does not open a workbook with two tables of one id."""
+    """Number the tables that have the id of another one, or none there can
+    be, anew, as importing does: Excel does not open a workbook with two tables of one id."""
     seen: set[int] = set()
     everything = [int(m.group(2)) for sheet in sheets for xml in sheet.get("tables", []) if (m := _TABLE_ID.match(xml))]
     for sheet in sheets:
@@ -638,8 +638,8 @@ def _unique_table_ids(sheets: list[dict[str, Any]]) -> None:
             if not found:
                 continue
             number = int(found.group(2))
-            if number in seen:
-                number = max(everything) + 1
+            if number in seen or number < 1:
+                number = max(0, *everything) + 1
                 everything.append(number)
                 sheet["tables"][index] = _TABLE_ID.sub(rf"\g<1>{number}\g<3>", xml, count=1)
             seen.add(number)

@@ -6,6 +6,7 @@ import zipfile
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
+from openpyxl.worksheet.formula import ArrayFormula
 from openpyxl.worksheet.table import Table
 
 from xlsx2txt import diff_models, export_model
@@ -702,3 +703,30 @@ def test_a_book_of_a_beta_of_excel_2007(tmp_path):
     with zipfile.ZipFile(target) as archive:
         assert b"2006/3/" not in archive.read("xl/theme/theme1.xml")
         assert main.encode() in archive.read("xl/workbook.xml")
+
+
+def test_an_array_formula_without_a_range(tmp_path):
+    """ref="" was exported as no text, and came back as none."""
+    source, target = tmp_path / "book.xlsx", tmp_path / "restored.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = ArrayFormula("A1", "=SUM(B1:B3*2)")
+    wb.save(source)
+    _rewrite(source, {"xl/worksheets/sheet1.xml": lambda xml: xml.replace('ref="A1"', 'ref=""')})
+    model = export_model(source)
+    assert model["sheets"][0]["cells"]["A1"]["fRef"] == "A1"
+    import_model(model, target)
+    assert diff_models(model, export_model(target), ignore_cached=True) == []
+
+
+def test_a_table_with_an_id_there_cannot_be(tmp_path):
+    source, target = tmp_path / "book.xlsx", tmp_path / "restored.xlsx"
+    wb = Workbook()
+    wb.active.append(["a", "b"])
+    wb.active.append([1, 2])
+    wb.active.add_table(Table(displayName="T", ref="A1:B2"))
+    wb.save(source)
+    _rewrite(source, {"xl/tables/table1.xml": lambda xml: re.sub(r'\bid="1"( name="T")', r'id="-1"\1', xml, count=1)})
+    model = export_model(source)
+    assert ' id="1"' in model["sheets"][0]["tables"][0].split(">")[0]
+    import_model(model, target)
+    assert diff_models(model, export_model(target), ignore_cached=True) == []

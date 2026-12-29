@@ -309,3 +309,9 @@ def test_extension_relationship_ids_are_not_differences():
     assert out == []
     _diff_extensions("workbook", [ext("rId6")], [ext("rId5", "B")], out)
     assert out == ["workbook extension 'extension GoogleSheetsCustomDataVersion1': changed"]
+
+
+def test_no_metadata_is_not_metadata():
+    """cm="0" was exported and did not come back."""
+    from xlsx2txt.extensions import read_cell_metadata
+    assert read_cell_metadata('<c r="A1" cm="0" vm="0"/><c r="A2" cm="1" vm="0"/>') == {"A2": {"cm": 1}}

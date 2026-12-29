@@ -44,6 +44,9 @@ the reason) and with the examples written another way (`tests/packages.py`). A f
 examples by default; `XLSX2TXT_FUZZ_EXAMPLES=500` draws new ones. CI does so for every
 push (`.github/workflows/fuzz.yml`): a failure it finds is a bug to fix, with a test of
 its own, also when it is older than the change.
+`tests/test_libreoffice.py` compares what LibreOffice, an independent reader, sees in
+the examples and in random workbooks with what it sees in the restored copies
+(`tests/libreoffice.py`); it is skipped without LibreOffice, CI installs it.
 `tests/test_robustness.py` holds what is true of any input: `diff` sees every change
 of a model, damaged exports give errors that say where, a failing import leaves the
 existing file, files of others are never deleted.

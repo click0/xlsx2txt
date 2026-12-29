@@ -167,10 +167,10 @@ _SHOWN_PHONETIC = re.compile(r"\bph=\"(?:1|true)\"")
 
 def read_cell_metadata(sheet_xml: str) -> dict[str, dict[str, int]]:
     """``{cell: {"cm": n, "vm": n, "ph": 1}}`` for cells that refer to
-    metadata or show their phonetic guides."""
+    metadata (counted from 1: 0 is none) or show their phonetic guides."""
     result = {}
     for attrs in _CELL_TAG.findall(sheet_xml):
-        found = {name: int(value) for name, value in _METADATA_ATTR.findall(attrs)}
+        found = {name: int(value) for name, value in _METADATA_ATTR.findall(attrs) if int(value)}
         if _SHOWN_PHONETIC.search(attrs):
             found["ph"] = 1
         ref = _REF.search(attrs)
