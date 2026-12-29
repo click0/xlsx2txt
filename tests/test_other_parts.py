@@ -360,7 +360,14 @@ def test_what_refers_to_nothing_is_an_error(tmp_path):
     error, = errors("08-shapes.xlsx", lambda m: next(
         rel for s in sheet(m, "Notes")["shapes"] for rel in (s.get("rels") or {}).values()
         if rel.get("target", "").startswith("#")).update(target="x"))
-    assert "neither external nor to a place in the workbook" in error
+    assert "its target 'x' is neither external nor a place in the workbook" in error
+    error, = errors("04-images-charts.xlsx", lambda m: next(
+        rel for rel in m["sheets"][0]["charts"][0]["rels"].values() if rel["type"] == "chartUserShapes")["rels"].pop("rId1"))
+    assert re.fullmatch(r"\[Data\] chart 1: shapes_\w+\.xml: its XML refers to rId1, which its rels do not have", error)
+    error, = errors("04-images-charts.xlsx", lambda m: m["sheets"][0]["charts"][0]["frameRels"]["rId1"].pop("external"))
+    assert error.startswith("[Data] chart 1: frame: rId1 of its frameRels: its target ")
+    error, = errors("06-workbook-features.xlsx", lambda m: m["workbook"]["externalLinks"][0].update(type=""))
+    assert error == "external link [1]: it has no type"
 
 
 def test_a_part_outside_the_package_is_refused(tmp_path):

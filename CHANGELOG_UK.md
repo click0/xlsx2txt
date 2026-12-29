@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.21] - 2026-12-29
+
 ### Виправлено
 - **Діаграма з логотипом чи посиланням усередині** (зображення серед фігур,
   намальованих на діаграмі, гіперпосилання, частина ще невідомого типу)
@@ -1079,7 +1081,8 @@
   контрольні суми SHA-256 у `_verify/`.
 - Випуск релізів через веб-інтерфейс GitHub.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.20...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.21...HEAD
+[0.9.21]: https://github.com/click0/xlsx2txt/compare/v0.9.20...v0.9.21
 [0.9.20]: https://github.com/click0/xlsx2txt/compare/v0.9.19...v0.9.20
 [0.9.19]: https://github.com/click0/xlsx2txt/compare/v0.9.18...v0.9.19
 [0.9.18]: https://github.com/click0/xlsx2txt/compare/v0.9.17...v0.9.18

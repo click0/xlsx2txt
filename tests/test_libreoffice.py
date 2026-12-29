@@ -2,12 +2,14 @@
 tests/libreoffice.py). Skipped where it is not installed; the fuzz workflow
 installs it."""
 
+import datetime
 import re
 import zipfile
 from pathlib import Path
 
 import pytest
 from hypothesis import given
+from openpyxl import Workbook
 
 from xlsx2txt import export_model
 from xlsx2txt.importer import import_model
@@ -31,13 +33,18 @@ def _as_excel_reads(source, restored):
     """Take away what LibreOffice reads in another way than Excel. It rounds
     row heights otherwise for files by Excel, and a restored file is not said
     to be one when it has no results of formulas. A cell that names no format
-    has the first one, for LibreOffice that of its row or column."""
+    has the first one, for LibreOffice that of its row or column. Excel counts
+    with 15 digits, and so exactly are dates kept (openpyxl_fixes.py,
+    _exact_from_excel); LibreOffice shows 0:59:59 for a 16th digit less.
+    (test_fuzz.py compares the numbers themselves.)"""
     parts, others = read(source), read(restored)
     others["docProps/app.xml"] = parts["docProps/app.xml"]
     for path, contents in ((source, parts), (restored, others)):
         for part in contents:
             if part.startswith("xl/worksheets/sheet"):
                 contents[part] = re.sub(rb'<c (?![^>]*?\bs=")', b'<c s="0" ', contents[part])
+                contents[part] = re.sub(rb"(?<=<v>)-?\d+\.\d+(?:[eE][+-]?\d+)?(?=</v>)",
+                                        lambda m: b"%.15g" % float(m.group(0)), contents[part])
         with zipfile.ZipFile(path, "w") as archive:
             for part, content in contents.items():
                 archive.writestr(part, content)
@@ -119,6 +126,23 @@ def test_durations_are_numbers():
     assert seconds("PT14H16M33.0019967S") == seconds("PT14H16M33.002S") != seconds("PT14H16M34S")
     assert seconds("2020-01-01T10:20:59.9999999") == seconds("2020-01-01T10:20:60")
     assert seconds("2020-01-01") == "2020-01-01"
+
+
+def test_dates_in_the_precision_of_excel(tmp_path, profile):
+    """The same time to Excel, a second apart to LibreOffice."""
+    source = tmp_path / "original.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = datetime.datetime(1997, 1, 1, 1)
+    wb.save(source)
+    parts = read(source)
+    part = "xl/worksheets/sheet1.xml"
+    parts[part], count = re.subn(rb"<v>35431\.0416\d*</v>", b"<v>35431.04166666666</v>", parts[part])
+    assert count == 1
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    assert export_model(source)["sheets"][0]["cells"]["A1"]["v"] == "1997-01-01T01:00:00"
+    assert _differences(source, profile) == []
 
 
 # Parts of a file other programs than Excel leave out.

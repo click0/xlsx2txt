@@ -6,6 +6,8 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+## [0.9.21] - 2026-12-29
+
 ### Fixed
 - **A chart with a logo or a link in it** (a picture among the shapes drawn
   on the chart, a hyperlink, a part of a type to come) was exported as
@@ -1024,7 +1026,8 @@ First working version.
   checksums in `_verify/`.
 - Releases from the GitHub web interface.
 
-[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.20...HEAD
+[Unreleased]: https://github.com/click0/xlsx2txt/compare/v0.9.21...HEAD
+[0.9.21]: https://github.com/click0/xlsx2txt/compare/v0.9.20...v0.9.21
 [0.9.20]: https://github.com/click0/xlsx2txt/compare/v0.9.19...v0.9.20
 [0.9.19]: https://github.com/click0/xlsx2txt/compare/v0.9.18...v0.9.19
 [0.9.18]: https://github.com/click0/xlsx2txt/compare/v0.9.17...v0.9.18
