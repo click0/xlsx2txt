@@ -42,7 +42,7 @@ Unlike simple text extractors, xlsx2txt preserves everything — formulas, style
 | Phonetic guides (furigana) of Japanese text | ✅ (`phonetic` of the cell: the runs of the reading, their font, type and alignment, and `showPhonetic` of cells, rows and columns that show it; `cat` shows the reading) |
 | Images, with their name and alternative text, hyperlink, cropping, outline; SVG icons | ✅ (stored in `data/media/`; `images` in the sheet file: `anchor`, and `pic`, the picture as Excel stores it, with `rels` for its hyperlink and its other pictures: the SVG of an icon, an HD photo) |
 | Sheet background picture, pictures in the page header/footer | ✅ (`background` and `headerFooterPictures` in the sheet file, pictures in `data/media/`) |
-| Charts, with their name and alternative text, hyperlink, macro | ✅ (chart XML byte for byte + anchor; `frame`, the chart's frame as Excel stores it, when it says more than the default one, with `frameRels` for its hyperlink; chart styles, colors, theme overrides, shapes and embedded data in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
+| Charts, with their name and alternative text, hyperlink, macro | ✅ (chart XML byte for byte + anchor; `frame`, the chart's frame as Excel stores it, when it says more than the default one, with `frameRels` for its hyperlink; chart styles, colors, theme overrides, shapes (with their pictures and links), embedded data and any other part it uses in `data/charts/`; a chart openpyxl cannot read is kept as a shape with its chart) |
 | Chart sheets (with their page setup, printer settings, header/footer and its pictures, protection, zoom, tab color, the chart's size, shapes and pictures over the chart; hidden or not) | ✅ (`chartsheets` in `workbook.json`: the chart, `shapes` and the other elements as `xmlElements`) |
 | Shapes (text boxes, arrows, connectors, groups) | ✅ (drawing XML in the sheet file) |
 | SmartArt diagrams | ✅ (a shape in the sheet file, the diagram's parts in `data/diagrams/`) |
@@ -275,8 +275,8 @@ git config diff.xlsx.textconv "xlsx2txt cat"
   would only add noise to diffs: the Excel build (`fileVersion`), the file's
   local path and revision ids (but those named sheet views refer to).
 - A chart is stored as openpyxl understands it (and `export` warns about it)
-  only when it refers to parts other than its style, colors, theme override,
-  shapes, embedded data and pictures; then features openpyxl does not know are lost.
+  only when a part it names is missing from the file; then features openpyxl
+  does not know are lost.
 - Formulas are not calculated. The last results are written back when the
   export was not edited, else left out; Excel calculates all formulas when
   the restored file is opened, and so does LibreOffice when there are none.
@@ -309,7 +309,9 @@ git config diff.xlsx.textconv "xlsx2txt cat"
 - **every element and attribute of the file format** (`tests/test_fuzz_format.py`, some 3,600 files made
   from the schema) must still be there after a round trip, also what openpyxl has no model for;
 - **the same workbook written another way** (single quotes, prefixes, another order of the relationships,
-  UTF-16, part names in another letter case…) must give the same export.
+  UTF-16, part names in another letter case…) must give the same export;
+- **LibreOffice** (`tests/test_libreoffice.py`, where it is installed) must see the same in a workbook and in its
+  restored copy: the look and content of every cell, rows, columns, rules, names, objects.
 
 They try a few fixed examples by default. With `XLSX2TXT_FUZZ_EXAMPLES=500` they draw new ones, that many per
 test; `XLSX2TXT_FUZZ_FAILURES=DIR` keeps the workbook of a failing one. The `fuzz` workflow does so for every push

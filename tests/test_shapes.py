@@ -432,4 +432,4 @@ def test_chart_openpyxl_cannot_read(tmp_path):
     assert diff_models(model, export_model(restored)) == []
 
     del model["chartParts"][rel["file"]]
-    assert validate_model(model) == [f"[Sheet] shape 1: file not found: charts/{rel['file']}"]
+    assert validate_model(model) == [f"[Sheet] shape 1: file not found: data/charts/{rel['file']}"]

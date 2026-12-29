@@ -481,7 +481,59 @@ _CHART_PART_PREFIX = {"chartStyle": "style", "chartColorStyle": "colors", "chart
 
 def chart_part_name(kind: str, content: bytes, extension: str) -> str:
     """Content-addressed file name of a part a chart uses."""
-    return f"{_CHART_PART_PREFIX[kind]}_{hashlib.sha256(content).hexdigest()[:16]}.{extension.lower()}"
+    return f"{_CHART_PART_PREFIX.get(kind, 'part')}_{hashlib.sha256(content).hexdigest()[:16]}.{extension.lower()}"
+
+
+class _NotKept(ValueError):
+    """Why a chart cannot be kept as it is stored."""
+
+
+def _chart_rels(archive: zipfile.ZipFile, names: set[str], part: str, xml: str, parts: dict[str, bytes],
+                media: dict[str, bytes], kept: set[str], seen: frozenset = frozenset()) -> dict[str, dict]:
+    """What a chart, or a part it uses, refers to: ``{id: {"type", "file"}}``
+    (with the ``rels`` of that part; with ``part`` and ``contentType`` when it
+    is of another type than those of CHART_RELS), or ``{"type", "target",
+    "external": True}``."""
+    from xlsx2txt.package import _content_types  # (imports this module)
+    from xlsx2txt.shapes import _short_type
+
+    result: dict[str, dict] = {}
+    rels_path = get_rels_path(part)
+    kinds = {value: key for key, value in CHART_RELS.items()}
+    for rel in get_dependents(archive, rels_path) if rels_path in names else []:
+        if rel.Id is None:
+            raise _NotKept("a relationship has no id")
+        kind = kinds.get(rel.Type) or _short_type(rel.Type or "")
+        if rel.TargetMode == "External":
+            result[rel.Id] = {"type": kind, "target": rel.Target, "external": True}
+            continue
+        if rel.target not in names or rel.target in seen:
+            if f'"{rel.Id}"' in xml:
+                raise _NotKept(f"it refers to {kind.rsplit('/', 1)[-1]} {rel.Target}, which is not there")
+            continue  # nothing needs it
+        content = archive.read(rel.target)
+        kept.add(rel.target)
+        extension = posixpath.splitext(rel.target)[1].lstrip(".") or "xml"
+        if kind == "image":
+            name = media_name(content, extension)
+            media[name] = content
+            result[rel.Id] = {"type": kind, "file": name}
+            continue
+        name = chart_part_name(kind, content, extension)
+        parts[name] = content
+        entry: dict[str, Any] = {"type": kind, "file": name}
+        if kind not in CHART_RELS:
+            entry["part"] = rel.target
+            types = _content_types(archive)
+            content_type = types.get(rel.target) or types.get(f"*.{extension.lower()}")
+            if content_type:
+                entry["contentType"] = content_type
+        nested = _chart_rels(archive, names, rel.target, content.decode("utf-8", errors="replace"), parts, media, kept,
+                             seen | {part, rel.target})
+        if nested:
+            entry["rels"] = nested
+        result[rel.Id] = entry
+    return result
 
 
 def _sheet_charts(archive: zipfile.ZipFile):
@@ -529,35 +581,22 @@ def chart_readable(content: bytes) -> bool:
     return True
 
 
-def chart_source(archive: zipfile.ZipFile, names: set[str], part: str,
-                  parts: dict[str, bytes], media: dict[str, bytes]) -> tuple[dict | None, str | None]:
+def chart_source(archive: zipfile.ZipFile, names: set[str], part: str, parts: dict[str, bytes],
+                 media: dict[str, bytes], kept: set[str] | None = None) -> tuple[dict | None, str | None]:
     """The chart XML as stored and the parts it uses: ``({"xml", "rels"},
-    None)``, or ``(None, reason)`` when it cannot be kept as it is."""
+    None)``, or ``(None, reason)`` when it cannot be kept as it is.
+    ``kept``: receives the names of those parts in the file."""
     try:
         xml = archive.read(part).decode("utf-8")
     except UnicodeDecodeError:
         return None, "its XML is not UTF-8"
-    rels: dict[str, dict] = {}
-    rels_path = get_rels_path(part)
-    kinds = {value: key for key, value in CHART_RELS.items()}
-    for rel in get_dependents(archive, rels_path) if rels_path in names else []:
-        kind = kinds.get(rel.Type)
-        if rel.Id is None:
-            return None, "a relationship has no id"
-        if kind is None or rel.TargetMode == "External" or rel.target not in names:
-            return None, f"it refers to {(rel.Type or '').rsplit('/', 1)[-1]} {rel.Target}"
-        if kind == "chartUserShapes" and get_rels_path(rel.target) in names \
-                and len(get_dependents(archive, get_rels_path(rel.target))):
-            return None, "its shapes refer to other parts"
-        content = archive.read(rel.target)
-        extension = posixpath.splitext(rel.target)[1].lstrip(".") or "xml"
-        if kind == "image":
-            name = media_name(content, extension)
-            media[name] = content
-        else:
-            name = chart_part_name(kind, content, extension)
-            parts[name] = content
-        rels[rel.Id] = {"type": kind, "file": name}
+    try:
+        found: set[str] = set()
+        rels = _chart_rels(archive, names, part, xml, parts, media, found, frozenset({part}))
+    except _NotKept as reason:
+        return None, str(reason)
+    if kept is not None:
+        kept |= found
     return {"xml": xml, "rels": rels}, None
 
 
@@ -582,15 +621,11 @@ def extract_charts(path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, byt
         names = set(archive.namelist())
         for sheet_name, part, space, anchor, frame, rels in _sheet_charts(archive):
             charts = result.setdefault(sheet_name, [])
-            source, reason = chart_source(archive, names, part, parts, media)
+            source, reason = chart_source(archive, names, part, parts, media, kept)
             if source is None:
                 warnings.append(f"Sheet '{sheet_name}': chart {len(charts) + 1} is exported as openpyxl reads it "
                                 f"({reason}); features openpyxl does not know are lost")
                 source = {"style": space.style, "roundedCorners": space.roundedCorners}
-            else:
-                rels_path = get_rels_path(part)
-                if rels_path in names:
-                    kept.update(rel.target for rel in get_dependents(archive, rels_path))
             # As stored: openpyxl gives the chart of a chart sheet an empty anchor.
             source["anchor"] = anchor
             charts.append(source)

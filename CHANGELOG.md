@@ -6,6 +6,18 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
 
 ## [Unreleased]
 
+### Fixed
+- **A chart with a logo or a link in it** (a picture among the shapes drawn
+  on the chart, a hyperlink, a part of a type to come) was exported as
+  openpyxl reads it, with a warning, and lost what openpyxl does not know. It
+  is kept as Excel stores it, with everything it refers to.
+- **Excel 4.0 macro sheets** lost what they have besides cells, most of it
+  without a warning: buttons and other controls, embedded objects, sparklines
+  and extended rules, threaded comments, dynamic arrays, pictures in cells and
+  in the header, the background, custom views, protected ranges. They are read
+  like worksheets now.
+- Shapes and printer settings of dialog sheets are kept.
+
 ## [0.9.20] - 2026-12-28
 
 ### Fixed

@@ -36,7 +36,6 @@ from xlsx2txt.shapes import (
     WEBEXTENSION_URI,
     EMPTY_DRAWING,
     add_to_drawing,
-    classify,
     drawing_children,
     full_type,
     rewrite_rel_ids,
@@ -55,6 +54,9 @@ _LEGACY_HF = re.compile(r"<(?:\w+:)?legacyDrawingHF\b[^>]*?\br:id=\"([^\"]+)\"")
 # Pictures in VML: <v:imagedata o:relid="rId1"/> (or r:id).
 _VML_REL = re.compile(r"\b(o:relid|r:id)=\"([^\"]*)\"")
 _PICTURE = re.compile(r"<(?:\w+:)?picture\b[^>]*?\br:id=\"([^\"]+)\"")
+
+# Folders of the sheets with cells.
+CELL_SHEETS = ("xl/worksheets/", "xl/macrosheets/")
 
 
 def _sheet_paths(archive: zipfile.ZipFile) -> dict[str, str]:
@@ -130,7 +132,7 @@ def _form_controls(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
     """The form controls of a worksheet (see :mod:`xlsx2txt.controls`) and the
     parts they keep, or ``(None, set())``."""
     rels_path = get_rels_path(sheet_path)
-    if not sheet_path.startswith("xl/worksheets/") or rels_path not in names or not controls.find(sheet_xml):
+    if not sheet_path.startswith(CELL_SHEETS) or rels_path not in names or not controls.find(sheet_xml):
         return None, set()
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
     vml, vml_rels = _legacy_vml(archive, names, sheet_xml, rels)
@@ -210,7 +212,7 @@ def _loose_vml(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
     ``({"vml": [shape types and shapes], "vmlRels": {id: picture}}, media,
     parts)``, or ``(None, {}, set())``."""
     rels_path = get_rels_path(sheet_path)
-    if not sheet_path.startswith("xl/worksheets/") or rels_path not in names:
+    if not sheet_path.startswith(CELL_SHEETS) or rels_path not in names:
         return None, {}, set()
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
     vml, vml_rels = _legacy_vml(archive, names, sheet_xml, rels)
@@ -249,7 +251,7 @@ def _ole_objects(archive: zipfile.ZipFile, names: set[str], sheet_path: str,
     ``(oleObjects, embeddings, media, parts kept)``, or ``(None, {}, {},
     set())``."""
     rels_path = get_rels_path(sheet_path)
-    if not sheet_path.startswith("xl/worksheets/") or rels_path not in names \
+    if not sheet_path.startswith(CELL_SHEETS) or rels_path not in names \
             or not controls.find(sheet_xml, "oleObjects"):
         return None, {}, {}, set()
     rels = {rel.Id: rel for rel in get_dependents(archive, rels_path)}
@@ -399,14 +401,14 @@ def printer_settings_name(content: bytes) -> str:
 
 
 def extract_printer_settings(path) -> dict[str, bytes]:
-    """Return ``{sheet name: printer settings bytes}`` for worksheets and chart
-    sheets that have them."""
+    """Return ``{sheet name: printer settings bytes}`` for the sheets that have
+    them."""
     result: dict[str, bytes] = {}
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         for sheet_name, sheet_path in _sheet_paths(archive).items():
             rels_path = get_rels_path(sheet_path)
-            if rels_path not in names or not sheet_path.startswith(("xl/worksheets/", "xl/chartsheets/")):
+            if rels_path not in names:
                 continue
             sheet_xml = archive.read(sheet_path).decode("utf-8", errors="replace") if sheet_path in names else ""
             setup = next((c for c in split_children(sheet_xml)[1] if local_name(c) == "pageSetup"), "")
@@ -734,12 +736,18 @@ def _write_chart_frame(parts, drawing: str, chart: dict, rel_id: str, media: dic
 def _write_chart_rels(parts, part: str, rels: dict[str, dict], chart_parts: dict[str, bytes],
                       media: dict[str, bytes], sheet_name: str) -> None:
     """Write the parts a chart uses (style, colors, shapes, embedded data,
-    pictures) and its relationships."""
+    pictures...), those that they use, and its relationships."""
     if not rels:
         return
     entries = []
     for rel_id, rel in sorted(rels.items()):
-        kind, name = rel["type"], rel["file"]
+        kind = rel["type"]
+        rel_type = CHART_RELS.get(kind) or full_type(kind)
+        if rel.get("external"):
+            entries.append(f'<Relationship Id="{escape_attribute(rel_id)}" Type="{escape_attribute(rel_type)}" '
+                           f'Target="{escape_attribute(rel["target"])}" TargetMode="External"/>')
+            continue
+        name = rel["file"]
         store = media if kind == "image" else chart_parts
         if name not in store:
             folder = "media" if kind == "image" else "charts"
@@ -749,15 +757,20 @@ def _write_chart_rels(parts, part: str, rels: dict[str, dict], chart_parts: dict
             target_part = _free_part(parts, "xl/media/image{}." + extension)
         elif kind == "package":
             target_part = _free_part(parts, "xl/embeddings/Microsoft_Excel_Worksheet{}." + extension)
-        else:
+        elif kind in _CHART_PART_NAMES:
             target_part = _free_part(parts, _CHART_PART_NAMES[kind])
+        else:
+            wanted = rel.get("part") or f"xl/charts/part1.{extension}"
+            target_part = wanted if wanted not in parts else _free_part(parts, _PART_STEM.sub(r"{}\1", wanted))
         parts[target_part] = store[name]
-        if kind in _CHART_PART_TYPES:
-            _add_override(parts, target_part, _CHART_PART_TYPES[kind])
+        content_type = _CHART_PART_TYPES.get(kind) or rel.get("contentType")
+        if content_type:
+            _add_override(parts, target_part, content_type)
         else:
             _ensure_default(parts, extension)
+        _write_chart_rels(parts, target_part, rel.get("rels") or {}, chart_parts, media, sheet_name)
         target = posixpath.relpath(target_part, posixpath.dirname(part))
-        entries.append(f'<Relationship Id="{escape_attribute(rel_id)}" Type="{CHART_RELS[kind]}" '
+        entries.append(f'<Relationship Id="{escape_attribute(rel_id)}" Type="{escape_attribute(rel_type)}" '
                        f'Target="{escape_attribute(target)}"/>')
     parts[get_rels_path(part)] = _RELATIONSHIPS_EMPTY.replace(
         "</Relationships>", "".join(entries) + "</Relationships>").encode("utf-8")
@@ -1333,10 +1346,6 @@ def chart_name(content: bytes) -> str:
     return f"chart_{hashlib.sha256(content).hexdigest()[:16]}.xml"
 
 
-# Folders of the sheets whose shapes are exported.
-_WITH_SHAPES = ("xl/worksheets/", "xl/chartsheets/", "xl/macrosheets/")
-
-
 def _drawing_shapes(archive: zipfile.ZipFile, names: set[str], drawing: str, control_ids: set[str] = frozenset(),
                     diagrams: dict[str, bytes] | None = None, chart_parts: dict[str, bytes] | None = None,
                     chart_media: dict[str, bytes] | None = None, keep_pictures: bool = False):
@@ -1378,8 +1387,6 @@ def extract_shapes(path) -> tuple[dict[str, list[dict]], dict[str, bytes], dict[
         names = set(archive.namelist())
         sheet_paths = _sheet_paths(archive)
         for sheet_name, drawings in _sheet_drawings(archive, names).items():
-            if not sheet_paths[sheet_name].startswith(_WITH_SHAPES):
-                continue
             sheet_xml = archive.read(sheet_paths[sheet_name]).decode("utf-8", errors="replace")
             control_ids = _control_ids(_form_controls(archive, names, sheet_paths[sheet_name], sheet_xml)[0],
                                        _ole_objects(archive, names, sheet_paths[sheet_name], sheet_xml)[0])
@@ -1417,7 +1424,7 @@ def extract_sheet_extras(path, store: dict[str, bytes] | None = None) -> tuple[d
                     "headerFooterPictures": _header_footer_pictures(archive, names, sheet_path, sheet_xml),
                 }
                 continue
-            if sheet_path not in names or not sheet_path.startswith(("xl/worksheets/", "xl/dialogsheets/")):
+            if sheet_path not in names or not sheet_path.startswith((*CELL_SHEETS, "xl/dialogsheets/")):
                 continue
             sheet_xml = archive.read(sheet_path).decode("utf-8")
             keep = _extension_keeper(archive, names, sheet_path, store, set())
@@ -2027,7 +2034,7 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
         for sheet_name, sheet_path in _sheet_paths(archive).items():
             if sheet_path in names:
                 xml = archive.read(sheet_path).decode("utf-8", errors="replace")
-                if sheet_path.startswith("xl/worksheets/"):
+                if sheet_path.startswith(CELL_SHEETS):
                     keep = _extension_keeper(archive, set(names), sheet_path, {}, linked)
                     extensions.read_sheet(xml, keep)
                     _linked_elements(xml, keep)
@@ -2077,7 +2084,7 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             if sheet_path not in names:
                 continue
             xml = archive.read(sheet_path).decode("utf-8", errors="replace")
-            is_worksheet = sheet_path.startswith("xl/worksheets/")
+            is_worksheet = sheet_path.startswith(CELL_SHEETS)
             keep = _extension_keeper(archive, set(names), sheet_path, {}, set()) if is_worksheet else None
             for description in sorted(set(extensions.read_sheet(xml, keep)[2])):
                 warnings.append(f"Sheet '{sheet_name}': {description} are not exported")
@@ -2101,24 +2108,17 @@ def unsupported_warnings(path, keep_vba: bool = False, kept_parts: set[str] = fr
             smart_art = add_ins = False
             for drawing_path in drawings.get(sheet_name, []):
                 drawing = archive.read(drawing_path).decode("utf-8", errors="replace")
-                if sheet_path.startswith(_WITH_SHAPES):
-                    control_ids = _control_ids(*sheet_controls.get(sheet_name, ()))
-                    found, lost, _ = _drawing_shapes(archive, set(names), drawing_path, control_ids, {},
-                                                     keep_pictures=is_chartsheet)
-                    shapes += lost
-                    kept = sum(1 for shape in found if _SMART_ART.search(shape["xml"]))
-                    smart_art = smart_art or kept < len(_SMART_ART.findall(drawing))
-                    kept = sum(1 for shape in found if _ADD_IN.search(shape["xml"]))
-                    add_ins = add_ins or kept < len(_ADD_IN.findall(drawing))
-                else:
-                    shapes += sum(1 for child in drawing_children(drawing)[1] if classify(child) != "diagram"
-                                  and classify(child))
-                    smart_art = smart_art or bool(_SMART_ART.search(drawing))
-                    add_ins = add_ins or bool(_ADD_IN.search(drawing))
+                control_ids = _control_ids(*sheet_controls.get(sheet_name, ()))
+                found, lost, _ = _drawing_shapes(archive, set(names), drawing_path, control_ids, {},
+                                                 keep_pictures=is_chartsheet)
+                shapes += lost
+                kept = sum(1 for shape in found if _SMART_ART.search(shape["xml"]))
+                smart_art = smart_art or kept < len(_SMART_ART.findall(drawing))
+                kept = sum(1 for shape in found if _ADD_IN.search(shape["xml"]))
+                add_ins = add_ins or kept < len(_ADD_IN.findall(drawing))
             if shapes:
-                what = "form control(s) or shape(s) with unsupported links" if sheet_path.startswith(_WITH_SHAPES) \
-                    else "shape(s)"
-                warnings.append(f"Sheet '{sheet_name}': {shapes} {what} are not exported")
+                warnings.append(f"Sheet '{sheet_name}': {shapes} form control(s) or shape(s) with unsupported links "
+                                "are not exported")
             if smart_art:
                 warnings.append(f"Sheet '{sheet_name}': SmartArt diagrams are not exported")
             if add_ins:
@@ -2409,7 +2409,8 @@ def read_filter_ids(path) -> dict[str, dict[str, Any]]:
             rels = _rels_of(archive, names, get_rels_path(sheet_path), sheet_path)
             if sheet_path not in names or not any(rel["type"].endswith("/namedSheetView") for rel in rels):
                 continue
-            ids: dict[str, Any] = _uids(archive.read(sheet_path).decode("utf-8", errors="replace"), "worksheet")
+            ids: dict[str, Any] = _uids(archive.read(sheet_path).decode("utf-8", errors="replace"),
+                                         "(?:worksheet|macrosheet)")
             tables = {}
             for rel in rels:
                 if rel["type"].endswith("/table") and rel.get("part") in names:

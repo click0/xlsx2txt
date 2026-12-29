@@ -233,13 +233,78 @@ def test_chart_kept_byte_for_byte(tmp_path):
     assert len(validate_model(restored_model)) == 3
 
 
-def test_chart_with_unknown_part_falls_back(tmp_path):
+def test_a_chart_with_a_logo_and_links(tmp_path):
+    """A picture among the shapes drawn on a chart, a link in its title and
+    parts of types to come: the whole chart was exported as openpyxl reads it."""
+    from xlsx2txt.drawings import CHART_RELS
+
+    from .packages import faults, links, read
+
+    source, target = tmp_path / "chart.xlsx", tmp_path / "restored.xlsx"
+    new, image = "http://example.com/unknown", CHART_RELS["image"]
+    link = image.replace("image", "hyperlink")
+    shapes = (b'<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.'
+              b'openxmlformats.org/officeDocument/2006/relationships"><logo r:embed="rId1" r:link="rId2"/></c:userShapes>')
+    _chart_file(source, [
+        ("rId1", CHART_RELS["chartUserShapes"], "../drawings/drawing7.xml", shapes),
+        ("rId2", link, "https://example.com/", None),
+        ("rId3", new, "../new/thing3.xml", b"<thing/>"),
+        ("rId4", new, "../new/gone.xml", b""),  # not there, and nothing names it
+    ])
+    parts = read(source)
+    del parts["xl/new/gone.xml"]
+    rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{}</Relationships>'
+    parts["xl/drawings/_rels/drawing7.xml.rels"] = rels.format(
+        f'<Relationship Id="rId1" Type="{image}" Target="../media/image1.png"/>'
+        f'<Relationship Id="rId2" Type="{link}" Target="mailto:a@example.com" TargetMode="External"/>').encode()
+    parts["xl/media/image1.png"] = _png("red")
+    parts["xl/new/_rels/thing3.xml.rels"] = rels.format(
+        f'<Relationship Id="rId1" Type="{new}" Target="data.bin"/>').encode()
+    parts["xl/new/data.bin"] = b"\0\1"
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(b"</Types>", (
+        b'<Default Extension="bin" ContentType="application/x-data"/><Override PartName="/xl/new/thing3.xml" '
+        b'ContentType="application/x-thing+xml"/></Types>'))
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == [] and validate_model(model) == []
+    chart, = model["sheets"][0]["charts"]
+    assert "<keep/>" in chart["xml"] and set(chart["rels"]) == {"rId1", "rId2", "rId3"}
+    import_model(model, target)
+    restored = read(target)
+    assert faults(restored) == set()
+    assert restored["xl/charts/chart1.xml"] == parts["xl/charts/chart1.xml"]
+    assert restored["xl/new/thing3.xml"] == b"<thing/>" and restored["xl/new/data.bin"] == b"\0\1"
+    assert b"application/x-thing+xml" in restored["[Content_Types].xml"]
+    all_rels = b"".join(content for name, content in restored.items() if name.endswith(".rels")).decode()
+    assert "mailto:a@example.com" in all_rels and "https://example.com/" in all_rels
+    assert [content for name, content in restored.items() if name.startswith("xl/media/")] == [_png("red")]
+    again = export_model(target)
+    assert diff_models(model, again) == []
+    again["sheets"][0]["charts"][0]["rels"]["rId1"]["rels"]["rId2"]["target"] = "mailto:b@example.com"
+    assert len(diff_models(model, again)) == 1
+    model["media"].clear()
+    assert len(validate_model(model)) == 1
+
+
+def test_a_chart_whose_part_is_missing_falls_back(tmp_path):
+    from xlsx2txt.drawings import CHART_RELS
+    from .packages import read
+
     source = tmp_path / "chart.xlsx"
-    _chart_file(source, [("rId1", "http://example.com/unknown", "http://example.com/x", None)])
+    _chart_file(source, [("rId1", CHART_RELS["package"], "../embeddings/gone.xlsx", b"")])
+    parts = read(source)
+    del parts["xl/embeddings/gone.xlsx"]
+    parts["xl/charts/chart1.xml"] = parts["xl/charts/chart1.xml"].replace(b"<keep/>", b'<keep id="rId1"/>')
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
     model = export_model(source)
     chart = model["sheets"][0]["charts"][0]
-    assert "rels" not in chart and "<keep/>" not in chart["xml"]
-    assert any("chart 1 is exported as openpyxl reads it" in w for w in model["manifest"]["warnings"])
+    assert "rels" not in chart and "<keep" not in chart["xml"]
+    assert any("chart 1 is exported as openpyxl reads it" in w and "not there" in w for w in model["manifest"]["warnings"])
 
 
 EXAMPLE_04 = Path(__file__).resolve().parent.parent / "examples" / "04-images-charts.xlsx"

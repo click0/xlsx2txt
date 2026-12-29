@@ -48,6 +48,12 @@ jobs:
           - name: other spellings
             tests: tests/test_fuzz_format.py::test_the_same_workbook_written_another_way
             examples: 1500
+          # LibreOffice sees the same in a workbook and its restored copy
+          # (one example in 12 of them: it takes a second for each).
+          - name: LibreOffice
+            tests: tests/test_libreoffice.py
+            examples: 1000
+            libreoffice: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,6 +61,9 @@ jobs:
           python-version: "3.13"
       - name: Install
         run: pip install -e ".[dev]"
+      - name: Install LibreOffice
+        if: matrix.libreoffice
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libreoffice-calc
       - name: Fuzz
         env:
           EXAMPLES: ${{ matrix.examples }}

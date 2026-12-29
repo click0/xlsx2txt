@@ -17,6 +17,7 @@ pictures they use under ``rels`` of their own).
 
 import hashlib
 import html
+import json
 import posixpath
 import re
 from typing import Any, Callable
@@ -376,6 +377,15 @@ def _shape_ids(fragments: list[str]) -> list[str]:
     return ids
 
 
+def without_part_names(rels: Any) -> Any:
+    """Relationships of a chart without the names of the parts in the file,
+    which can change on import."""
+    if isinstance(rels, dict):
+        return {key: without_part_names(value) for key, value in rels.items()
+                if key != "part" or not isinstance(value, str)}
+    return rels
+
+
 def normalized(shapes: list[dict[str, Any]]) -> list[str]:
     """Shape XML with ids numbered in order and relationships resolved, for
     comparison: ids and relationship ids change on import.
@@ -389,6 +399,8 @@ def normalized(shapes: list[dict[str, Any]]) -> list[str]:
             value = match.group(2)
             if rel:
                 value = f"{rel.get('file') or rel.get('target')}|{rel.get('type')}|{bool(rel.get('external'))}"
+                if rel.get("type") == "chart" and rel.get("rels"):
+                    value += "|" + json.dumps(without_part_names(rel["rels"]), sort_keys=True)
             return f'r:{match.group(1)}="{escape_attribute(value)}"'
         fragment = _REL_ATTR.sub(resolve, shape.get("xml", ""))
         # Namespace declarations on the anchor depend on the drawing it came from.

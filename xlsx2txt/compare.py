@@ -7,7 +7,7 @@ from typing import Any
 
 from xlsx2txt import controls
 from xlsx2txt.exporter import record_type
-from xlsx2txt.shapes import DIAGRAM_KINDS
+from xlsx2txt.shapes import DIAGRAM_KINDS, without_part_names
 from xlsx2txt.shapes import normalized as normalized_shapes
 from xlsx2txt.package import ribbon_relationships
 from xlsx2txt.xmlfrag import local_name
@@ -260,6 +260,10 @@ def _pivots_with_dxfs(model: dict[str, Any]) -> dict[str, str]:
             for name, xml in (model.get("pivots") or {}).items()}
 
 
+def _without_part_names(charts: list[dict]) -> list[dict]:
+    return [{**chart, "rels": without_part_names(chart["rels"])} if chart.get("rels") else chart for chart in charts]
+
+
 def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
     """Tables and the auto filter with their differential formats written in
     place of the ids, which change on import (equal formats are merged and
@@ -269,6 +273,8 @@ def _with_dxfs(sheet: dict[str, Any]) -> dict[str, Any]:
     result = {k: v for k, v in sheet.items() if k != "dxfs"}
     if "linkedElements" in result:
         result["linkedElements"] = _normalized_links(result["linkedElements"])
+    if "charts" in result:
+        result["charts"] = _without_part_names(result["charts"])
     if "tables" in result:
         result["tables"] = [_DXF_REF.sub(content, xml) for xml in result["tables"]]
     if isinstance(result.get("autoFilter"), dict):
@@ -330,7 +336,9 @@ def _without_shapes(workbook: dict[str, Any]) -> dict[str, list]:
     """Take the shapes of the chart sheets out of (a copy of) workbook.json."""
     chartsheets = workbook.get("chartsheets", [])
     if chartsheets:
-        workbook["chartsheets"] = [{k: v for k, v in sheet.items() if k != "shapes"} for sheet in chartsheets]
+        workbook["chartsheets"] = [
+            {k: _without_part_names(v) if k == "charts" else v for k, v in sheet.items() if k != "shapes"}
+            for sheet in chartsheets]
     return {sheet.get("name"): sheet.get("shapes", []) for sheet in chartsheets}
 
 
@@ -419,6 +427,19 @@ def diff_models(a: dict[str, Any], b: dict[str, Any], ignore_cached: bool = Fals
             out.append(f"vba/{name}: {state}")
 
     return out
+
+
+def _missing_files(rels: dict[str, dict], media: dict, chart_parts: dict) -> list[str]:
+    """The files a chart, or a part of it, refers to that are not there."""
+    result = []
+    for rel in rels.values():
+        if rel.get("external"):
+            continue
+        folder, store = ("media", media) if rel.get("type") == "image" else ("charts", chart_parts)
+        if rel.get("file") not in store:
+            result.append(f"data/{folder}/{rel.get('file')}")
+        result.extend(_missing_files(rel.get("rels") or {}, media, chart_parts))
+    return result
 
 
 def validate_model(model: dict[str, Any]) -> list[str]:
@@ -523,12 +544,8 @@ def validate_model(model: dict[str, Any]) -> list[str]:
                             errors.append(f"[{sheet.get('name')}] shape {number}: file not found: "
                                           f"data/media/{picture}")
                 elif rel.get("type") == "chart":  # a chart openpyxl cannot read
-                    chart_parts = model.get("chartParts") or {}
-                    for kind, name in [("chart", rel.get("file"))] + [
-                            (r.get("type"), r.get("file")) for r in (rel.get("rels") or {}).values()]:
-                        folder, store = ("media", media) if kind == "image" else ("charts", chart_parts)
-                        if name not in store:
-                            errors.append(f"[{sheet.get('name')}] shape {number}: file not found: {folder}/{name}")
+                    errors.extend(f"[{sheet.get('name')}] shape {number}: file not found: {name}"
+                                  for name in _missing_files({"": rel}, media, chart_parts))
                 elif "target" not in rel and rel.get("file") not in media:  # links have a target
                     errors.append(f"[{sheet.get('name')}] shape {number}: file not found: data/media/{rel.get('file')}")
         if sheet.get("background") and sheet["background"] not in media:
@@ -566,10 +583,8 @@ def validate_model(model: dict[str, Any]) -> list[str]:
             if rel.get("file") not in media:
                 errors.append(f"[{sheet.get('name')}] header/footer picture not found: data/media/{rel.get('file')}")
         for number, chart in enumerate(sheet.get("charts", []), start=1):
-            for rel in (chart.get("rels") or {}).values():
-                folder, store = ("media", media) if rel.get("type") == "image" else ("charts", chart_parts)
-                if rel.get("file") not in store:
-                    errors.append(f"[{sheet.get('name')}] chart {number}: file not found: data/{folder}/{rel.get('file')}")
+            errors.extend(f"[{sheet.get('name')}] chart {number}: file not found: {name}"
+                          for name in _missing_files(chart.get("rels") or {}, media, chart_parts))
             for rel in (chart.get("frameRels") or {}).values():
                 if "file" in rel and rel["file"] not in media:
                     errors.append(f"[{sheet.get('name')}] chart {number}: file not found: data/media/{rel['file']}")
