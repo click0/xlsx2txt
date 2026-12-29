@@ -22,6 +22,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from xlsx2txt import diff_models, export_model, export_xlsx, import_dir, load_model
 from xlsx2txt.cli import main
+from xlsx2txt.compare import validate_model
 from xlsx2txt.converter import roundtrip_diff, verify_dir
 from xlsx2txt.importer import import_model
 from xlsx2txt.storage import FormatError, sheet_file_names
@@ -242,6 +243,47 @@ def test_damaged_exports_give_errors(tmp_path, start):
             assert faults(read(output)) == set(), what
             export_model(output)
         shutil.rmtree(directory)
+
+
+_LINKS = {"rels", "frameRels", "vmlRels", "parts", "props", "externalLinks", "headerFooterPictures", "linkedElements"}
+
+
+def _link_places(node, path=()):
+    """Where a model says what refers to what, but for the names of parts."""
+    for key in list(node) if isinstance(node, dict) else range(len(node)):
+        if key in ("cells", "styles", "manifest"):
+            continue
+        here = path + (key,)
+        if _LINKS & set(here):
+            yield here
+        if isinstance(node[key], (dict, list)):
+            yield from _link_places(node[key], here)
+
+
+@pytest.mark.parametrize("example", sorted(p.name for p in EXAMPLES_DIR.glob("*.xls?")))
+def test_no_link_may_be_lost_in_silence(tmp_path, example):
+    """Every one of them, removed or emptied: the import says so, or writes a
+    file that refers to nothing that is not there."""
+    base = export_model(EXAMPLES_DIR / example)
+    for path in _link_places({"workbook": base["workbook"], "sheets": base["sheets"]}):
+        for value in (None, ""):
+            model = copy.deepcopy({key: base[key] for key in ("workbook", "sheets")})
+            node = model
+            for key in path[:-1]:
+                node = node[key]
+            if value is None:
+                del node[path[-1]]
+            else:
+                node[path[-1]] = value
+            model = {**base, **model}
+            target = tmp_path / f"book{Path(example).suffix}"
+            try:
+                if validate_model(model):
+                    continue
+                import_model(model, target)
+            except (ValueError, TypeError, AttributeError, KeyError):
+                continue  # not for a value of another kind: reading the export refuses it
+            assert faults(read(target)) == set(), (path, value)
 
 
 def test_a_broken_file_of_a_part_is_named(tmp_path):
