@@ -65,22 +65,38 @@ def convert(files: list[Path], folder: Path, profile: Path, timeout: float = 60)
     return result
 
 
+# A file is read by several threads, and which one is done first shows: of the
+# same file twice in one run, one in ten had another height of a row with line
+# breaks, or lost the formats of a text (LibreOffice 26.2).
+ATTEMPTS = 5
+
+
 def differences(original: Path, restored: Path, folder: Path, profile: Path) -> list[str]:
     """What LibreOffice sees in one of two workbooks (of different names)
-    only. Raises :class:`Unreadable` when it cannot read the original."""
-    try:
-        converted = convert([original, restored], folder, profile)
-    except Unreadable:
-        convert([original], folder, profile)
-        return [f"LibreOffice does not read {restored.name}"]
-    a, b = map(seen, converted)
-    result = []
+    only, every time it reads them: what is lost is missing each time.
+    Raises :class:`Unreadable` when it cannot read the original."""
+    found: dict[tuple, str] = {}
+    for attempt in range(ATTEMPTS):
+        try:
+            converted = convert([original, restored], folder, profile)
+        except Unreadable:
+            convert([original], folder, profile)
+            return [f"LibreOffice does not read {restored.name}"]
+        now = _compared(original, restored, *map(seen, converted))
+        found = {key: line for key, line in now.items() if attempt == 0 or key in found}
+        if not found:
+            break
+    return list(found.values())
+
+
+def _compared(original: Path, restored: Path, a: dict[tuple, str], b: dict[tuple, str]) -> dict[tuple, str]:
+    result = {}
     for key in [*a, *(key for key in b if key not in a)]:
         x, y = (facts.get(key, "nothing").replace(name, "NAME") for facts, name in ((a, original.name), (b, restored.name)))
         if x != y:
             at = next((i for i, (c, d) in enumerate(zip(x, y)) if c != d), min(len(x), len(y)))
             at = max(at - 40, 0)
-            result.append(f"{' '.join(map(str, key))}: {x[at:at + 160]!r} -> {y[at:at + 160]!r}")
+            result[key] = f"{' '.join(map(str, key))}: {x[at:at + 160]!r} -> {y[at:at + 160]!r}"
     return result
 
 
@@ -120,6 +136,10 @@ class _Document:
         attributes = []
         for name, value in sorted(_attributes(element).items()):
             if name in NUMBERS or (name, value) in DEFAULTS or IGNORED.fullmatch(name):
+                continue
+            if name == "y" and tag == "annotation":  # goes with the heights of the rows above, see ATTEMPTS
+                continue
+            if name == "name" and tag.endswith("-style"):  # (N152, in the styles of a chart)
                 continue
             if name == "apply-style-name":
                 value = str(self.look("table-cell", value))
@@ -228,6 +248,15 @@ def _sheet(document: _Document, table, result: dict[tuple, str]) -> None:
                 result[sheet, _local(box.tag), _attributes(item).get("name") or number] = document.text(item)
 
 
+_DURATION = re.compile(r"(?:PT(-?\d+)H0?(-?\d+)M|(?<=:))(\d+(?:\.\d+)?)S?$")
+
+
+def _seconds(match: re.Match) -> str:
+    """LibreOffice writes PT1H00M00S also as PT1H0-1M60.0000001S."""
+    hours, minutes, seconds = match.groups()
+    return f"{int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds):.3f}"
+
+
 def _cells(document: _Document, row, formats: list[str]) -> dict[tuple, str]:
     result = {}
     first = 0
@@ -250,7 +279,7 @@ def _cells(document: _Document, row, formats: list[str]) -> dict[tuple, str]:
             if look != default:
                 result["look", column + 1] = str(look)
             for name in attributes.keys() & {"time-value", "date-value"}:  # to the millisecond, as Excel shows it
-                attributes[name] = re.sub(r"\d+\.\d+", lambda m: f"{float(m.group(0)):.3f}", attributes[name])
+                attributes[name] = _DURATION.sub(_seconds, attributes[name])
             if attributes.get("value") == "-0":  # Excel has one zero
                 attributes["value"] = "0"
             if attributes or content:

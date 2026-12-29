@@ -46,7 +46,9 @@ push (`.github/workflows/fuzz.yml`): a failure it finds is a bug to fix, with a 
 its own, also when it is older than the change.
 `tests/test_libreoffice.py` compares what LibreOffice, an independent reader, sees in
 the examples and in random workbooks with what it sees in the restored copies
-(`tests/libreoffice.py`); it is skipped without LibreOffice, CI installs it.
+(`tests/libreoffice.py`); it is skipped without LibreOffice, CI installs it (a newer
+version than others may have). LibreOffice reads the same file not always the same way:
+only what differs in every attempt counts.
 `tests/test_robustness.py` holds what is true of any input: `diff` sees every change
 of a model, damaged exports give errors that say where, a failing import leaves the
 existing file, files of others are never deleted.
