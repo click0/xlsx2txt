@@ -17,6 +17,10 @@ Ukrainian version: [CHANGELOG_UK.md](CHANGELOG_UK.md).
   in the header, the background, custom views, protected ranges. They are read
   like worksheets now.
 - Shapes and printer settings of dialog sheets are kept.
+- An export in which an edit or a merge lost the relationships of a shape,
+  chart, picture, link or part, broke the XML of a file in `data/`, or gave a
+  part a place outside the workbook, was imported to a file Excel repairs or
+  does not open. `import` and `verify` say what is wrong and where.
 
 ## [0.9.20] - 2026-12-28
 

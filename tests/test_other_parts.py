@@ -327,3 +327,45 @@ def test_the_printer_settings_of_a_dialog_sheet(tmp_path):
     restored = _parts(target)
     assert b"settings" in [content for name, content in restored.items() if name.startswith("xl/printerSettings/")]
     assert re.search(rb'<pageSetup[^>]* r:id="', restored["xl/dialogsheets/sheet1.xml"])
+
+
+def test_a_shape_without_its_relationships(tmp_path):
+    """The import wrote a file that refers to nothing: Excel repairs it."""
+    model = export_model(EXAMPLES_DIR / "04-images-charts.xlsx")
+    del model["workbook"]["chartsheets"][0]["shapes"][1]["rels"]
+    write_model(model, tmp_path / "out")
+    assert validate_model(read_model(tmp_path / "out")) == [
+        "[Pie chart] shape 2: its XML refers to rId2, which its rels do not have"]
+
+
+def test_what_refers_to_nothing_is_an_error(tmp_path):
+    """Values an edit or a merge lost: the import wrote files Excel repairs."""
+    def errors(example, change):
+        model = export_model(EXAMPLES_DIR / example)
+        change(model)
+        return validate_model(model)
+
+    def sheet(model, name):
+        return next(s for s in model["sheets"] if s["name"] == name)
+    error, = errors("04-images-charts.xlsx", lambda m: m["sheets"][0]["charts"][0].pop("frameRels"))
+    assert error == "[Data] chart 1: frame: its XML refers to rId1, which its frameRels do not have"
+    error, = errors("04-images-charts.xlsx", lambda m: m["workbook"]["richData"][2].pop("rels"))
+    assert error.startswith("richData/richValueRel.xml: its XML refers to rId1, rId2")
+    error, = errors("07-pivot-table.xlsx", lambda m: m["workbook"]["extensions"][0].pop("parts"))
+    assert error.startswith("workbook extension 'slicers': its XML refers to")
+    error, = errors("06-workbook-features.xlsx", lambda m: m["workbook"]["externalLinks"][0].pop("rels"))
+    assert error.startswith("external link [1]: its XML refers to")
+    error, = errors("11-macro-sheet.xlsm", lambda m: sheet(m, "Dialog1")["linkedElements"][0].pop("parts"))
+    assert error.startswith("[Dialog1] <legacyDrawing>: its XML refers to")
+    error, = errors("08-shapes.xlsx", lambda m: next(
+        rel for s in sheet(m, "Notes")["shapes"] for rel in (s.get("rels") or {}).values()
+        if rel.get("target", "").startswith("#")).update(target="x"))
+    assert "neither external nor to a place in the workbook" in error
+
+
+def test_a_part_outside_the_package_is_refused(tmp_path):
+    model = export_model(EXAMPLES_DIR / "07-pivot-table.xlsx")
+    entry = next(ext for ext in model["sheets"][0]["extensions"] if ext.get("parts"))
+    next(iter(entry["parts"].values()))["part"] = "../../x"
+    with pytest.raises(ValueError, match="names a part '../../x'"):
+        import_model(model, tmp_path / "book.xlsx")

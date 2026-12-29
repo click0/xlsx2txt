@@ -26,6 +26,8 @@ from xlsx2txt.converter import roundtrip_diff, verify_dir
 from xlsx2txt.importer import import_model
 from xlsx2txt.storage import FormatError, sheet_file_names
 
+from .packages import faults, read
+
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 EXAMPLE_FILES = sorted(EXAMPLES_DIR.glob("*.xls[xm]"))
 BASIC = EXAMPLES_DIR / "01-basic-data.xlsx"
@@ -236,9 +238,23 @@ def test_damaged_exports_give_errors(tmp_path, start):
             assert result.exception is None or isinstance(result.exception, SystemExit), (what, command[0])
             if command[0] == "import":
                 assert output.exists() == (result.exit_code == 0), what
-        if output.exists():  # what import writes, export reads
+        if output.exists():  # what import writes is sound, and export reads it
+            assert faults(read(output)) == set(), what
             export_model(output)
         shutil.rmtree(directory)
+
+
+def test_a_broken_file_of_a_part_is_named(tmp_path):
+    """The import wrote a workbook Excel cannot open. Files as they were
+    exported are not looked at: Excel may have written them so."""
+    export_xlsx(EXAMPLES_DIR / "04-images-charts.xlsx", tmp_path / "out")
+    path, = (tmp_path / "out" / "data" / "charts").glob("theme_*.xml")
+    good = path.read_bytes()
+    path.write_bytes(b"<<<<<<< HEAD\n" + good)
+    with pytest.raises(ValueError, match=rf"data/charts/{path.name}: not valid XML: .*line 1"):
+        import_dir(tmp_path / "out", tmp_path / "again.xlsx")
+    path.write_bytes(good.replace(b"\n", b"\r\n"))  # as Git may do
+    import_dir(tmp_path / "out", tmp_path / "again.xlsx")
 
 
 # ---------------------------------------------------------------------------

@@ -723,6 +723,8 @@ def _check_xml(path: Path, model: dict[str, Any]) -> None:
             for content in (model.get(store) or {}).values()}
     with zipfile.ZipFile(path) as archive:
         for name in archive.namelist():
+            if name.startswith("/") or ".." in name.split("/") or "\\" in name:
+                raise ModelError(f"The model names a part {name!r}, which is not a place in a workbook")
             if not name.endswith((".xml", ".rels")):
                 continue
             content = archive.read(name)

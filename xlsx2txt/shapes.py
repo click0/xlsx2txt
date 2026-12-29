@@ -377,6 +377,11 @@ def _shape_ids(fragments: list[str]) -> list[str]:
     return ids
 
 
+def relationship_ids(fragment: str) -> list[str]:
+    """The relationships a shape refers to by id."""
+    return [rel_id for _, rel_id in _REL_ATTR.findall(fragment) if rel_id]
+
+
 def without_part_names(rels: Any) -> Any:
     """Relationships of a chart without the names of the parts in the file,
     which can change on import."""
