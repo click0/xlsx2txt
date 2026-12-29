@@ -307,6 +307,28 @@ def test_a_chart_whose_part_is_missing_falls_back(tmp_path):
     assert any("chart 1 is exported as openpyxl reads it" in w and "not there" in w for w in model["manifest"]["warnings"])
 
 
+def test_a_chart_whose_relationships_cannot_be_read(tmp_path):
+    """openpyxl reads none of them when one has no target: the restored chart
+    named shapes that were not there."""
+    from xlsx2txt.drawings import CHART_RELS
+    from .packages import faults, read
+
+    source, target = tmp_path / "chart.xlsx", tmp_path / "restored.xlsx"
+    _chart_file(source, [("rId1", CHART_RELS["chartUserShapes"], "../drawings/drawing7.xml", b"<shapes/>"),
+                         ("rId2", CHART_RELS["chartStyle"], "style1.xml", b"<style/>")])
+    parts = read(source)
+    parts["xl/charts/_rels/chart1.xml.rels"] = parts["xl/charts/_rels/chart1.xml.rels"].replace(b' Target="style1.xml"', b"")
+    parts["xl/charts/chart1.xml"] = parts["xl/charts/chart1.xml"].replace(b"<extLst>", (
+        b'<userShapes xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/><extLst>'))
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert any("chart 1 is exported as openpyxl reads it (it refers to rId1" in w for w in model["manifest"]["warnings"])
+    import_model(model, target)
+    assert faults(read(target)) == set()
+
+
 EXAMPLE_04 = Path(__file__).resolve().parent.parent / "examples" / "04-images-charts.xlsx"
 
 

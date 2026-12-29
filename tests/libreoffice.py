@@ -249,6 +249,8 @@ def _cells(document: _Document, row, formats: list[str]) -> dict[tuple, str]:
             look = document.look("table-cell", own or (formats[column] if column < len(formats) else "Default"))
             if look != default:
                 result["look", column + 1] = str(look)
+            if attributes.get("value") == "-0":  # Excel has one zero
+                attributes["value"] = "0"
             if attributes or content:
                 result["cell", column + 1] = f"{_local(cell.tag)} {sorted(attributes.items())} {content}"
         first += count

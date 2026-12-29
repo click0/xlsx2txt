@@ -495,14 +495,14 @@ def _chart_rels(archive: zipfile.ZipFile, names: set[str], part: str, xml: str, 
     is of another type than those of CHART_RELS), or ``{"type", "target",
     "external": True}``."""
     from xlsx2txt.package import _content_types  # (imports this module)
-    from xlsx2txt.shapes import _short_type
+    from xlsx2txt.shapes import _short_type, relationship_ids
 
     result: dict[str, dict] = {}
     rels_path = get_rels_path(part)
     kinds = {value: key for key, value in CHART_RELS.items()}
     for rel in get_dependents(archive, rels_path) if rels_path in names else []:
         if rel.Id is None:
-            raise _NotKept("a relationship has no id")
+            raise _NotKept("one of its relationships has no id")
         kind = kinds.get(rel.Type) or _short_type(rel.Type or "")
         if rel.TargetMode == "External":
             result[rel.Id] = {"type": kind, "target": rel.Target, "external": True}
@@ -533,6 +533,9 @@ def _chart_rels(archive: zipfile.ZipFile, names: set[str], part: str, xml: str, 
         if nested:
             entry["rels"] = nested
         result[rel.Id] = entry
+    missing = sorted(set(relationship_ids(xml)) - set(result))
+    if missing:
+        raise _NotKept(f"it refers to {', '.join(missing)}, which its relationships do not have")
     return result
 
 
