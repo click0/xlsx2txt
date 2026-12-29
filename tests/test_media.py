@@ -329,6 +329,31 @@ def test_a_chart_whose_relationships_cannot_be_read(tmp_path):
     assert faults(read(target)) == set()
 
 
+@pytest.mark.parametrize("readable", [True, False])
+def test_a_chart_with_data_linked_to_nothing(tmp_path, readable):
+    """<externalData> without its relationship: the chart is kept without it."""
+    from .packages import faults, read
+
+    source, target = tmp_path / "chart.xlsx", tmp_path / "restored.xlsx"
+    _chart_file(source, [])
+    parts = read(source)
+    del parts["xl/charts/_rels/chart1.xml.rels"]
+    chart = parts["xl/charts/chart1.xml"]
+    if not readable:  # by openpyxl: the chart is kept with the shapes
+        chart = re.sub(rb'<idx val="0"', b'<idx val="zero"', chart, count=1)
+    parts["xl/charts/chart1.xml"] = chart.replace(b"<extLst>", (
+        b'<externalData xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1">'
+        b'<autoUpdate val="0"/></externalData><extLst>'))
+    with zipfile.ZipFile(source, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    model = export_model(source)
+    assert model["manifest"]["warnings"] == [] and validate_model(model) == []
+    import_model(model, target)
+    restored = read(target)
+    assert faults(restored) == set() and restored["xl/charts/chart1.xml"] == chart
+
+
 EXAMPLE_04 = Path(__file__).resolve().parent.parent / "examples" / "04-images-charts.xlsx"
 
 

@@ -249,6 +249,8 @@ def _cells(document: _Document, row, formats: list[str]) -> dict[tuple, str]:
             look = document.look("table-cell", own or (formats[column] if column < len(formats) else "Default"))
             if look != default:
                 result["look", column + 1] = str(look)
+            for name in attributes.keys() & {"time-value", "date-value"}:  # to the millisecond, as Excel shows it
+                attributes[name] = re.sub(r"\d+\.\d+", lambda m: f"{float(m.group(0)):.3f}", attributes[name])
             if attributes.get("value") == "-0":  # Excel has one zero
                 attributes["value"] = "0"
             if attributes or content:

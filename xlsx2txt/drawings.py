@@ -584,6 +584,9 @@ def chart_readable(content: bytes) -> bool:
     return True
 
 
+_EXTERNAL_DATA = re.compile(r'<((?:\w+:)?externalData)\b[^>]*?\br:id="([^"]*)"[^>]*?(?:/>|>.*?</\1>)', re.S)
+
+
 def chart_source(archive: zipfile.ZipFile, names: set[str], part: str, parts: dict[str, bytes],
                  media: dict[str, bytes], kept: set[str] | None = None) -> tuple[dict | None, str | None]:
     """The chart XML as stored and the parts it uses: ``({"xml", "rels"},
@@ -593,6 +596,10 @@ def chart_source(archive: zipfile.ZipFile, names: set[str], part: str, parts: di
         xml = archive.read(part).decode("utf-8")
     except UnicodeDecodeError:
         return None, "its XML is not UTF-8"
+    rels_path = get_rels_path(part)
+    ids = {rel.Id for rel in get_dependents(archive, rels_path)} if rels_path in names else set()
+    # Data of another file that is not linked (some programs leave the element): it leads nowhere.
+    xml = _EXTERNAL_DATA.sub(lambda m: m.group(0) if m.group(2) in ids else "", xml)
     try:
         found: set[str] = set()
         rels = _chart_rels(archive, names, part, xml, parts, media, found, frozenset({part}))
